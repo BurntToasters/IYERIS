@@ -1,3 +1,27 @@
+//! Thumbnail cache reads, writes, size reporting, and clearing.
+//!
+//! # Failure modes
+//!
+//! Every public function is fallible and reports failures as
+//! `CoreError::Message`, so `Display` stays byte-identical to the v3 strings.
+//! No other variant is constructed here; a missing thumbnail is `Ok(None)`,
+//! not `NotFound`.
+//!
+//! - `get_cached_thumbnail`: cache-directory setup text ("Failed to create
+//!   Thumbnail cache directory ...", "Cannot inspect ...", "... is not a real
+//!   directory: ...", "Cannot resolve ..."), the path provider's own error
+//!   text, cache-entry inspection and read I/O text, and `open_regular_read`
+//!   failures for a cached file. A missing or oversized cache file is
+//!   `Ok(None)`.
+//! - `save_cached_thumbnail`: "Thumbnail payload too large", "Thumbnail cache
+//!   directory has no parent", cache-directory setup text, and temporary-file
+//!   create/write/publish failures. Cache-trim failures are log-only.
+//! - `clear_thumbnail_cache`: "Refusing to clear unsafe thumbnail cache path:
+//!   {path}", removal I/O text, and cache-directory setup text.
+//! - `get_thumbnail_cache_size`: cache-directory setup text and unreadable
+//!   cache-directory I/O text.
+
+use crate::error::CoreError;
 use crate::seams::PathProvider;
 use std::fs;
 use std::io::{Read, Write};
@@ -151,7 +175,7 @@ pub async fn get_cached_thumbnail(
     mtime_ms: Option<u64>,
     file_size: Option<u64>,
     variant: Option<String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, CoreError> {
     let dir = cache_dir_path(paths)?;
     tokio::task::spawn_blocking(move || {
         get_cached_thumbnail_at_with_variant(
@@ -164,6 +188,7 @@ pub async fn get_cached_thumbnail(
     })
     .await
     .map_err(|e| e.to_string())?
+    .map_err(CoreError::Message)
 }
 
 #[cfg(test)]
@@ -253,7 +278,7 @@ pub async fn save_cached_thumbnail(
     mtime_ms: Option<u64>,
     file_size: Option<u64>,
     variant: Option<String>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     let dir = cache_dir_path(paths)?;
     tokio::task::spawn_blocking(move || {
         save_cached_thumbnail_at_with_variant(
@@ -267,6 +292,7 @@ pub async fn save_cached_thumbnail(
     })
     .await
     .map_err(|e| e.to_string())?
+    .map_err(CoreError::Message)
 }
 
 #[cfg(test)]
@@ -329,11 +355,12 @@ fn save_cached_thumbnail_at_with_variant(
     Ok(())
 }
 
-pub async fn clear_thumbnail_cache(paths: &dyn PathProvider) -> Result<(), String> {
+pub async fn clear_thumbnail_cache(paths: &dyn PathProvider) -> Result<(), CoreError> {
     let dir = cache_dir_path(paths)?;
     tokio::task::spawn_blocking(move || clear_thumbnail_cache_at(&dir))
         .await
         .map_err(|e| e.to_string())?
+        .map_err(CoreError::Message)
 }
 
 fn clear_thumbnail_cache_at(dir: &Path) -> Result<(), String> {
@@ -372,11 +399,12 @@ pub struct ThumbnailCacheInfo {
 
 pub async fn get_thumbnail_cache_size(
     paths: &dyn PathProvider,
-) -> Result<ThumbnailCacheInfo, String> {
+) -> Result<ThumbnailCacheInfo, CoreError> {
     let dir = cache_dir_path(paths)?;
     tokio::task::spawn_blocking(move || get_thumbnail_cache_size_at(&dir))
         .await
         .map_err(|e| e.to_string())?
+        .map_err(CoreError::Message)
 }
 
 fn get_thumbnail_cache_size_at(dir: &Path) -> Result<ThumbnailCacheInfo, String> {

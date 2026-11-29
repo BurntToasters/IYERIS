@@ -1,0 +1,19 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "tab-new" },
+    { "t": 1.1, "type": "tap", "key": "location-downloads" },
+    { "t": 1.8, "type": "tap", "key": "entry-download.txt" },
+    { "t": 2.3, "type": "tap", "key": "tab-new" },
+    { "t": 2.7, "type": "tap", "key": "location-desktop" },
+    { "t": 3.2, "type": "tap", "key": "tab-1" },
+    { "t": 3.7, "type": "secondary-click", "key": "tab-2" },
+    { "t": 4.0, "type": "tap", "key": "tab-menu-close-others" },
+    { "t": 4.6, "type": "tap", "key": "command-palette-open" },
+    { "t": 4.9, "type": "type", "text": "Restore Closed Tab", "every": 0.025 },
+    { "t": 5.6, "type": "key", "name": "Enter" },
+    { "t": 6.0, "type": "tap", "key": "command-palette-open" },
+    { "t": 6.3, "type": "type", "text": "Restore Closed Tab", "every": 0.025 },
+    { "t": 7.0, "type": "key", "name": "Enter" },
+    { "t": 7.8, "type": "mark", "name": "done" }
+  ]
+}

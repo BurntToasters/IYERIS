@@ -7,6 +7,7 @@ export interface ReleaseIdentity {
   rustc: string;
   packageLockSha256: string;
   cargoLockSha256: string;
+  rootCargoLockSha256: string | null;
 }
 
 export interface ReleaseSession extends ReleaseIdentity {

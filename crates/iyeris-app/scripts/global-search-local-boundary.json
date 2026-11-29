@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "search-open" },
+    { "t": 0.95, "type": "type", "text": "VolumeBoundaryNeedleFolder", "every": 0.015 },
+    { "t": 1.6, "type": "key", "name": "Enter" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

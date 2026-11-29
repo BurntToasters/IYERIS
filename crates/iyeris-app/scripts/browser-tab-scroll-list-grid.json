@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "scroll", "key": "file-list-viewport", "dy": -640, "dur": 0.5 },
+    { "t": 2.0, "type": "tap", "key": "view-grid" },
+    { "t": 3.0, "type": "scroll", "key": "file-grid-viewport", "dy": -640, "dur": 0.5 },
+    { "t": 4.3, "type": "tap", "key": "view-list" },
+    { "t": 5.8, "type": "mark", "name": "done" }
+  ]
+}

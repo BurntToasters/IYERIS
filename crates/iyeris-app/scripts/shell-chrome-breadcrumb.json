@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "breadcrumb-home" },
+    { "t": 1.7, "type": "mark", "name": "done" }
+  ]
+}

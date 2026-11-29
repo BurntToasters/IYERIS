@@ -1,0 +1,14 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "inspector-toggle" },
+    { "t": 1.5, "type": "scroll", "key": "inspector-content", "dy": -1600, "dur": 0.3 },
+    { "t": 2.0, "type": "tap", "key": "inspector-permissions-open" },
+    { "t": 2.4, "type": "scroll", "key": "inspector-content", "dy": -1600, "dur": 0.3 },
+    { "t": 2.9, "type": "tap", "key": "inspector-attr-readonly" },
+    { "t": 3.2, "type": "tap", "key": "inspector-attr-hidden" },
+    { "t": 3.5, "type": "tap", "key": "inspector-attr-system" },
+    { "t": 4.1, "type": "tap", "key": "inspector-attr-apply" },
+    { "t": 6.0, "type": "mark", "name": "done" }
+  ]
+}

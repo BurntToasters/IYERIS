@@ -1,3 +1,19 @@
+//! Git status and branch lookup through the `git` executable.
+//!
+//! # Failure modes
+//!
+//! Public functions return `CoreError::Message` with the v3 text:
+//! - a timeout ("Git status timed out" or "Git command timed out"), or
+//!   "Git output exceeded N bytes";
+//! - "Git repository root is empty", path validation errors, or a spawn
+//!   failure when `git` is missing.
+//! - A directory outside a repository is not an error; it reports
+//!   `isGitRepo: false`.
+//! - A localized probe changes non-repository classification: run Git with a fixed C locale.
+//! - A Unix filename contains a literal backslash: split `-z` paths only on `/` unless the root
+//!   uses Windows path syntax, where legacy backslash separation remains supported.
+
+use crate::error::CoreError;
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -70,8 +86,13 @@ fn git_common_config_args() -> [&'static str; 4] {
 }
 
 fn absolutize_git_path(repo_root: &std::path::Path, relative: &str) -> String {
-    relative
-        .split(['/', '\\'])
+    #[cfg(windows)]
+    let split_backslash = true;
+    #[cfg(not(windows))]
+    let split_backslash = uses_windows_path_syntax(repo_root);
+    let segments =
+        relative.split(move |separator| separator == '/' || (split_backslash && separator == '\\'));
+    segments
         .filter(|segment| !segment.is_empty())
         .fold(repo_root.to_path_buf(), |mut acc, segment| {
             acc.push(segment);
@@ -79,6 +100,17 @@ fn absolutize_git_path(repo_root: &std::path::Path, relative: &str) -> String {
         })
         .to_string_lossy()
         .into_owned()
+}
+
+#[cfg(not(windows))]
+fn uses_windows_path_syntax(path: &std::path::Path) -> bool {
+    let path = path.to_string_lossy();
+    let bytes = path.as_bytes();
+    path.starts_with("\\\\")
+        || (bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'/' | b'\\'))
 }
 
 fn absolutize_git_paths(repo_root: &std::path::Path, files: Vec<String>) -> Vec<String> {
@@ -189,6 +221,11 @@ async fn run_git(args: &[&str], path: &std::path::Path) -> Result<GitOutput, Str
     command
         .args(args)
         .current_dir(path)
+        // `git status` may refresh the index's stat cache unless optional locks are disabled.
+        // Browser decoration is read-only and must not create `.git/index.lock` in host repos.
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Probe stdout and error classification are machine-parsed; keep Git diagnostics stable.
+        .env("LC_ALL", "C")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
@@ -252,7 +289,35 @@ async fn run_git(args: &[&str], path: &std::path::Path) -> Result<GitOutput, Str
     })
 }
 
+fn probe_is_inside_work_tree(output: &GitOutput) -> Result<bool, String> {
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if error.to_ascii_lowercase().contains("not a git repository") {
+            return Ok(false);
+        }
+        return Err(if error.is_empty() {
+            "Git repository check failed".to_string()
+        } else {
+            error
+        });
+    }
+    match String::from_utf8_lossy(&output.stdout).trim() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err("Git repository check returned an invalid response".to_string()),
+    }
+}
+
 pub async fn get_git_status(
+    dir_path: String,
+    include_untracked: Option<bool>,
+) -> Result<serde_json::Value, CoreError> {
+    get_git_status_str_err(dir_path, include_untracked)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_git_status_str_err(
     dir_path: String,
     include_untracked: Option<bool>,
 ) -> Result<serde_json::Value, String> {
@@ -279,7 +344,7 @@ pub async fn get_git_status(
             error
         }
     })?;
-    if !probe.status.success() {
+    if !probe_is_inside_work_tree(&probe)? {
         return Ok(serde_json::json!({
             "isGitRepo": false,
             "modified": [],
@@ -316,7 +381,13 @@ pub async fn get_git_status(
     }
 }
 
-pub async fn get_git_branch(dir_path: String) -> Result<String, String> {
+pub async fn get_git_branch(dir_path: String) -> Result<String, CoreError> {
+    get_git_branch_str_err(dir_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_git_branch_str_err(dir_path: String) -> Result<String, String> {
     log::debug!("[Git] get_git_branch: {}", dir_path);
     let path = crate::validate_existing_path(&dir_path, "Directory")?;
 
@@ -339,7 +410,7 @@ pub async fn get_git_branch(dir_path: String) -> Result<String, String> {
             error
         }
     })?;
-    if !probe.status.success() {
+    if !probe_is_inside_work_tree(&probe)? {
         return Ok(String::new());
     }
     let output = run_git(
@@ -440,7 +511,11 @@ mod tests {
         );
         assert_eq!(
             std::path::PathBuf::from(absolutize_git_path(&root, "src\\win.rs")),
-            root.join("src/win.rs")
+            root.join(if cfg!(windows) {
+                "src/win.rs"
+            } else {
+                "src\\win.rs"
+            })
         );
     }
 

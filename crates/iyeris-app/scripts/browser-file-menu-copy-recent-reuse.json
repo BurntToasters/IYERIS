@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "context-copy-to" },
+    { "t": 2.6, "type": "tap", "key": "destination-picker-folder-0" },
+    { "t": 3.1, "type": "tap", "key": "destination-picker-confirm" },
+    { "t": 5.8, "type": "secondary-click", "key": "entry-move-me.txt" },
+    { "t": 6.3, "type": "tap", "key": "context-copy-recent-0" },
+    { "t": 9.2, "type": "mark", "name": "done" }
+  ]
+}

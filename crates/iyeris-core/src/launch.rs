@@ -1,33 +1,26 @@
 //! Pure helpers for reading launch arguments and early settings.
 //!
 //! Ported from `src-tauri/src/main.rs`. Behavior is unchanged.
+//!
+//! # Failure modes
+//!
+//! `early_settings_path` returns `None` when the app data directory cannot be
+//! resolved (for example HOME is unset on Unix). It never creates or checks the
+//! path. `read_early_setting_bool` also returns `false` when the file is
+//! missing, unreadable, larger than 8 MiB, not valid JSON, or the key is not a
+//! boolean, so callers cannot tell an absent setting from an unreadable one.
 
 use std::io::Read;
 use std::path::PathBuf;
 
+use crate::seams::{PathProvider, StdPathProvider};
+
+/// Location of the early settings file used before the app is initialized.
 pub fn early_settings_path() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    let base = std::env::var("APPDATA").ok().map(PathBuf::from);
-
-    #[cfg(target_os = "macos")]
-    let base = std::env::var("HOME")
+    StdPathProvider
+        .app_data_dir()
         .ok()
-        .map(|h| PathBuf::from(h).join("Library").join("Application Support"));
-
-    #[cfg(target_os = "linux")]
-    let base = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local").join("share"))
-        });
-
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    let base: Option<PathBuf> = None;
-
-    base.map(|b| b.join("run.rosie.iyeris").join("settings.json"))
+        .map(|dir| dir.join("settings.json"))
 }
 
 pub fn read_early_setting_bool(key: &str) -> bool {

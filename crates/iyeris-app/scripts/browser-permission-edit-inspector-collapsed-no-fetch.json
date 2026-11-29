@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-permissions-zero-mode.txt" },
+    { "t": 1.2, "type": "tap", "key": "inspector-toggle" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

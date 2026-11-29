@@ -1,11 +1,19 @@
 //! Preserve native metadata on newly created, private copy destinations.
+//!
+//! # Failure modes
+//!
+//! - A cancellation predicate firing during metadata preservation returns
+//!   `CoreError::Cancelled`, displayed as the v3 "Operation cancelled" text.
+//! - Filesystem and platform metadata failures retain their existing v3 text
+//!   through `CoreError::Message` at the cancellable copy boundary.
+use crate::error::CoreError;
 use std::{fs, path::Path};
 
-pub fn preserve_directory(
+pub(crate) fn preserve_directory(
     source: &Path,
     destination: &Path,
     cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     let open = |path: &Path, _writable: bool| -> Result<fs::File, String> {
         let mut options = fs::OpenOptions::new();
         options.read(true);
@@ -14,8 +22,12 @@ pub fn preserve_directory(
             use std::os::unix::fs::OpenOptionsExt;
             #[cfg(target_os = "macos")]
             options.custom_flags(0x100); // O_NOFOLLOW
+                                         // Failure mode: hard-coded Linux no-follow bits differ by architecture.
             #[cfg(target_os = "linux")]
-            options.custom_flags(0x20000); // O_NOFOLLOW
+            {
+                use nix::fcntl::OFlag;
+                options.custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits());
+            }
         }
         #[cfg(windows)]
         {
@@ -39,13 +51,13 @@ pub fn preserve_directory(
     Ok(())
 }
 
-pub fn preserve(
+pub(crate) fn preserve(
     input: &fs::File,
     output: &fs::File,
     cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     if cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     let metadata = input.metadata().map_err(|error| error.to_string())?;
     let permissions = metadata.permissions();
@@ -81,7 +93,7 @@ pub fn preserve(
         .set_times(times)
         .map_err(|error| format!("Cannot preserve timestamps: {error}"))?;
     if cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     Ok(())
 }
@@ -91,7 +103,7 @@ fn mac_metadata(
     input: &fs::File,
     output: &fs::File,
     cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     use std::{
         ffi::{c_char, c_void},
         os::fd::AsRawFd,
@@ -124,7 +136,9 @@ fn mac_metadata(
     unsafe {
         let state = copyfile_state_alloc();
         if state.is_null() {
-            return Err("Cannot allocate metadata copy state".to_string());
+            return Err(CoreError::Message(
+                "Cannot allocate metadata copy state".to_string(),
+            ));
         }
         let status = if copyfile_state_set(state, 6, callback(cancelled)) != 0
             || copyfile_state_set(state, 7, std::ptr::from_ref(cancelled).cast()) != 0
@@ -136,10 +150,10 @@ fn mac_metadata(
         let error = std::io::Error::last_os_error();
         copyfile_state_free(state);
         if cancelled() {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         if status != 0 {
-            return Err(format!("Cannot preserve ACLs/extended attributes: {error}"));
+            return Err(format!("Cannot preserve ACLs/extended attributes: {error}").into());
         }
     }
     Ok(())
@@ -150,7 +164,7 @@ fn linux_metadata(
     input: &fs::File,
     output: &fs::File,
     cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     use std::{
         ffi::{c_char, c_void, CString},
         os::fd::AsRawFd,
@@ -180,7 +194,7 @@ fn linux_metadata(
         if std::io::Error::last_os_error().raw_os_error() == Some(95) {
             return Ok(());
         }
-        return Err(fail());
+        return Err(fail().into());
     }
     names.truncate(count as usize);
     for acl in [c"system.posix_acl_access", c"system.posix_acl_default"] {
@@ -193,7 +207,7 @@ fn linux_metadata(
                 Some(61 | 95)
             )
         {
-            return Err(fail());
+            return Err(fail().into());
         }
     }
     for name in names
@@ -201,7 +215,7 @@ fn linux_metadata(
         .filter(|name| !name.is_empty())
     {
         if cancelled() {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         let name = CString::new(name).map_err(|error| error.to_string())?;
         let mut value = vec![0u8; 65536];
@@ -214,7 +228,7 @@ fn linux_metadata(
             )
         };
         if count < 0 {
-            return Err(fail());
+            return Err(fail().into());
         }
         if unsafe {
             fsetxattr(
@@ -226,14 +240,14 @@ fn linux_metadata(
             )
         } != 0
         {
-            return Err(fail());
+            return Err(fail().into());
         }
     }
     Ok(())
 }
 
 #[cfg(windows)]
-pub fn preserve_windows_acl(source: &Path, destination: &Path) -> Result<(), String> {
+pub(crate) fn preserve_windows_acl(source: &Path, destination: &Path) -> Result<(), String> {
     use windows::{
         core::HSTRING,
         Win32::Security::{

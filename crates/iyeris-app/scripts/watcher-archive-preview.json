@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 1.0, "type": "secondary-click", "key": "entry-Watch.zip" },
+    { "t": 1.4, "type": "tap", "key": "context-preview" },
+    { "t": 2.5, "type": "mark", "name": "watcher-ready" },
+    { "t": 7.5, "type": "mark", "name": "done" }
+  ]
+}

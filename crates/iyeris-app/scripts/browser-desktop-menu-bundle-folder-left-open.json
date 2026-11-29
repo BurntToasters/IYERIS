@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.8, "type": "secondary-click", "key": "entry-Fixture.app" },
+    { "t": 2.3, "type": "tap", "key": "context-open" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

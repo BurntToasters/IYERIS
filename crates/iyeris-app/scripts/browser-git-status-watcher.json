@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 2.0, "type": "mark", "name": "git-refresh-mutation-ready" },
+    { "t": 6.5, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.0, "type": "type", "text": "never-match-this-name", "every": 0.002 },
+    { "t": 1.3, "type": "key", "name": "Enter" },
+    { "t": 1.31, "type": "tap", "key": "location-downloads" },
+    { "t": 2.2, "type": "mark", "name": "done" }
+  ]
+}

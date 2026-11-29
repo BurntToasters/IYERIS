@@ -182,6 +182,35 @@ function baselineFromMetadataOrLock(cargoArgs, cwd, env, lockBytes) {
   }
 }
 
+// Failure inventory for the Cargo.lock baseline fallback:
+// - the unscoped `cargo update` may bump an existing package inside the 72h filter;
+// - a baseline package may disappear when the manifest changes during fallback;
+// - additions in fallback mode are legitimate and must still pass downstream checks;
+// - normal metadata mode must keep its existing behavior, so the guard only runs in fallback.
+function fallbackBaselineViolations(baseline, candidate) {
+  const candidateVersions = new Map();
+  for (const pkg of candidate) {
+    const key = `${pkg.name}\u0000${pkg.source ?? ''}`;
+    const versions = candidateVersions.get(key) ?? new Set();
+    versions.add(pkg.version);
+    candidateVersions.set(key, versions);
+  }
+
+  const violations = [];
+  for (const pkg of baseline) {
+    const key = `${pkg.name}\u0000${pkg.source ?? ''}`;
+    const versions = candidateVersions.get(key);
+    if (!versions || !versions.has(pkg.version)) {
+      violations.push(
+        `${pkg.name} ${pkg.version} ${pkg.source ?? '<path>'} -> ${
+          versions ? [...versions].join(', ') : '<missing>'
+        }`
+      );
+    }
+  }
+  return violations;
+}
+
 function manifestArguments(cargoArgs) {
   for (let index = 0; index < cargoArgs.length; index += 1) {
     const argument = cargoArgs[index];
@@ -1089,12 +1118,23 @@ async function main() {
     if (!existsSync(candidateLock)) {
       throw new Error(`Candidate Cargo.lock not found: ${candidateLock}`);
     }
+    const candidatePackages = selectedPackages(candidateMetadata);
 
-    const validation = await validateCandidate(
-      baseline,
-      selectedPackages(candidateMetadata),
-      parsed
-    );
+    if (baselineSource?.metadata === null) {
+      const violations = fallbackBaselineViolations(baseline, candidatePackages);
+      if (violations.length > 0) {
+        throw new Error(
+          [
+            'Cargo.lock baseline fallback allows additions only; existing packages changed:',
+            ...violations.map((violation) => `- ${violation}`),
+            '',
+            'Cargo.lock was not modified.',
+          ].join('\n')
+        );
+      }
+    }
+
+    const validation = await validateCandidate(baseline, candidatePackages, parsed);
 
     if (validation.newlySelected.length === 0) {
       console.log('No new dependency versions selected.');

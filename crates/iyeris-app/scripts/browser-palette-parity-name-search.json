@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.2, "type": "type", "text": "Grid View", "every": 0.03 },
+    { "t": 2.1, "type": "mark", "name": "done" }
+  ]
+}

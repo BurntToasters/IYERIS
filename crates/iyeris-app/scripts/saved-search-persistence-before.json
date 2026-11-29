@@ -1,0 +1,32 @@
+{
+  "events": [
+    { "t": 0.7, "type": "double-tap", "key": "entry-Project" },
+    { "t": 1.6, "type": "tap", "key": "search-open" },
+    { "t": 1.8, "type": "tap", "key": "search-history-toggle" },
+    { "t": 1.9, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 2.2, "type": "tap", "key": "search-regex" },
+    { "t": 2.5, "type": "tap", "key": "file-search-field" },
+    { "t": 2.6, "type": "type", "text": "^saved-query-.*[.]txt$", "every": 0.01 },
+    { "t": 3.2, "type": "tap", "key": "search-filter-open" },
+    { "t": 3.5, "type": "tap", "key": "search-filter-type-documents" },
+    { "t": 3.8, "type": "tap", "key": "search-filter-size-min" },
+    { "t": 3.9, "type": "type", "text": "1", "every": 0.02 },
+    { "t": 4.2, "type": "tap", "key": "search-filter-size-min-unit-kb" },
+    { "t": 4.5, "type": "tap", "key": "search-filter-size-max" },
+    { "t": 4.6, "type": "type", "text": "2", "every": 0.02 },
+    { "t": 4.9, "type": "tap", "key": "search-filter-size-max-unit-mb" },
+    { "t": 5.2, "type": "tap", "key": "search-filter-date-from" },
+    { "t": 5.3, "type": "type", "text": "2021-01-02", "every": 0.015 },
+    { "t": 5.8, "type": "tap", "key": "search-filter-date-to" },
+    { "t": 5.9, "type": "type", "text": "2021-01-02", "every": 0.015 },
+    { "t": 6.4, "type": "tap", "key": "search-filter-apply" },
+    { "t": 6.8, "type": "key", "name": "Enter" },
+    { "t": 8.0, "type": "tap", "key": "search-save" },
+    { "t": 8.3, "type": "tap", "key": "saved-search-name" },
+    { "t": 8.4, "type": "key", "name": "a", "cmd": true },
+    { "t": 8.5, "type": "type", "text": "Saved Fixture Query", "every": 0.015 },
+    { "t": 9.0, "type": "tap", "key": "saved-search-name-save" },
+    { "t": 9.5, "type": "tap", "key": "search-filter-open" },
+    { "t": 11.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.0, "type": "type", "text": "no-such-fixture-name", "every": 0.01 },
+    { "t": 1.6, "type": "key", "name": "Enter" },
+    { "t": 2.3, "type": "mark", "name": "done" }
+  ]
+}

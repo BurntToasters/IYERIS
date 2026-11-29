@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 2.4, "type": "secondary-click", "key": "dual-pane-right-scroll" },
+    { "t": 2.9, "type": "tap", "key": "background-open-terminal" },
+    { "t": 4.2, "type": "mark", "name": "done" }
+  ]
+}

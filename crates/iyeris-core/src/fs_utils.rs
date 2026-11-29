@@ -1,3 +1,17 @@
+//! Recursive and cancellable file copy helpers.
+//!
+//! # Failure modes
+//!
+//! Cancellable copy functions return `CoreError::Cancelled` when a cancellation
+//! check fires; its display stays the v3 "Operation cancelled" text.
+//! Other failures return `CoreError::Message` with the v3 text:
+//! - "Source changed while copying" when the source is replaced mid-copy;
+//! - I/O failures from reading, creating or writing, as their OS text.
+//! - A failed single-file copy removes its partial destination file; a
+//!   failed directory copy leaves already copied entries in place. Copy callers
+//!   remain responsible for removing private staging workspaces.
+
+use crate::error::CoreError;
 use std::collections::HashSet;
 use std::fs;
 #[cfg(not(windows))]
@@ -15,31 +29,27 @@ fn inode_key(meta: &fs::Metadata) -> (u64, u64) {
 }
 
 #[cfg(test)]
-pub fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), String> {
+pub fn copy_dir_recursive(src: &Path, dest: &Path) -> Result<(), CoreError> {
+    copy_dir_recursive_str_err(src, dest).map_err(CoreError::Message)
+}
+
+#[cfg(test)]
+fn copy_dir_recursive_str_err(src: &Path, dest: &Path) -> Result<(), String> {
     let mut visited = HashSet::new();
-    copy_dir_recursive_inner(src, dest, &mut visited, 0)
+    copy_dir_recursive_inner_cancellable(src, dest, &mut visited, 0, &|| false)
+        .map_err(|error| error.to_string())
 }
 
 /// Like [`copy_dir_recursive`] but calls `is_cancelled()` between entries.
-/// Returns `Err("Operation cancelled")` as soon as the predicate is true,
-/// allowing callers to interrupt a large directory copy mid-flight.
+/// Returns `CoreError::Cancelled` as soon as the predicate is true, allowing
+/// callers to interrupt a large directory copy mid-flight.
 pub fn copy_dir_recursive_cancellable(
     src: &Path,
     dest: &Path,
     is_cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     let mut visited = HashSet::new();
     copy_dir_recursive_inner_cancellable(src, dest, &mut visited, 0, is_cancelled)
-}
-
-#[cfg(test)]
-fn copy_dir_recursive_inner(
-    src: &Path,
-    dest: &Path,
-    visited: &mut HashSet<String>,
-    depth: usize,
-) -> Result<(), String> {
-    copy_dir_recursive_inner_cancellable(src, dest, visited, depth, &|| false)
 }
 
 fn copy_dir_recursive_inner_cancellable(
@@ -48,16 +58,17 @@ fn copy_dir_recursive_inner_cancellable(
     visited: &mut HashSet<String>,
     depth: usize,
     is_cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     if is_cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     if depth > MAX_COPY_DEPTH {
         return Err(format!(
             "Maximum directory depth ({}) exceeded at: {}",
             MAX_COPY_DEPTH,
             src.display()
-        ));
+        )
+        .into());
     }
 
     let source_meta = fs::symlink_metadata(src).map_err(|e| e.to_string())?;
@@ -65,7 +76,8 @@ fn copy_dir_recursive_inner_cancellable(
         return Err(format!(
             "Refusing to recursively copy a non-directory source: {}",
             src.display()
-        ));
+        )
+        .into());
     }
     let canonical = src
         .canonicalize()
@@ -87,7 +99,8 @@ fn copy_dir_recursive_inner_cancellable(
             return Err(format!(
                 "Refusing to copy through unsafe destination: {}",
                 dest.display()
-            ));
+            )
+            .into());
         }
         Ok(_) => false,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -104,12 +117,12 @@ fn copy_dir_recursive_inner_cancellable(
                 .map_err(|e| format!("Failed to create directory: {}", e))?;
             true
         }
-        Err(error) => return Err(format!("Failed to inspect destination: {}", error)),
+        Err(error) => return Err(format!("Failed to inspect destination: {}", error).into()),
     };
 
     for entry_result in fs::read_dir(src).map_err(|e| e.to_string())? {
         if is_cancelled() {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         let entry =
             entry_result.map_err(|error| format!("Cannot read {}: {}", src.display(), error))?;
@@ -145,9 +158,9 @@ pub fn copy_file_cancellable(
     src: &Path,
     dest: &Path,
     is_cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     if is_cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     let mut input = crate::file_operations::open_regular_read(src)
         .map_err(|e| format!("Failed to open source: {}", e))?;
@@ -163,18 +176,20 @@ pub fn copy_file_cancellable(
         .open(dest)
         .map_err(|e| format!("Failed to create destination: {}", e))?;
     let mut buffer = vec![0u8; COPY_BUFFER_BYTES];
-    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<(), CoreError> {
         let mut remaining = metadata.len();
         loop {
             if is_cancelled() {
-                return Err("Operation cancelled".to_string());
+                return Err(CoreError::Cancelled);
             }
             let limit = (remaining.saturating_add(1)).min(buffer.len() as u64) as usize;
             let read = input
                 .read(&mut buffer[..limit])
                 .map_err(|e| format!("Failed to read source: {}", e))?;
             if read as u64 > remaining || (read == 0 && remaining != 0) {
-                return Err("Source changed while copying".to_string());
+                return Err(CoreError::Message(
+                    "Source changed while copying".to_string(),
+                ));
             }
             remaining -= read as u64;
             if read == 0 {
@@ -186,7 +201,9 @@ pub fn copy_file_cancellable(
         }
         let after = input.metadata().map_err(|error| error.to_string())?;
         if after.len() != metadata.len() || after.modified().ok() != metadata.modified().ok() {
-            return Err("Source changed while copying".to_string());
+            return Err(CoreError::Message(
+                "Source changed while copying".to_string(),
+            ));
         }
         crate::copy_metadata::preserve(&input, &output, is_cancelled)?;
         output
@@ -237,7 +254,7 @@ pub fn copy_file_cancellable(
     source: &Path,
     destination: &Path,
     cancelled: &impl Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     use std::{ffi::c_void, os::windows::io::AsRawHandle};
     use windows::{
         core::HSTRING,
@@ -250,7 +267,7 @@ pub fn copy_file_cancellable(
         },
     };
     if cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     let input = crate::file_operations::open_regular_read(source)?;
     let mut expected = BY_HANDLE_FILE_INFORMATION::default();
@@ -310,15 +327,17 @@ pub fn copy_file_cancellable(
     };
     let result = run(source, destination, &mut context);
     if context.changed {
-        return Err("Source changed while copying".to_string());
+        return Err(CoreError::Message(
+            "Source changed while copying".to_string(),
+        ));
     }
     if cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     result.map_err(|error| format!("Cannot copy file and native streams: {error}"))?;
     if let Err(error) = crate::copy_metadata::preserve_windows_acl(source, destination) {
         let _ = fs::remove_file(destination);
-        return Err(error);
+        return Err(error.into());
     }
     Ok(())
 }
@@ -394,7 +413,7 @@ mod tests {
         let result = copy_dir_recursive_cancellable(&src, &dst, &|| true);
 
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err(), "Operation cancelled");
+        assert_eq!(result.unwrap_err().to_string(), "Operation cancelled");
     }
 
     #[test]
@@ -429,7 +448,7 @@ mod tests {
             copy_dir_recursive_cancellable(&src, &dst, &|| cc.fetch_add(1, Ordering::SeqCst) >= 2);
 
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err(), "Operation cancelled");
+        assert_eq!(result.unwrap_err().to_string(), "Operation cancelled");
         // dst might be partially populated but not fully — the point is we stopped.
     }
 
@@ -453,7 +472,7 @@ mod tests {
         });
 
         assert!(result.is_err());
-        assert_eq!(result.unwrap_err(), "Operation cancelled");
+        assert_eq!(result.unwrap_err().to_string(), "Operation cancelled");
     }
 
     // The non-cancellable public wrapper must still work correctly (it delegates

@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.4, "type": "type", "text": "shortcuts", "every": 0.04 },
+    { "t": 2.5, "type": "key", "name": "Enter" },
+    { "t": 3.8, "type": "mark", "name": "done" }
+  ]
+}

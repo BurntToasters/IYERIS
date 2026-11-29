@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "dual-pane-right-entry-download.txt" },
+    { "t": 1.8, "type": "tap", "key": "dual-pane-move-to-other" },
+    { "t": 4.5, "type": "mark", "name": "done" }
+  ]
+}

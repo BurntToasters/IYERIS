@@ -1,0 +1,40 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 0.95,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "file-copy"
+    },
+    {
+      "t": 1.7,
+      "type": "tap",
+      "key": "location-downloads"
+    },
+    {
+      "t": 2.05,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "file-paste"
+    },
+    {
+      "t": 7,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

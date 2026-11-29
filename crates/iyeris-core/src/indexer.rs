@@ -1,4 +1,29 @@
+//! File index: build, persist, load and query `file-index.json`.
+//!
+//! # Failure modes
+//!
+//! Public functions that return errors use `CoreError::Message` with the v3
+//! text:
+//! - `validate_additional_index_locations` / `set_additional_index_locations`:
+//!   too many locations, over the byte limit, or a location that is not an
+//!   absolute, safe path;
+//! - `ensure_search_index_ready`: the indexer is disabled, the index directory
+//!   cannot be resolved, the build fails, or the query is cancelled.
+//! - `initialize_index` ignores a missing or unreadable index file; the index
+//!   stays empty until the next build, and it never builds on its own.
+//!
+//! Native controls share the same build coordinator as automatic search refreshes.
+//! Disable and shutdown invalidate stale builds before publication. Shutdown
+//! drains the active coordinator and explicit worker before releasing the profile.
+//! A failed settings write leaves the current live mode intact. Cache write and
+//! removal failures remain visible and cannot advance the successful-build time.
+//! Cache staging runs off the UI thread. Progress counts actual entries and roots.
+//! Windows observe one shared snapshot so duplicate requests cannot restart a scan.
+
+use crate::error::CoreError;
 use crate::PathProvider;
+use jiff::tz::TimeZone;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
@@ -24,10 +49,24 @@ const SCAN_YIELD_MS: u64 = 2;
 static FILE_INDEX: std::sync::LazyLock<Arc<RwLock<FileIndex>>> =
     std::sync::LazyLock::new(|| Arc::new(RwLock::new(FileIndex::default())));
 
+static INDEX_STATUS: std::sync::LazyLock<Mutex<IndexStatusState>> =
+    std::sync::LazyLock::new(|| Mutex::new(IndexStatusState::idle()));
+
 static BUILD_CANCEL: AtomicBool = AtomicBool::new(false);
 static INDEXER_ENABLED: AtomicBool = AtomicBool::new(true);
+static INDEXER_CONFIGURATION_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+static ACTIVE_INDEX_BUILD_CONFIGURATION_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(1);
+static EXPLICIT_REBUILD_REQUEST: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+static EXPLICIT_REBUILD_WORKER: AtomicBool = AtomicBool::new(false);
+static FIXTURE_SCAN_PAUSE: std::sync::LazyLock<(Mutex<FixtureScanPause>, Condvar)> =
+    std::sync::LazyLock::new(|| (Mutex::new(FixtureScanPause::default()), Condvar::new()));
 static ADDITIONAL_INDEX_LOCATIONS: std::sync::LazyLock<RwLock<Vec<String>>> =
     std::sync::LazyLock::new(|| RwLock::new(Vec::new()));
+static DEFAULT_INDEX_LOCATIONS_OVERRIDE: std::sync::LazyLock<RwLock<Option<Vec<PathBuf>>>> =
+    std::sync::LazyLock::new(|| RwLock::new(None));
 
 static INDEX_BUILD_COORDINATOR: std::sync::LazyLock<IndexBuildCoordinator> =
     std::sync::LazyLock::new(IndexBuildCoordinator::default);
@@ -71,7 +110,7 @@ struct IndexBuildResult {
 struct IndexFileData {
     #[serde(default)]
     index: Vec<IndexEntry>,
-    #[serde(default)]
+    #[serde(default, alias = "last_index_time")]
     last_index_time: Option<f64>,
     #[serde(default)]
     version: u32,
@@ -84,6 +123,102 @@ pub struct FileIndex {
     pub entries: Vec<IndexEntry>,
     pub last_built: Option<String>,
     pub metadata: IndexMetadata,
+}
+
+#[derive(Clone, Debug, Serialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexStatusSnapshot {
+    pub enabled: bool,
+    pub is_building: bool,
+    pub phase: String,
+    pub scanned_entries: usize,
+    pub indexed_entries: usize,
+    pub roots_processed: usize,
+    pub total_roots: usize,
+    pub entry_count: usize,
+    pub last_built: Option<String>,
+    pub last_error: Option<String>,
+    pub truncated: bool,
+    pub truncation_reasons: Vec<String>,
+    pub indexed_roots: Vec<String>,
+}
+
+#[derive(Default)]
+struct IndexStatusState {
+    phase: String,
+    scanned_entries: usize,
+    indexed_entries: usize,
+    roots_processed: usize,
+    total_roots: usize,
+    last_error: Option<String>,
+}
+
+#[derive(Default)]
+struct FixtureScanPause {
+    threshold: Option<usize>,
+    paused: bool,
+    released: bool,
+}
+
+impl IndexStatusState {
+    fn idle() -> Self {
+        Self {
+            phase: "idle".to_string(),
+            ..Self::default()
+        }
+    }
+}
+
+fn update_index_status(update: impl FnOnce(&mut IndexStatusState)) {
+    let mut status = INDEX_STATUS.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Indexer] status mutex poisoned; recovering");
+        poisoned.into_inner()
+    });
+    update(&mut status);
+}
+
+fn begin_index_build() {
+    update_index_status(|status| {
+        status.phase = "starting".to_string();
+        status.scanned_entries = 0;
+        status.indexed_entries = 0;
+        status.roots_processed = 0;
+        status.total_roots = 0;
+        status.last_error = None;
+    });
+}
+
+fn begin_index_scan(total_roots: usize) {
+    update_index_status(|status| {
+        status.phase = "scanning".to_string();
+        status.total_roots = total_roots;
+    });
+}
+
+fn update_index_scan(scanned: usize, indexed: usize, roots_processed: usize, total_roots: usize) {
+    update_index_status(|status| {
+        if status.phase == "scanning" {
+            status.scanned_entries = scanned;
+            status.indexed_entries = indexed;
+            status.roots_processed = roots_processed;
+            status.total_roots = total_roots;
+        }
+    });
+}
+
+fn finish_index_build(result: &Result<(), String>) {
+    let error = result.as_ref().err().filter(|error| {
+        !matches!(
+            error.as_str(),
+            "Indexer is disabled" | "Index build was cancelled" | "Search cancelled"
+        )
+    });
+    update_index_status(|status| {
+        status.phase = "idle".to_string();
+        if let Some(error) = error {
+            status.last_error = Some(error.clone());
+        }
+    });
 }
 
 type StatusCheck = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -178,39 +313,70 @@ impl IndexBuildCoordinator {
         if is_query_cancelled() {
             return Err("Search cancelled".to_string());
         }
-        let (generation, should_start) = {
+        let (generation, should_start) = loop {
+            if !is_enabled() {
+                return Err("Indexer is disabled".to_string());
+            }
+            if is_query_cancelled() {
+                return Err("Search cancelled".to_string());
+            }
             let mut state = self.lifecycle();
             if let Some(generation) = state.running_generation {
                 if is_build_cancelled() {
-                    return Err("Index build was cancelled".to_string());
+                    let (state, _) = self
+                        .changed
+                        .wait_timeout(state, BUILD_WAIT_INTERVAL)
+                        .unwrap_or_else(|poisoned| {
+                            log::warn!("[Indexer] lifecycle wait poisoned; recovering");
+                            poisoned.into_inner()
+                        });
+                    drop(state);
+                    continue;
                 }
-                (generation, false)
-            } else {
-                let stale = force
-                    || state.refresh_on_first_search
-                    || state.last_successful_at.is_none_or(|last| {
-                        Instant::now().saturating_duration_since(last) >= INDEX_REFRESH_INTERVAL
-                    });
-                if !stale {
-                    return Ok(());
-                }
-
-                prepare()?;
-                if !is_enabled() {
-                    return Err("Indexer is disabled".to_string());
-                }
-                if is_query_cancelled() {
-                    return Err("Search cancelled".to_string());
-                }
-                if is_build_cancelled() {
-                    return Err("Index build was cancelled".to_string());
-                }
-
-                state.generation = state.generation.wrapping_add(1).max(1);
-                let generation = state.generation;
-                state.running_generation = Some(generation);
-                (generation, true)
+                break (generation, false);
             }
+            if !force && EXPLICIT_REBUILD_WORKER.load(Ordering::Relaxed) {
+                let (state, _) = self
+                    .changed
+                    .wait_timeout(state, BUILD_WAIT_INTERVAL)
+                    .unwrap_or_else(|poisoned| {
+                        log::warn!("[Indexer] lifecycle wait poisoned; recovering");
+                        poisoned.into_inner()
+                    });
+                drop(state);
+                continue;
+            }
+
+            let stale = force
+                || state.refresh_on_first_search
+                || state.last_successful_at.is_none_or(|last| {
+                    Instant::now().saturating_duration_since(last) >= INDEX_REFRESH_INTERVAL
+                });
+            if !stale {
+                return Ok(());
+            }
+
+            if let Err(error) = prepare() {
+                if error == "Index build was superseded" && is_enabled() && !is_query_cancelled() {
+                    drop(state);
+                    continue;
+                }
+                return Err(error);
+            }
+            if !is_enabled() {
+                return Err("Indexer is disabled".to_string());
+            }
+            if is_query_cancelled() {
+                return Err("Search cancelled".to_string());
+            }
+            if is_build_cancelled() {
+                return Err("Index build was cancelled".to_string());
+            }
+
+            state.generation = state.generation.wrapping_add(1).max(1);
+            let generation = state.generation;
+            state.running_generation = Some(generation);
+            break (generation, true);
         };
 
         if should_start {
@@ -287,6 +453,15 @@ impl IndexBuildCoordinator {
                 state.refresh_on_first_search = true;
             }
             state.last_result = Some((generation, result));
+            let completed_result = state
+                .last_result
+                .as_ref()
+                .map(|(_, result)| result.clone())
+                .unwrap_or_else(|| Err("Index build result was lost".to_string()));
+            drop(state);
+            finish_index_build(&completed_result);
+            self.changed.notify_all();
+            return;
         }
         drop(state);
         self.changed.notify_all();
@@ -397,33 +572,41 @@ fn get_index_locations() -> Vec<PathBuf> {
         .clone();
     locations.extend(additional.into_iter().map(PathBuf::from));
 
-    if let Some(user_dirs) = directories::UserDirs::new() {
-        for path in [
-            user_dirs.desktop_dir(),
-            user_dirs.document_dir(),
-            user_dirs.download_dir(),
-            user_dirs.picture_dir(),
-            user_dirs.audio_dir(),
-            user_dirs.video_dir(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if path.exists() {
-                locations.push(path.to_path_buf());
-            }
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
+    let default_override = DEFAULT_INDEX_LOCATIONS_OVERRIDE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    if let Some(roots) = default_override {
+        locations.extend(roots);
+    } else {
         if let Some(user_dirs) = directories::UserDirs::new() {
-            let movies = user_dirs.home_dir().join("Movies");
-            if movies.exists() {
-                locations.push(movies);
+            for path in [
+                user_dirs.desktop_dir(),
+                user_dirs.document_dir(),
+                user_dirs.download_dir(),
+                user_dirs.picture_dir(),
+                user_dirs.audio_dir(),
+                user_dirs.video_dir(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if path.exists() {
+                    locations.push(path.to_path_buf());
+                }
             }
         }
-        // Skip /Applications + /Volumes: deep .app trees, external mounts. Opt-in later.
+
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(user_dirs) = directories::UserDirs::new() {
+                let movies = user_dirs.home_dir().join("Movies");
+                if movies.exists() {
+                    locations.push(movies);
+                }
+            }
+            // Skip /Applications + /Volumes: deep .app trees, external mounts.
+        }
     }
 
     // No system-wide roots (Windows drive letters or Linux /usr, /opt) are
@@ -466,7 +649,15 @@ fn populate_name_lower(entries: &mut [IndexEntry]) {
 }
 
 fn build_index_sync() -> IndexBuildResult {
-    build_index_from_locations_with_limits(&get_index_locations(), MAX_INDEX_SIZE, MAX_SCAN_DEPTH)
+    let locations = get_index_locations();
+    begin_index_scan(locations.len());
+    build_index_from_locations_with_limits_and_progress(
+        &locations,
+        MAX_INDEX_SIZE,
+        MAX_SCAN_DEPTH,
+        update_index_scan,
+        is_build_cancelled,
+    )
 }
 
 #[cfg(test)]
@@ -550,7 +741,11 @@ fn validate_additional_index_location(location: &str) -> Result<PathBuf, String>
 
 /// Validate user-selected index roots without requiring them to exist. Missing
 /// removable roots are kept so the subsequent scan can report them as partial.
-pub fn validate_additional_index_locations(locations: &[String]) -> Result<(), String> {
+pub fn validate_additional_index_locations(locations: &[String]) -> Result<(), CoreError> {
+    validate_additional_index_locations_inner(locations).map_err(CoreError::Message)
+}
+
+fn validate_additional_index_locations_inner(locations: &[String]) -> Result<(), String> {
     if locations.len() > MAX_ADDITIONAL_INDEX_LOCATIONS {
         return Err(format!(
             "At most {} additional index locations are allowed",
@@ -581,8 +776,12 @@ fn additional_index_location_key(location: &str) -> String {
 
 /// Replace the user-selected roots and stale the current index only if the
 /// ordered, canonical root set changed.
-pub fn set_additional_index_locations(locations: Vec<String>) -> Result<bool, String> {
-    validate_additional_index_locations(&locations)?;
+pub fn set_additional_index_locations(locations: Vec<String>) -> Result<bool, CoreError> {
+    set_additional_index_locations_inner(locations).map_err(CoreError::Message)
+}
+
+fn set_additional_index_locations_inner(locations: Vec<String>) -> Result<bool, String> {
+    validate_additional_index_locations_inner(&locations)?;
 
     let mut unique_locations = Vec::with_capacity(locations.len());
     let mut unique_keys = HashSet::new();
@@ -592,13 +791,18 @@ pub fn set_additional_index_locations(locations: Vec<String>) -> Result<bool, St
         }
     }
 
-    let current_keys: Vec<_> = ADDITIONAL_INDEX_LOCATIONS
-        .read()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    let next_keys: Vec<_> = unique_locations
         .iter()
         .map(|location| additional_index_location_key(location))
         .collect();
-    let next_keys: Vec<_> = unique_locations
+
+    let commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Indexer] commit mutex poisoned; recovering");
+        poisoned.into_inner()
+    });
+    let current_keys: Vec<_> = ADDITIONAL_INDEX_LOCATIONS
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .iter()
         .map(|location| additional_index_location_key(location))
         .collect();
@@ -609,9 +813,117 @@ pub fn set_additional_index_locations(locations: Vec<String>) -> Result<bool, St
     *ADDITIONAL_INDEX_LOCATIONS
         .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = unique_locations;
-    request_build_cancel();
+    INDEXER_CONFIGURATION_GENERATION.fetch_add(1, Ordering::Relaxed);
+    set_build_cancelled(true);
+    drop(commit_guard);
+    INDEX_BUILD_COORDINATOR.notify_waiters();
     INDEX_BUILD_COORDINATOR.mark_stale();
     Ok(true)
+}
+
+/// Replace platform default scan roots for an embedding host with an explicit
+/// scope. Configured additional locations are still prepended and scanned.
+/// Passing `None` restores the normal platform default roots.
+///
+/// This is used by isolated shell fixtures: their default roots point into the
+/// fixture workspace instead of the process user's home folders.
+pub fn set_default_index_locations_override(roots: Option<Vec<PathBuf>>) -> bool {
+    let roots = roots.map(|roots| {
+        let mut seen = HashSet::new();
+        roots
+            .into_iter()
+            .filter(|root| seen.insert(normalized_path_key(root)))
+            .collect::<Vec<_>>()
+    });
+    let commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Indexer] commit mutex poisoned; recovering");
+        poisoned.into_inner()
+    });
+    let mut configured = DEFAULT_INDEX_LOCATIONS_OVERRIDE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let unchanged = match (&*configured, &roots) {
+        (None, None) => true,
+        (Some(current), Some(next)) => {
+            current.len() == next.len()
+                && current
+                    .iter()
+                    .zip(next)
+                    .all(|(left, right)| normalized_path_key(left) == normalized_path_key(right))
+        }
+        _ => false,
+    };
+    if unchanged {
+        return false;
+    }
+    *configured = roots;
+    drop(configured);
+    INDEXER_CONFIGURATION_GENERATION.fetch_add(1, Ordering::Relaxed);
+    set_build_cancelled(true);
+    drop(commit_guard);
+    INDEX_BUILD_COORDINATOR.notify_waiters();
+    INDEX_BUILD_COORDINATOR.mark_stale();
+    true
+}
+
+/// Configure a deterministic real-walk pause for the isolated native fixture.
+/// Normal launches never set this hook.
+pub fn set_fixture_scan_pause_after(visited_entries: Option<usize>) {
+    let (pause, changed) = &*FIXTURE_SCAN_PAUSE;
+    let mut pause = pause
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    pause.threshold = visited_entries.filter(|value| *value > 0);
+    pause.paused = false;
+    pause.released = false;
+    if let Some(threshold) = pause.threshold {
+        eprintln!("[IndexerFixture] pause configured after {threshold} real scan entries");
+    }
+    changed.notify_all();
+}
+
+/// Release a scan paused by the fixture pause hook.
+pub fn release_fixture_scan_pause() {
+    let (pause, changed) = &*FIXTURE_SCAN_PAUSE;
+    let mut pause = pause
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    pause.released = true;
+    changed.notify_all();
+}
+
+fn pause_fixture_scan_if_requested(scanned: usize) {
+    let (pause, changed) = &*FIXTURE_SCAN_PAUSE;
+    let mut pause = pause
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !pause
+        .threshold
+        .is_some_and(|threshold| scanned >= threshold)
+        || pause.paused
+    {
+        return;
+    }
+    eprintln!("[IndexerFixture] pause reached at {scanned} real scan entries");
+    pause.paused = true;
+    update_index_status(|status| status.phase = "paused".to_string());
+    changed.notify_all();
+    while !pause.released && !is_build_cancelled() {
+        let (next, _) = changed
+            .wait_timeout(pause, BUILD_WAIT_INTERVAL)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        pause = next;
+    }
+    pause.threshold = None;
+    pause.paused = false;
+    pause.released = false;
+    eprintln!(
+        "[IndexerFixture] pause released at {scanned}; cancelled={}",
+        is_build_cancelled()
+    );
+    if INDEXER_ENABLED.load(Ordering::Relaxed) && !is_build_cancelled() {
+        update_index_status(|status| status.phase = "scanning".to_string());
+    }
 }
 
 fn add_truncation_reason(metadata: &mut IndexMetadata, reason: &str) {
@@ -650,10 +962,27 @@ fn directory_has_unindexed_scannable_child(
     Ok(false)
 }
 
+#[cfg(test)]
 fn build_index_from_locations_with_limits(
     locations: &[PathBuf],
     max_entries: usize,
     max_depth: usize,
+) -> IndexBuildResult {
+    build_index_from_locations_with_limits_and_progress(
+        locations,
+        max_entries,
+        max_depth,
+        |_, _, _, _| {},
+        || BUILD_CANCEL.load(Ordering::Relaxed),
+    )
+}
+
+fn build_index_from_locations_with_limits_and_progress(
+    locations: &[PathBuf],
+    max_entries: usize,
+    max_depth: usize,
+    mut on_progress: impl FnMut(usize, usize, usize, usize),
+    is_cancelled: impl Fn() -> bool,
 ) -> IndexBuildResult {
     let excl_segments = exclude_segments();
     let excl_files = exclude_files();
@@ -663,11 +992,13 @@ fn build_index_from_locations_with_limits(
     let mut completed_roots: Vec<String> = Vec::new();
     let mut seen_entries = HashSet::new();
     let mut scanned = 0usize;
+    let mut roots_processed = 0usize;
 
     for location in locations {
-        if is_build_cancelled() {
+        if is_cancelled() {
             break;
         }
+        roots_processed = roots_processed.saturating_add(1);
 
         let canonical_root = match fs::canonicalize(location) {
             Ok(path) => path,
@@ -681,17 +1012,20 @@ fn build_index_from_locations_with_limits(
                 if seen_roots.insert(missing_key) {
                     add_truncation_reason(&mut metadata, "readErrors");
                 }
+                on_progress(scanned, entries.len(), roots_processed, locations.len());
                 continue;
             }
         };
         let root_key = normalized_path_key(&canonical_root);
         if !seen_roots.insert(root_key.clone()) {
+            on_progress(scanned, entries.len(), roots_processed, locations.len());
             continue;
         }
         if completed_roots
             .iter()
             .any(|completed| path_key_is_within(&root_key, completed))
         {
+            on_progress(scanned, entries.len(), roots_processed, locations.len());
             continue;
         }
 
@@ -723,7 +1057,7 @@ fn build_index_from_locations_with_limits(
                 )
             })
         {
-            if is_build_cancelled() {
+            if is_cancelled() {
                 break;
             }
 
@@ -739,12 +1073,7 @@ fn build_index_from_locations_with_limits(
 
             // Throttle: sleep every SCAN_YIELD_EVERY entries; re-check cancel.
             scanned += 1;
-            if scanned.is_multiple_of(SCAN_YIELD_EVERY) {
-                if is_build_cancelled() {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(SCAN_YIELD_MS));
-            }
+            let progress_due = scanned.is_multiple_of(SCAN_YIELD_EVERY);
 
             let path = entry.path();
             // WalkDir does not descend through links, but metadata() can
@@ -757,9 +1086,21 @@ fn build_index_from_locations_with_limits(
                     log::warn!("[Indexer] could not inspect {}: {}", path.display(), error);
                     add_truncation_reason(&mut metadata, "readErrors");
                     root_complete = false;
+                    if progress_due {
+                        on_progress(scanned, entries.len(), roots_processed, locations.len());
+                        pause_fixture_scan_if_requested(scanned);
+                    }
                     continue;
                 }
             };
+            if progress_due {
+                if is_cancelled() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(SCAN_YIELD_MS));
+                on_progress(scanned, entries.len(), roots_processed, locations.len());
+                pause_fixture_scan_if_requested(scanned);
+            }
             if meta.file_type().is_symlink() || (!meta.is_file() && !meta.is_dir()) {
                 continue;
             }
@@ -824,19 +1165,23 @@ fn build_index_from_locations_with_limits(
             });
         }
 
-        if root_complete && !is_build_cancelled() {
+        if root_complete && !is_cancelled() {
             completed_roots.push(root_key);
         }
+        on_progress(scanned, entries.len(), roots_processed, locations.len());
         if entry_limit_hit {
             break;
         }
     }
 
+    on_progress(scanned, entries.len(), roots_processed, locations.len());
     IndexBuildResult { entries, metadata }
 }
 
 fn is_build_cancelled() -> bool {
     BUILD_CANCEL.load(Ordering::Relaxed)
+        || ACTIVE_INDEX_BUILD_CONFIGURATION_GENERATION.load(Ordering::Relaxed)
+            != INDEXER_CONFIGURATION_GENERATION.load(Ordering::Relaxed)
 }
 
 fn set_build_cancelled(val: bool) {
@@ -849,29 +1194,101 @@ fn index_path(paths: &dyn PathProvider) -> Result<PathBuf, String> {
     Ok(dir.join("file-index.json"))
 }
 
+fn index_invalidation_marker_path(index_path: &Path) -> PathBuf {
+    index_path.with_extension("invalidated")
+}
+
+fn mark_index_cache_invalidated(index_path: &Path) -> Result<(), String> {
+    let marker = index_invalidation_marker_path(index_path);
+    let (temporary, mut file) = crate::create_secure_temp_file(&marker, "index-invalidated")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(error) = file.set_permissions(fs::Permissions::from_mode(0o600)) {
+            drop(file);
+            cleanup_index_temp(&temporary);
+            return Err(format!(
+                "Could not secure index invalidation marker: {error}"
+            ));
+        }
+    }
+    let write_result = file
+        .write_all(b"IYERIS_INDEX_INVALIDATED_V1\n")
+        .and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(error) = write_result {
+        cleanup_index_temp(&temporary);
+        return Err(format!(
+            "Could not write index invalidation marker: {error}"
+        ));
+    }
+    if let Err(error) = crate::atomic_replace_file(&temporary, &marker) {
+        cleanup_index_temp(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn index_cache_is_invalidated(index_path: &Path) -> Result<bool, String> {
+    let marker = index_invalidation_marker_path(index_path);
+    match fs::symlink_metadata(&marker) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => Err(format!(
+            "Index invalidation marker is not a regular file: {}",
+            marker.display()
+        )),
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!(
+            "Could not inspect index invalidation marker {}: {error}",
+            marker.display()
+        )),
+    }
+}
+
+#[cfg(test)]
 fn load_index_from_disk(path: &Path) -> Option<IndexFileData> {
-    let metadata = fs::symlink_metadata(path).ok()?;
+    load_index_from_disk_checked(path).unwrap_or_else(|error| {
+        log::warn!("Ignoring unusable index file {}: {}", path.display(), error);
+        None
+    })
+}
+
+fn load_index_from_disk_checked(path: &Path) -> Result<Option<IndexFileData>, String> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(format!("Could not inspect {}: {error}", path.display()));
+        }
+    };
     if metadata.file_type().is_symlink()
         || !metadata.is_file()
         || metadata.len() > MAX_INDEX_FILE_BYTES
     {
-        log::warn!("Ignoring unsafe or oversized index file {}", path.display());
-        return None;
+        return Err(format!(
+            "Index cache is unsafe or exceeds the {} byte limit",
+            MAX_INDEX_FILE_BYTES
+        ));
     }
-    let file = crate::file_operations::open_regular_read(path).ok()?;
+    let file = crate::file_operations::open_regular_read(path)
+        .map_err(|error| format!("Could not open index cache: {error}"))?;
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
     use std::io::Read;
     file.take(MAX_INDEX_FILE_BYTES.saturating_add(1))
         .read_to_end(&mut bytes)
-        .ok()?;
+        .map_err(|error| format!("Could not read index cache: {error}"))?;
     if bytes.len() as u64 > MAX_INDEX_FILE_BYTES {
-        return None;
+        return Err(format!(
+            "Index cache exceeds the {} byte limit",
+            MAX_INDEX_FILE_BYTES
+        ));
     }
-    let data = String::from_utf8(bytes).ok()?;
-    let mut parsed: IndexFileData = serde_json::from_str(&data).ok()?;
+    let data =
+        String::from_utf8(bytes).map_err(|error| format!("Index cache is not UTF-8: {error}"))?;
+    let mut parsed: IndexFileData = serde_json::from_str(&data)
+        .map_err(|error| format!("Index cache is invalid JSON: {error}"))?;
     if parsed.version != 1 {
-        log::info!("Ignoring unsupported file index version {}", parsed.version);
-        return None;
+        return Err(format!("Unsupported file index version {}", parsed.version));
     }
     // v1 index files predate the is_hidden field; restore dotfile hiddenness.
     for entry in parsed.index.iter_mut() {
@@ -879,15 +1296,36 @@ fn load_index_from_disk(path: &Path) -> Option<IndexFileData> {
             entry.is_hidden = true;
         }
     }
-    Some(parsed)
+    Ok(Some(parsed))
 }
 
+#[cfg(test)]
 fn save_index_to_disk(
     path: &Path,
     entries: &[IndexEntry],
     metadata: &IndexMetadata,
 ) -> Result<(), String> {
+    let last_index_time = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0;
+    let tmp = stage_index_to_disk(path, entries, metadata, last_index_time)?;
+    if let Err(error) = crate::atomic_replace_file(&tmp, path) {
+        cleanup_index_temp(&tmp);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn stage_index_to_disk(
+    path: &Path,
+    entries: &[IndexEntry],
+    metadata: &IndexMetadata,
+    last_index_time: f64,
+) -> Result<PathBuf, String> {
     #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
     struct IndexFileDataRef<'a> {
         index: &'a [IndexEntry],
         last_index_time: Option<f64>,
@@ -897,13 +1335,7 @@ fn save_index_to_disk(
 
     let data = IndexFileDataRef {
         index: entries,
-        last_index_time: Some(
-            std::time::SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs_f64()
-                * 1000.0,
-        ),
+        last_index_time: Some(last_index_time),
         version: 1,
         metadata,
     };
@@ -923,7 +1355,7 @@ fn save_index_to_disk(
         // cannot leave index data readable under the process umask.
         if let Err(error) = file.set_permissions(fs::Permissions::from_mode(0o600)) {
             drop(file);
-            let _ = fs::remove_file(&tmp);
+            cleanup_index_temp(&tmp);
             return Err(format!("Failed to secure index temporary file: {}", error));
         }
     }
@@ -934,42 +1366,115 @@ fn save_index_to_disk(
     })();
     drop(file);
     if let Err(error) = write_result {
-        let _ = fs::remove_file(&tmp);
+        cleanup_index_temp(&tmp);
         return Err(error);
     }
 
-    if let Err(e) = crate::atomic_replace_file(&tmp, path) {
-        if let Err(cleanup_err) = fs::remove_file(&tmp) {
+    Ok(tmp)
+}
+
+fn cleanup_index_temp(path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
+        if error.kind() != std::io::ErrorKind::NotFound {
             log::warn!(
                 "[Indexer] Failed to clean up temp file {}: {}",
-                tmp.display(),
-                cleanup_err
+                path.display(),
+                error
             );
         }
-        return Err(e);
     }
+}
 
-    Ok(())
+// chrono's `Utc::now().to_rfc3339()` wrote 0/3/6/9 fraction digits and a
+// literal `+00:00`; jiff's Display writes `Z` and trims zeros. `last_built`
+// is persisted to file-index.json and shown in the UI, so format it here.
+// jiff caps timestamps at 9999-12-30T22:00Z (chrono did not); a persisted
+// millis value beyond that still degrades to an empty string, as before.
+fn format_rfc3339(timestamp: Timestamp) -> String {
+    let datetime = timestamp.to_zoned_datetime(TimeZone::UTC).datetime();
+    let year = datetime.year();
+    let year = if (0..=9999).contains(&year) {
+        format!("{year:04}")
+    } else {
+        format!("{year:+05}")
+    };
+    let month = datetime.month();
+    let day = datetime.day();
+    let hour = datetime.hour();
+    let minute = datetime.minute();
+    let second = datetime.second();
+    let mut formatted = format!("{year}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}");
+    let nanos = datetime.subsec_nanosecond();
+    if nanos != 0 {
+        if nanos % 1_000_000 == 0 {
+            formatted.push_str(&format!(".{:03}", nanos / 1_000_000));
+        } else if nanos % 1_000 == 0 {
+            formatted.push_str(&format!(".{:06}", nanos / 1_000));
+        } else {
+            formatted.push_str(&format!(".{nanos:09}"));
+        }
+    }
+    formatted.push_str("+00:00");
+    formatted
 }
 
 pub fn initialize_index(paths: &dyn PathProvider) {
     INDEX_BUILD_COORDINATOR.mark_stale();
+    if !INDEXER_ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    let configuration_generation = INDEXER_CONFIGURATION_GENERATION.load(Ordering::Relaxed);
     let idx_path = match index_path(paths) {
-        Ok(p) => p,
-        Err(_) => return,
+        Ok(path) => path,
+        Err(error) => {
+            update_index_status(|status| status.last_error = Some(error));
+            return;
+        }
     };
 
-    if let Some(data) = load_index_from_disk(&idx_path) {
-        if let Ok(mut index) = FILE_INDEX.write() {
-            index.entries = data.index;
-            index.metadata = data.metadata;
-            populate_name_lower(&mut index.entries);
-            index.last_built = data.last_index_time.map(|t| {
-                chrono::DateTime::from_timestamp_millis(t as i64)
-                    .map(|dt| dt.to_rfc3339())
+    match index_cache_is_invalidated(&idx_path) {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => {
+            update_index_status(|status| status.last_error = Some(error));
+            return;
+        }
+    }
+
+    match load_index_from_disk_checked(&idx_path) {
+        Ok(Some(mut data)) => {
+            populate_name_lower(&mut data.index);
+            let _commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+                log::warn!("[Indexer] commit mutex poisoned; recovering");
+                poisoned.into_inner()
+            });
+            if !INDEXER_ENABLED.load(Ordering::Relaxed)
+                || INDEXER_CONFIGURATION_GENERATION.load(Ordering::Relaxed)
+                    != configuration_generation
+            {
+                return;
+            }
+            let count = data.index.len();
+            let last_built = data.last_index_time.map(|time| {
+                Timestamp::from_millisecond(time as i64)
+                    .map(format_rfc3339)
                     .unwrap_or_default()
             });
-            log::info!("Loaded {} index entries from disk", index.entries.len());
+            let mut index = FILE_INDEX
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            index.entries = data.index;
+            index.metadata = data.metadata;
+            index.last_built = last_built;
+            log::info!("Loaded {count} index entries from disk");
+        }
+        Ok(None) => {}
+        Err(error) => {
+            log::warn!(
+                "Ignoring unusable index file {}: {error}",
+                idx_path.display()
+            );
+            update_index_status(|status| status.last_error = Some(error));
         }
     }
 
@@ -981,44 +1486,78 @@ fn prepare_index_build() -> Result<(), String> {
     if !INDEXER_ENABLED.load(Ordering::Relaxed) {
         return Err("Indexer is disabled".to_string());
     }
+    let configuration_generation = INDEXER_CONFIGURATION_GENERATION.load(Ordering::Relaxed);
     // Only a new build may clear a previous cancellation. The coordinator
     // ensures no other build is running when this callback is called.
+    ACTIVE_INDEX_BUILD_CONFIGURATION_GENERATION.store(configuration_generation, Ordering::Relaxed);
     set_build_cancelled(false);
+    if !INDEXER_ENABLED.load(Ordering::Relaxed)
+        || INDEXER_CONFIGURATION_GENERATION.load(Ordering::Relaxed) != configuration_generation
+    {
+        set_build_cancelled(true);
+        return Err("Index build was superseded".to_string());
+    }
+    begin_index_build();
     Ok(())
 }
 
 fn publish_index(paths: &dyn PathProvider, build: IndexBuildResult) -> Result<(), String> {
-    let _commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
-        log::warn!("[Indexer] commit mutex poisoned; recovering");
-        poisoned.into_inner()
-    });
     if !INDEXER_ENABLED.load(Ordering::Relaxed) {
         return Err("Indexer is disabled".to_string());
     }
     if is_build_cancelled() {
         return Err("Index build was cancelled".to_string());
     }
+    update_index_status(|status| status.phase = "persisting".to_string());
+
+    let path = index_path(paths)?;
+    let last_index_time = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0;
+    let last_built = Timestamp::from_millisecond(last_index_time as i64)
+        .map(format_rfc3339)
+        .unwrap_or_else(|_| format_rfc3339(Timestamp::now()));
+    let staged = stage_index_to_disk(&path, &build.entries, &build.metadata, last_index_time)?;
+
+    // Large serialization and fsync happen above without the cancellation lock.
+    // Only the final atomic replacement and in-memory publication are serialized
+    // with disable/re-enable transitions.
+    let _commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Indexer] commit mutex poisoned; recovering");
+        poisoned.into_inner()
+    });
+    if !INDEXER_ENABLED.load(Ordering::Relaxed) {
+        cleanup_index_temp(&staged);
+        return Err("Indexer is disabled".to_string());
+    }
+    if is_build_cancelled() {
+        cleanup_index_temp(&staged);
+        return Err("Index build was cancelled".to_string());
+    }
 
     let count = build.entries.len();
+    if let Err(error) = crate::atomic_replace_file(&staged, &path) {
+        cleanup_index_temp(&staged);
+        return Err(error);
+    }
     {
         let mut index = FILE_INDEX
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         index.entries = build.entries;
         index.metadata = build.metadata;
-        index.last_built = Some(chrono::Utc::now().to_rfc3339());
+        index.last_built = Some(last_built);
     }
-
-    // Keep disk publication in the same short commit section as the in-memory
-    // commit. Disabling the indexer can then never recreate the file afterward.
-    if INDEXER_ENABLED.load(Ordering::Relaxed) && !is_build_cancelled() {
-        if let Ok(idx_path) = index_path(paths) {
-            let index = FILE_INDEX
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Err(error) = save_index_to_disk(&idx_path, &index.entries, &index.metadata) {
-                log::warn!("Failed to save index to disk: {}", error);
-            }
+    let invalidation_marker = index_invalidation_marker_path(&path);
+    if let Err(error) = fs::remove_file(&invalidation_marker) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            update_index_status(|status| {
+                status.last_error = Some(format!(
+                    "Index was saved, but its invalidation marker could not be removed: {error}"
+                ));
+            });
         }
     }
 
@@ -1051,8 +1590,8 @@ fn ensure_index_ready(
 pub fn ensure_search_index_ready(
     paths: Arc<dyn PathProvider>,
     is_query_cancelled: impl Fn() -> bool,
-) -> Result<(), String> {
-    ensure_index_ready(paths, false, is_query_cancelled)
+) -> Result<(), CoreError> {
+    ensure_index_ready(paths, false, is_query_cancelled).map_err(CoreError::Message)
 }
 
 /// Queue a lazy freshness check for existing enable/settings callers.
@@ -1067,16 +1606,6 @@ pub fn ensure_index_built(paths: Arc<dyn PathProvider>) {
     });
 }
 
-fn build_index_for_explicit_refresh(paths: Arc<dyn PathProvider>) {
-    request_build_cancel();
-    let result = INDEX_BUILD_COORDINATOR
-        .wait_until_idle(|| INDEXER_ENABLED.load(Ordering::Relaxed))
-        .and_then(|()| ensure_index_ready(paths, true, || false));
-    if let Err(error) = result {
-        log::warn!("Explicit index rebuild failed: {}", error);
-    }
-}
-
 /// Optional filters applied to index entries during search.
 pub struct IndexSearchFilters {
     pub include_hidden: bool,
@@ -1086,6 +1615,7 @@ pub struct IndexSearchFilters {
     pub max_size: Option<u64>,
     pub date_from_ms: Option<f64>,
     pub date_to_ms: Option<f64>,
+    pub date_to_exclusive: bool,
 }
 
 impl Default for IndexSearchFilters {
@@ -1099,6 +1629,7 @@ impl Default for IndexSearchFilters {
             max_size: None,
             date_from_ms: None,
             date_to_ms: None,
+            date_to_exclusive: false,
         }
     }
 }
@@ -1121,15 +1652,16 @@ fn index_entry_matches_search(
     }
 
     if let Some(file_type) = &filters.file_type {
-        if entry.is_directory {
-            return false;
-        }
         let extension = Path::new(&entry.path)
             .extension()
             .and_then(|value| value.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if extension != file_type.trim_start_matches('.').to_ascii_lowercase() {
+            .unwrap_or_default();
+        if !crate::file_types::matches_search_file_type(
+            file_type,
+            entry.is_directory,
+            entry.is_file,
+            extension,
+        ) {
             return false;
         }
     }
@@ -1147,13 +1679,19 @@ fn index_entry_matches_search(
     }
 
     if let Some(date_from) = filters.date_from_ms {
-        if entry.modified < date_from {
+        if entry.modified <= 0.0 || entry.modified < date_from {
             return false;
         }
     }
 
     if let Some(date_to) = filters.date_to_ms {
-        if entry.modified > date_to {
+        if entry.modified <= 0.0
+            || if filters.date_to_exclusive {
+                entry.modified >= date_to
+            } else {
+                entry.modified > date_to
+            }
+        {
             return false;
         }
     }
@@ -1203,26 +1741,173 @@ pub fn search_in_index_cancellable(
 }
 
 pub fn get_status() -> (bool, usize, Option<String>, IndexMetadata) {
-    let is_building = INDEX_BUILD_COORDINATOR.is_running();
-    match FILE_INDEX.read() {
-        Ok(idx) => (
-            is_building,
-            idx.entries.len(),
-            idx.last_built.clone(),
-            idx.metadata.clone(),
-        ),
-        Err(_) => (is_building, 0, None, IndexMetadata::default()),
+    let status = status_snapshot();
+    (
+        status.is_building,
+        status.entry_count,
+        status.last_built,
+        IndexMetadata {
+            truncated: status.truncated,
+            truncation_reasons: status.truncation_reasons,
+            indexed_roots: status.indexed_roots,
+        },
+    )
+}
+
+pub fn status_snapshot() -> IndexStatusSnapshot {
+    let enabled = INDEXER_ENABLED.load(Ordering::Relaxed);
+    let is_building = enabled
+        && (INDEX_BUILD_COORDINATOR.is_running()
+            || EXPLICIT_REBUILD_WORKER.load(Ordering::Relaxed));
+    let index = FILE_INDEX
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let status = INDEX_STATUS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    IndexStatusSnapshot {
+        enabled,
+        is_building,
+        phase: status.phase.clone(),
+        scanned_entries: status.scanned_entries,
+        indexed_entries: status.indexed_entries,
+        roots_processed: status.roots_processed,
+        total_roots: status.total_roots,
+        entry_count: index.entries.len(),
+        last_built: index.last_built.clone(),
+        last_error: status.last_error.clone(),
+        truncated: index.metadata.truncated,
+        truncation_reasons: index.metadata.truncation_reasons.clone(),
+        indexed_roots: index.metadata.indexed_roots.clone(),
     }
 }
 
-pub async fn trigger_rebuild(paths: Arc<dyn PathProvider>) {
-    std::thread::spawn(move || {
-        build_index_for_explicit_refresh(paths);
+pub fn trigger_rebuild(paths: Arc<dyn PathProvider>) -> Result<(), String> {
+    if !INDEXER_ENABLED.load(Ordering::Relaxed) {
+        return Err("Indexer is disabled".to_string());
+    }
+    if INDEX_BUILD_COORDINATOR.is_running() || EXPLICIT_REBUILD_WORKER.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    EXPLICIT_REBUILD_REQUEST.fetch_add(1, Ordering::AcqRel);
+    request_build_cancel();
+    if !INDEX_BUILD_COORDINATOR.is_running() {
+        update_index_status(|status| {
+            status.phase = "queued".to_string();
+            status.last_error = None;
+        });
+    }
+    launch_explicit_rebuild_worker(paths)
+}
+
+fn launch_explicit_rebuild_worker(paths: Arc<dyn PathProvider>) -> Result<(), String> {
+    let commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Indexer] commit mutex poisoned before worker launch; recovering");
+        poisoned.into_inner()
     });
+    if !INDEXER_ENABLED.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    if EXPLICIT_REBUILD_WORKER
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+        .is_err()
+    {
+        return Ok(());
+    }
+    drop(commit_guard);
+
+    let spawn = std::thread::Builder::new()
+        .name("file-index-refresh".to_string())
+        .spawn(move || explicit_rebuild_worker(paths));
+    if let Err(error) = spawn {
+        EXPLICIT_REBUILD_WORKER.store(false, Ordering::Release);
+        let message = format!("Could not start index rebuild: {error}");
+        update_index_status(|status| {
+            status.phase = "idle".to_string();
+            status.last_error = Some(message.clone());
+        });
+        return Err(message);
+    }
+    Ok(())
+}
+
+fn explicit_rebuild_worker(paths: Arc<dyn PathProvider>) {
+    let handled_request = loop {
+        let request = EXPLICIT_REBUILD_REQUEST.load(Ordering::Acquire);
+        if !INDEXER_ENABLED.load(Ordering::Relaxed) {
+            break request;
+        }
+        let idle =
+            INDEX_BUILD_COORDINATOR.wait_until_idle(|| INDEXER_ENABLED.load(Ordering::Relaxed));
+        if EXPLICIT_REBUILD_REQUEST.load(Ordering::Acquire) != request {
+            continue;
+        }
+        if let Err(error) = idle {
+            if INDEXER_ENABLED.load(Ordering::Relaxed) {
+                update_index_status(|status| status.last_error = Some(error));
+            }
+            break request;
+        }
+        let result = ensure_index_ready(paths.clone(), true, move || {
+            EXPLICIT_REBUILD_REQUEST.load(Ordering::Acquire) != request
+        });
+        if EXPLICIT_REBUILD_REQUEST.load(Ordering::Acquire) != request {
+            request_build_cancel();
+            continue;
+        }
+        if let Err(error) = result {
+            if INDEXER_ENABLED.load(Ordering::Relaxed) {
+                update_index_status(|status| {
+                    status.phase = "idle".to_string();
+                    status.last_error = Some(error);
+                });
+            }
+        }
+        break request;
+    };
+
+    EXPLICIT_REBUILD_WORKER.store(false, Ordering::Release);
+    INDEX_BUILD_COORDINATOR.notify_waiters();
+    if INDEXER_ENABLED.load(Ordering::Relaxed)
+        && EXPLICIT_REBUILD_REQUEST.load(Ordering::Acquire) != handled_request
+    {
+        if let Err(error) = launch_explicit_rebuild_worker(paths) {
+            log::warn!("[Indexer] {error}");
+        }
+    }
 }
 
 pub fn cancel_build() {
     request_build_cancel();
+}
+
+/// Disable the process-local indexer, cancel all active builds, and wait for
+/// the coordinator and explicit rebuild worker to stop. Persisted settings and
+/// cache are left untouched so the next process can initialize normally.
+///
+/// Hosts call this after their task runtime has drained blocking actions and
+/// before releasing the profile instance guard. A 25ms condition-variable
+/// wait bounds wake latency without polling the filesystem or blocking a UI
+/// event loop.
+pub fn shutdown_and_wait() {
+    if let Err(error) = set_enabled_checked(false, None) {
+        log::warn!("[Indexer] Could not stop process-local indexing: {error}");
+    }
+
+    let mut state = INDEX_BUILD_COORDINATOR.lifecycle();
+    loop {
+        if state.running_generation.is_none() && !EXPLICIT_REBUILD_WORKER.load(Ordering::Acquire) {
+            break;
+        }
+        let (next, _) = INDEX_BUILD_COORDINATOR
+            .changed
+            .wait_timeout(state, BUILD_WAIT_INTERVAL)
+            .unwrap_or_else(|poisoned| {
+                log::warn!("[Indexer] lifecycle wait poisoned during shutdown; recovering");
+                poisoned.into_inner()
+            });
+        state = next;
+    }
 }
 
 fn request_build_cancel() {
@@ -1238,29 +1923,108 @@ fn request_build_cancel() {
     INDEX_BUILD_COORDINATOR.notify_waiters();
 }
 
-pub fn set_enabled(enabled: bool, paths: Option<&dyn PathProvider>) {
+pub fn set_enabled_checked(enabled: bool, paths: Option<&dyn PathProvider>) -> Result<(), String> {
+    let commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Indexer] commit mutex poisoned; recovering");
+        poisoned.into_inner()
+    });
     let was_enabled = INDEXER_ENABLED.swap(enabled, Ordering::Relaxed);
     if was_enabled != enabled {
-        INDEX_BUILD_COORDINATOR.mark_stale();
+        INDEXER_CONFIGURATION_GENERATION.fetch_add(1, Ordering::Relaxed);
     }
-    if enabled {
-        return;
-    }
-    request_build_cancel();
-    if let Ok(mut index) = FILE_INDEX.write() {
+    if !enabled {
+        set_build_cancelled(true);
+        let mut index = FILE_INDEX
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         index.entries.clear();
         index.last_built = None;
         index.metadata = IndexMetadata::default();
+        drop(index);
+        let build_is_running = INDEX_BUILD_COORDINATOR.is_running();
+        update_index_status(|status| {
+            status.phase = if build_is_running {
+                "stopping".to_string()
+            } else {
+                "idle".to_string()
+            };
+            status.scanned_entries = 0;
+            status.indexed_entries = 0;
+            status.roots_processed = 0;
+            status.total_roots = 0;
+            status.last_error = None;
+        });
+    } else {
+        let build_is_running = INDEX_BUILD_COORDINATOR.is_running();
+        update_index_status(|status| {
+            status.phase = if build_is_running {
+                status.phase.clone()
+            } else {
+                "idle".to_string()
+            };
+            status.last_error = None;
+        });
     }
+    drop(commit_guard);
+
+    if was_enabled != enabled {
+        INDEX_BUILD_COORDINATOR.mark_stale();
+    }
+    INDEX_BUILD_COORDINATOR.notify_waiters();
+    if enabled {
+        return Ok(());
+    }
+
     if let Some(paths) = paths {
-        if let Ok(path) = index_path(paths) {
-            let _ = fs::remove_file(path);
+        let path = match index_path(paths) {
+            Ok(path) => path,
+            Err(error) => {
+                update_index_status(|status| status.last_error = Some(error.clone()));
+                return Err(error);
+            }
+        };
+        let commit_guard = BUILD_COMMIT_MUTEX.lock().unwrap_or_else(|poisoned| {
+            log::warn!("[Indexer] commit mutex poisoned; recovering");
+            poisoned.into_inner()
+        });
+        if !INDEXER_ENABLED.load(Ordering::Relaxed) {
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    let removal_error =
+                        format!("Could not remove index cache {}: {error}", path.display());
+                    let message = match mark_index_cache_invalidated(&path) {
+                        Ok(()) => format!(
+                            "{removal_error}; marked the persisted cache stale for next launch"
+                        ),
+                        Err(marker_error) => format!(
+                            "{removal_error}; could not mark the persisted cache stale: {marker_error}"
+                        ),
+                    };
+                    update_index_status(|status| status.last_error = Some(message.clone()));
+                    drop(commit_guard);
+                    return Err(message);
+                }
+            }
         }
+        drop(commit_guard);
+    }
+    Ok(())
+}
+
+pub fn set_enabled(enabled: bool, paths: Option<&dyn PathProvider>) {
+    if let Err(error) = set_enabled_checked(enabled, paths) {
+        log::warn!("[Indexer] Could not apply enabled state: {error}");
     }
 }
 
 pub fn is_enabled() -> bool {
     INDEXER_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn report_control_error(error: Option<String>) {
+    update_index_status(|status| status.last_error = error);
 }
 
 #[cfg(test)]

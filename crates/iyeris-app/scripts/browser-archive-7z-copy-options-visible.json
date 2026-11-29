@@ -1,0 +1,41 @@
+{
+  "events": [
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "archive-open"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "archive-format-7z"
+    },
+    {
+      "t": 3.8,
+      "type": "scroll",
+      "key": "archive-create-controls",
+      "dy": -100,
+      "dur": 0.35
+    },
+    {
+      "t": 4.4,
+      "type": "tap",
+      "key": "archive-compression-level-0"
+    },
+    {
+      "t": 5.5,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

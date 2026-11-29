@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "entry-Project"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "archive-open"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "archive-create-submit"
+    },
+    {
+      "t": 6,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

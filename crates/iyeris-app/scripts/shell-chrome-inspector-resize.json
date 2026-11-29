@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.0, "type": "tap", "key": "inspector-toggle" },
+    { "t": 1.4, "type": "drag", "key": "inspector-resize-grip", "dx": -60, "dur": 0.2 },
+    { "t": 2.1, "type": "mark", "name": "done" }
+  ]
+}

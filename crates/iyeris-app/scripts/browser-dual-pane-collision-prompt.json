@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.8, "type": "tap", "key": "dual-pane-copy-to-other" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 1.0, "type": "secondary-click", "key": "entry-links.md" },
+    { "t": 1.4, "type": "tap", "key": "context-preview" },
+    { "t": 3.0, "type": "tap", "key": "preview-markdown-link-0" },
+    { "t": 3.4, "type": "tap", "key": "preview-markdown-link-1" },
+    { "t": 3.8, "type": "tap", "key": "preview-markdown-link-2" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "events": [
+    { "t": 0.75, "type": "tap", "key": "file-more-actions" },
+    { "t": 1, "type": "tap", "key": "tools-duplicates" },
+    { "t": 2, "type": "tap", "key": "duplicate-minimum-size-mb" },
+    { "t": 2.2, "type": "key", "name": "a", "cmd": true },
+    { "t": 2.35, "type": "type", "text": "0", "every": 0.03 },
+    { "t": 2.8, "type": "tap", "key": "duplicate-rescan" },
+    { "t": 5.1, "type": "tap", "key": "duplicate-select-none" },
+    { "t": 5.4, "type": "tap", "key": "duplicate-select-all" },
+    { "t": 5.7, "type": "scroll", "key": "duplicate-rows", "dy": -180, "dur": 0.3 },
+    { "t": 6.2, "type": "tap", "key": "duplicate-group-toggle-1" },
+    { "t": 6.7, "type": "tap", "key": "duplicate-minimum-size-mb" },
+    { "t": 6.8, "type": "key", "name": "a", "cmd": true },
+    { "t": 6.95, "type": "type", "text": "1", "every": 0.03 },
+    { "t": 7.25, "type": "tap", "key": "duplicate-include-hidden" },
+    { "t": 7.8, "type": "tap", "key": "duplicate-export" },
+    { "t": 10, "type": "mark", "name": "done" }
+  ]
+}

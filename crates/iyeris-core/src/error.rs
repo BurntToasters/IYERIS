@@ -11,6 +11,9 @@
 //!   oversized, or otherwise unsafe).
 //! - `CoreError::Cancelled`: the operation observed its cancellation token and
 //!   stopped. Not a bug; the caller asked for it.
+//! - `CoreError::DestinationConflict(String)`: a copy or move planner found an
+//!   occupied destination without a conflict resolution. `Display` preserves
+//!   the v3 `CONFLICT:<item name>` text.
 //! - `CoreError::NotFound(PathBuf)`: the target path does not exist. Callers
 //!   construct this explicitly; I/O errors arrive as `Io`.
 //! - `CoreError::PermissionDenied(PathBuf)`: the OS refused access to the path.
@@ -38,6 +41,8 @@ pub enum CoreError {
     InvalidPath(String),
     /// The operation was cancelled before it completed.
     Cancelled,
+    /// A copy or move destination is occupied and needs a conflict resolution.
+    DestinationConflict(String),
     /// The path does not exist.
     NotFound(PathBuf),
     /// The OS denied access to the path.
@@ -56,6 +61,7 @@ impl fmt::Display for CoreError {
             CoreError::Io { path: None, source } => write!(f, "{}", source),
             CoreError::InvalidPath(message) => write!(f, "{}", message),
             CoreError::Cancelled => write!(f, "Operation cancelled"),
+            CoreError::DestinationConflict(name) => write!(f, "CONFLICT:{}", name),
             CoreError::NotFound(path) => write!(f, "Not found: {}", path.display()),
             CoreError::PermissionDenied(path) => {
                 write!(f, "Permission denied: {}", path.display())

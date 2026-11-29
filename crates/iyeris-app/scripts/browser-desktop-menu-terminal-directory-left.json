@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 1.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 2.3, "type": "secondary-click", "key": "entry-Project" },
+    { "t": 2.7, "type": "tap", "key": "context-open-terminal" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

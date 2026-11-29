@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.2, "type": "type", "text": "dedupe", "every": 0.03 },
+    { "t": 2.0, "type": "key", "name": "Enter" },
+    { "t": 3.4, "type": "tap", "key": "duplicate-minimum-size-mb" },
+    { "t": 3.6, "type": "key", "name": "a", "cmd": true },
+    { "t": 3.75, "type": "type", "text": "0", "every": 0.03 },
+    { "t": 4.2, "type": "tap", "key": "duplicate-rescan" },
+    { "t": 7.0, "type": "mark", "name": "done" }
+  ]
+}

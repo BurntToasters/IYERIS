@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.2, "type": "tap", "key": "search-history-clear" },
+    { "t": 2.0, "type": "tap", "key": "search-history-clear-cancel" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

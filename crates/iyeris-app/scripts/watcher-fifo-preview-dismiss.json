@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.7, "type": "mark", "name": "watcher-ready" },
+    { "t": 1.4, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 1.8, "type": "tap", "key": "context-preview" },
+    { "t": 4.3, "type": "tap", "key": "preview-close" },
+    { "t": 5.2, "type": "mark", "name": "done" }
+  ]
+}

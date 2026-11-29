@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "dual-pane-right-up" },
+    { "t": 2.0, "type": "mark", "name": "done" }
+  ]
+}

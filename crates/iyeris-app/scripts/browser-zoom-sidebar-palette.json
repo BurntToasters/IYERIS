@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.6, "type": "type", "text": "Toggle Sidebar", "every": 0.03 },
+    { "t": 2.8, "type": "key", "name": "Enter" },
+    { "t": 3.8, "type": "tap", "key": "command-palette-open" },
+    { "t": 4.2, "type": "type", "text": "Toggle Sidebar", "every": 0.03 },
+    { "t": 5.3, "type": "key", "name": "Enter" },
+    { "t": 6.3, "type": "mark", "name": "done" }
+  ]
+}

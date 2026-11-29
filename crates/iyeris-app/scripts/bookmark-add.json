@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "bookmark-current" },
+    { "t": 2.5, "type": "mark", "name": "done" }
+  ]
+}

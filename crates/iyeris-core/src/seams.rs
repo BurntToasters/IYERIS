@@ -3,26 +3,9 @@
 //!
 //! # Failure modes
 //!
-//! `PathProvider::app_data_dir` and `PathProvider::app_cache_dir`:
-//! - `StdPathProvider` returns `CoreError::Message` when `directories::BaseDirs`
-//!   cannot resolve a home directory (for example HOME is unset and no passwd
-//!   entry exists). Nothing else fails: the provider only computes paths and
-//!   never creates, reads or checks them, so a returned path may not exist yet.
-//! - `FixedPathProvider` never fails; it returns the paths it was built with.
-//! - Paths are returned as `PathBuf` and may contain non-UTF-8 bytes on Unix.
-//!   Callers that need `&str` must handle that themselves.
-//!
-//! `EventSink::emit`:
-//! - Delivery is best effort and returns nothing. A host sink may drop the
-//!   event (for example when its window is closed); the caller is not told.
-//! - `NullSink` drops every event by design.
-//! - `RecordingSink` stores every event in memory until `take` is called, so
-//!   a long-running caller that never drains it grows memory without bound.
-//! - `RecordingSink` never panics on a poisoned lock. If another thread
-//!   panicked while holding it, the stored events are still returned.
-//! - The payload is already a `serde_json::Value`, so serialization cannot fail
-//!   here. Callers that start from a struct convert it with
-//!   `serde_json::to_value` before calling `emit`, and handle that error there.
+//! Path resolution and event delivery are documented on [`PathProvider`] and
+//! [`EventSink`]: paths may fail to resolve or not exist yet, and dropped
+//! events are never reported to the caller.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -33,17 +16,30 @@ use crate::error::CoreError;
 /// Matches the identifier IYERIS 3 used through Tauri 2.
 pub const APP_IDENTIFIER: &str = "run.rosie.iyeris";
 
-/// Supplies the application data and cache directories.
+/// Supplies the application data, cache and log directories.
+///
+/// Failure modes for these paths:
+/// - `StdPathProvider` returns `CoreError::Message` when `directories::BaseDirs`
+///   cannot resolve a home directory (for example HOME is unset). It computes
+///   paths only and never checks them, so a returned path may not exist yet.
+/// - Log locations match Tauri 2 `app_log_dir`: `<home>/Library/Logs/<id>` on
+///   macOS, `<data_local_dir>/<id>/logs` on Windows and Linux.
+/// - `FixedPathProvider` never fails; it returns the paths it was built with,
+///   defaulting its log directory to `<data>/logs`.
+/// - Paths are returned as `PathBuf` and may contain non-UTF-8 bytes on Unix.
+///   Callers that need `&str` must handle that themselves.
 pub trait PathProvider: Send + Sync {
     /// Directory for persistent application state.
     fn app_data_dir(&self) -> Result<PathBuf, CoreError>;
     /// Directory for disposable cache files.
     fn app_cache_dir(&self) -> Result<PathBuf, CoreError>;
+    /// Directory for log files.
+    fn app_log_dir(&self) -> Result<PathBuf, CoreError>;
 }
 
 /// Platform-default provider. Returns the same paths IYERIS 3 got from Tauri 2:
-/// `BaseDirs::data_dir()` and `BaseDirs::cache_dir()`, each joined with
-/// [`APP_IDENTIFIER`].
+/// `BaseDirs::data_dir()`, `BaseDirs::cache_dir()` and `app_log_dir`, each
+/// joined with [`APP_IDENTIFIER`].
 #[derive(Debug, Default, Clone, Copy)]
 pub struct StdPathProvider;
 
@@ -60,13 +56,46 @@ impl PathProvider for StdPathProvider {
     fn app_cache_dir(&self) -> Result<PathBuf, CoreError> {
         Ok(base_dirs()?.cache_dir().join(APP_IDENTIFIER))
     }
+
+    fn app_log_dir(&self) -> Result<PathBuf, CoreError> {
+        #[cfg(target_os = "macos")]
+        {
+            Ok(base_dirs()?
+                .home_dir()
+                .join("Library")
+                .join("Logs")
+                .join(APP_IDENTIFIER))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Ok(base_dirs()?
+                .data_local_dir()
+                .join(APP_IDENTIFIER)
+                .join("logs"))
+        }
+    }
 }
 
 /// Provider with fixed paths, for tests and the E2E harness.
 #[derive(Debug, Clone)]
 pub struct FixedPathProvider {
-    pub data: PathBuf,
-    pub cache: PathBuf,
+    data: PathBuf,
+    cache: PathBuf,
+    log: PathBuf,
+}
+
+impl FixedPathProvider {
+    /// Builds a provider whose log directory defaults to `<data>/logs`.
+    pub fn new(data: PathBuf, cache: PathBuf) -> Self {
+        let log = data.join("logs");
+        Self { data, cache, log }
+    }
+
+    /// Overrides the default log directory.
+    pub fn with_log_dir(mut self, log: PathBuf) -> Self {
+        self.log = log;
+        self
+    }
 }
 
 impl PathProvider for FixedPathProvider {
@@ -77,11 +106,24 @@ impl PathProvider for FixedPathProvider {
     fn app_cache_dir(&self) -> Result<PathBuf, CoreError> {
         Ok(self.cache.clone())
     }
+
+    fn app_log_dir(&self) -> Result<PathBuf, CoreError> {
+        Ok(self.log.clone())
+    }
 }
 
 /// Receives events that core code wants the UI to see.
 pub trait EventSink: Send + Sync {
-    /// Deliver one event. Best effort; never fails from the caller's view.
+    /// Deliver one event. Best effort and returns nothing: a host sink may drop
+    /// it (for example when its window is closed), and the caller is not told.
+    ///
+    /// Failure modes:
+    /// - `NullSink` drops every event by design.
+    /// - `RecordingSink` stores events in memory until `take`; a caller that
+    ///   never drains it grows memory without bound.
+    /// - `RecordingSink` ignores a poisoned lock and still returns stored events.
+    /// - The payload is already a `serde_json::Value`, so serialization cannot
+    ///   fail here. Callers holding a struct convert it before calling `emit`.
     fn emit(&self, event: &str, payload: serde_json::Value);
 }
 

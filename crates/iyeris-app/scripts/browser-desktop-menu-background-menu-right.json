@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 2.4, "type": "secondary-click", "key": "dual-pane-right-scroll" },
+    { "t": 3.2, "type": "mark", "name": "done" }
+  ]
+}

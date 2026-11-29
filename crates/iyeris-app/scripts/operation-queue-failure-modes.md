@@ -1,0 +1,26 @@
+# Native operation queue UI failure modes
+
+- A row disappears or is replaced when another operation starts, or progress for one ID updates a different row.
+- Late progress changes a completed or failed row back to active, or a stale completion affects a newer operation.
+- A quick operation flashes the panel open; a slow operation never becomes visible; a failure stays hidden.
+- Current/total values are divided by zero, exceed 100%, or imply a percentage when the total is unknown.
+- An absent ETA is shown as a guess, or ETA/progress text is stale after a row update.
+- A per-row action dispatches without the row's ID, targets another row, or is offered in a state where its backend action cannot execute.
+- Retrying a failure reuses stale row state or causes the original error to disappear before the retry is accepted.
+- Removing an active row hides work that is still running; removing a terminal row leaves selection/focus in a missing node.
+- Collapse/expand cannot be reached by keyboard, exposes the wrong expanded state, or the preference is lost after settings reload.
+- Accessible labels omit operation name/status/progress, duplicate IDs in the accessibility tree, or controls are clipped at narrow window sizes.
+- Allowing a second copy/move enqueue also enables unrelated actions that depend on exclusive file-operation state.
+- Existing `transfer-progress-panel` and `transfer-progress` keys or single-transfer status/cancel behavior regress.
+- Two overlapping normal file actions share a queue ID, lose captured source paths, or use the other request's destination.
+- A later request dispatches before the active request reaches a terminal result, or queue rows reorder after progress/cancel/retry.
+- Cancelling a queued/active row changes another request, allows cancelled work to mutate files, or does not release a deterministic fixture gate.
+- Retry runs against a changed source identity, targets another row, hides the original failure before acceptance, or repeats without explicit input.
+- Quiet success becomes noisy, expires too early/late, survives beyond its retention window, or its deterministic expiry cannot be verified.
+- A failure remains hidden after successful rows expire, or its details and executable Retry action are missing from the accessible tree.
+- Collapsed state is inaccessible, loses its active/failure summary, or is not restored after relaunch from fixture settings.
+- Navigation during active work lets a completion refresh or select a different tab/path, or leaves stale progress attached to a new request.
+- Non-transfer file actions that the runtime worker supports are skipped or rejected while transfers run, or run out of queue order.
+- Completion, retry, cancellation, and recovery change source/destination bytes unexpectedly or fail to preserve undo/recovery records.
+- Fixture traces depend on wall-clock races, omit request IDs/destinations, or a control can release work outside its private fixture root.
+- The E2E artifact cannot reproduce the observed sequence because it omits fixture hashes, row IDs, destinations, terminal states, or runtime trace markers.

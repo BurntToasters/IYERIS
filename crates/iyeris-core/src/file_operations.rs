@@ -1,4 +1,25 @@
+//! File operations: create, copy, move, rename, delete, trash, checksums,
+//! duplicates, clipboard, drag data and properties.
+//!
+//! # Failure modes
+//!
+//! Most public functions return `CoreError::Message` with the v3 text:
+//! - name and path validation ("... is required", reserved or invalid Windows
+//!   names, too long, "Destination already exists: ...");
+//! - copy/move return `CoreError::DestinationConflict(item_name)` when planning
+//!   finds an occupied destination without a resolution; its display text stays
+//!   "CONFLICT:<item name>" for the v3 UI;
+//! - copy/move return `CoreError::Cancelled` when cancellation is observed
+//!   while waiting for the mutation lock or copying bytes, metadata, and undo
+//!   fingerprints, displaying "Operation cancelled"; other cancellable APIs
+//!   retain their existing "Duplicate scan cancelled" and other messages;
+//! - files that changed while hashing, non-regular files, oversized data URLs;
+//! - "Source cleanup incomplete: ..." when a move copied the item but could not
+//!   remove the staged source (both are kept);
+//! - I/O and helper-process failures as their OS text.
+
 use crate::cancellation::{is_cancelled, CancellationRegistry, CancellationToken};
+use crate::error::CoreError;
 use crate::seams::EventSink;
 use crate::state::CoreState;
 use crate::undo;
@@ -18,7 +39,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Open a regular file without following a final symlink. The path is
 /// canonicalized before this helper is called, but the final component can
 /// still be swapped by another process between validation and open.
-pub fn open_regular_read(path: &Path) -> Result<fs::File, String> {
+pub(crate) fn open_regular_read(path: &Path) -> Result<fs::File, String> {
     // Reject device files/FIFOs before opening. A blocking open on a FIFO can
     // otherwise hang a renderer worker forever, and device reads can expose
     // unbounded or sensitive streams. The post-open check covers a final
@@ -30,21 +51,19 @@ pub fn open_regular_read(path: &Path) -> Result<fs::File, String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
+        // Failure mode: hard-coded Linux no-follow bits differ by architecture.
         #[cfg(target_os = "linux")]
-        const O_NOFOLLOW: i32 = 0x20000;
-        #[cfg(target_os = "linux")]
-        const O_NONBLOCK: i32 = 0x800;
+        let open_flags = {
+            use nix::fcntl::OFlag;
+            (OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits()
+        };
         #[cfg(target_os = "macos")]
-        const O_NOFOLLOW: i32 = 0x100;
-        #[cfg(target_os = "macos")]
-        const O_NONBLOCK: i32 = 0x4;
+        let open_flags = 0x100 | 0x4;
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        const O_NOFOLLOW: i32 = 0;
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        const O_NONBLOCK: i32 = 0;
+        let open_flags = 0;
         let file = fs::OpenOptions::new()
             .read(true)
-            .custom_flags(O_NOFOLLOW | O_NONBLOCK)
+            .custom_flags(open_flags)
             .open(path)
             .map_err(|error| error.to_string())?;
         let opened_metadata = file.metadata().map_err(|error| error.to_string())?;
@@ -98,7 +117,7 @@ static FILE_OP_LOCK: std::sync::LazyLock<Mutex<()>> = std::sync::LazyLock::new(|
 
 /// Serialize every filesystem mutation (including undo/redo). Poison is
 /// recoverable: a panic must not permanently disable file operations.
-pub fn mutation_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+pub(crate) fn mutation_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
     FILE_OP_LOCK.lock().or_else(|poisoned| {
         log::warn!("[FileOps] mutation lock poisoned; recovering");
         Ok(poisoned.into_inner())
@@ -107,19 +126,19 @@ pub fn mutation_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
 
 /// Wait for the mutation lock in short intervals so queued file operations can
 /// observe cancellation without first entering the serialized mutation phase.
-pub fn mutation_lock_cancellable(
+pub(crate) fn mutation_lock_cancellable(
     token: Option<&CancellationToken>,
-) -> Result<std::sync::MutexGuard<'static, ()>, String> {
+) -> Result<std::sync::MutexGuard<'static, ()>, CoreError> {
     const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
     loop {
         if is_cancelled(token) {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         match FILE_OP_LOCK.try_lock() {
             Ok(guard) => {
                 if is_cancelled(token) {
                     drop(guard);
-                    return Err("Operation cancelled".to_string());
+                    return Err(CoreError::Cancelled);
                 }
                 return Ok(guard);
             }
@@ -129,7 +148,7 @@ pub fn mutation_lock_cancellable(
                 let guard = poisoned.into_inner();
                 if is_cancelled(token) {
                     drop(guard);
-                    return Err("Operation cancelled".to_string());
+                    return Err(CoreError::Cancelled);
                 }
                 return Ok(guard);
             }
@@ -138,7 +157,7 @@ pub fn mutation_lock_cancellable(
 }
 
 #[cfg(test)]
-pub fn try_mutation_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+pub(crate) fn try_mutation_lock() -> Result<std::sync::MutexGuard<'static, ()>, String> {
     FILE_OP_LOCK.try_lock().map_err(|error| error.to_string())
 }
 
@@ -281,7 +300,7 @@ fn resolve_windows_shortcut(path: &Path) -> Result<String, String> {
         .map_err(|_| "Shortcut reader thread panicked.".to_string())?
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemProperties {
     pub name: String,
@@ -305,6 +324,10 @@ pub struct ItemProperties {
     pub extension: String,
     /// Unix mode bits. None on Windows, where POSIX permissions do not apply.
     pub permissions: Option<u32>,
+    /// Filesystem identity captured with the displayed metadata. This is kept
+    /// inside the process and is never serialized over the renderer bridge.
+    #[serde(skip)]
+    pub mutation_identity: Option<MutationIdentity>,
     /// Allocated bytes on disk. Files only. None when the platform query fails.
     pub size_on_disk: Option<u64>,
     /// Sniffed from the first 8 KB, falling back to the extension. Files only.
@@ -317,6 +340,103 @@ pub struct ItemProperties {
     pub is_compressed_attr: Option<bool>,
     pub is_encrypted_attr: Option<bool>,
     pub is_indexed_attr: Option<bool>,
+}
+
+/// Stable identity used to bind a permission edit to the item whose metadata
+/// was displayed. The mutation path reopens the item without following links
+/// and verifies this identity before writing through that handle.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MutationIdentity {
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(target_os = "macos")]
+    birth_time_seconds: i64,
+    #[cfg(target_os = "macos")]
+    birth_time_nanoseconds: i64,
+    #[cfg(windows)]
+    pub(crate) volume_serial_number: u32,
+    #[cfg(windows)]
+    pub(crate) file_index: u64,
+    pub(crate) is_directory: bool,
+    pub(crate) is_regular_file: bool,
+}
+
+impl MutationIdentity {
+    /// Whether the identified item supports the permission editor's file and
+    /// directory operations.
+    pub fn is_regular_file_or_directory(&self) -> bool {
+        self.is_directory || self.is_regular_file
+    }
+
+    #[cfg(unix)]
+    fn from_metadata(metadata: &fs::Metadata) -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        use std::os::macos::fs::MetadataExt as MacMetadataExt;
+        use std::os::unix::fs::MetadataExt;
+        Some(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            #[cfg(target_os = "macos")]
+            birth_time_seconds: metadata.st_birthtime(),
+            #[cfg(target_os = "macos")]
+            birth_time_nanoseconds: metadata.st_birthtime_nsec(),
+            is_directory: metadata.is_dir(),
+            is_regular_file: metadata.is_file(),
+        })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn from_windows_handle(
+        volume_serial_number: u32,
+        file_index: u64,
+        is_directory: bool,
+        is_regular_file: bool,
+    ) -> Self {
+        Self {
+            volume_serial_number,
+            file_index,
+            is_directory,
+            is_regular_file,
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn from_metadata(metadata: &fs::Metadata) -> Option<Self> {
+        let _ = metadata;
+        None
+    }
+
+    #[cfg(unix)]
+    fn matches_metadata(&self, metadata: &fs::Metadata) -> bool {
+        #[cfg(target_os = "macos")]
+        use std::os::macos::fs::MetadataExt as MacMetadataExt;
+        use std::os::unix::fs::MetadataExt;
+        let same_identity = self.device == metadata.dev()
+            && self.inode == metadata.ino()
+            && self.is_directory == metadata.is_dir()
+            && self.is_regular_file == metadata.is_file();
+        #[cfg(target_os = "macos")]
+        let same_identity = same_identity
+            && self.birth_time_seconds == metadata.st_birthtime()
+            && self.birth_time_nanoseconds == metadata.st_birthtime_nsec();
+        same_identity
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn matches_windows_handle(
+        &self,
+        volume_serial_number: u32,
+        file_index: u64,
+        is_directory: bool,
+        is_regular_file: bool,
+    ) -> bool {
+        self.volume_serial_number == volume_serial_number
+            && self.file_index == file_index
+            && self.is_directory == is_directory
+            && self.is_regular_file == is_regular_file
+    }
 }
 
 /// Bytes read from the start of a file for MIME sniffing.
@@ -386,7 +506,7 @@ enum OpenTarget {
     External(String),
 }
 
-pub fn ensure_safe_preview_read_path(path: &Path) -> Result<(), String> {
+pub(crate) fn ensure_safe_preview_read_path(path: &Path) -> Result<(), String> {
     fn check_path(path: &Path) -> Result<(), String> {
         for component in path.components() {
             let std::path::Component::Normal(value) = component else {
@@ -421,7 +541,7 @@ pub fn ensure_safe_preview_read_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn validate_child_name(raw_name: &str, label: &str) -> Result<String, String> {
+pub(crate) fn validate_child_name(raw_name: &str, label: &str) -> Result<String, String> {
     let name = raw_name.trim();
     if name.is_empty() {
         return Err(format!("{} is required", label));
@@ -573,7 +693,13 @@ where
     Ok(())
 }
 
-pub async fn open_file(file_path: String) -> Result<(), String> {
+pub async fn open_file(file_path: String) -> Result<(), CoreError> {
+    open_file_str_err(file_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn open_file_str_err(file_path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || open_file_sync(file_path))
         .await
         .map_err(|e| e.to_string())?
@@ -605,7 +731,13 @@ fn open_file_sync(file_path: String) -> Result<(), String> {
     }
 }
 
-pub async fn create_folder(parent_path: String, folder_name: String) -> Result<String, String> {
+pub async fn create_folder(parent_path: String, folder_name: String) -> Result<String, CoreError> {
+    create_folder_str_err(parent_path, folder_name)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn create_folder_str_err(parent_path: String, folder_name: String) -> Result<String, String> {
     log::debug!("[FileOps] create_folder: {}/{}", parent_path, folder_name);
     tokio::task::spawn_blocking(move || {
         let _lock = mutation_lock()?;
@@ -620,7 +752,13 @@ pub async fn create_folder(parent_path: String, folder_name: String) -> Result<S
     .map_err(|e| e.to_string())?
 }
 
-pub async fn create_file(parent_path: String, file_name: String) -> Result<String, String> {
+pub async fn create_file(parent_path: String, file_name: String) -> Result<String, CoreError> {
+    create_file_str_err(parent_path, file_name)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn create_file_str_err(parent_path: String, file_name: String) -> Result<String, String> {
     log::debug!("[FileOps] create_file: {}/{}", parent_path, file_name);
     tokio::task::spawn_blocking(move || {
         let _lock = mutation_lock()?;
@@ -639,7 +777,13 @@ pub async fn create_file(parent_path: String, file_name: String) -> Result<Strin
     .map_err(|e| e.to_string())?
 }
 
-pub async fn delete_item(item_path: String) -> Result<(), String> {
+pub async fn delete_item(item_path: String) -> Result<(), CoreError> {
+    delete_item_str_err(item_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn delete_item_str_err(item_path: String) -> Result<(), String> {
     log::debug!("[FileOps] delete_item: {}", item_path);
     tokio::task::spawn_blocking(move || delete_item_inner(item_path))
         .await
@@ -668,7 +812,13 @@ fn delete_item_inner(item_path: String) -> Result<(), String> {
     result
 }
 
-pub async fn trash_item(item_path: String) -> Result<(), String> {
+pub async fn trash_item(item_path: String) -> Result<(), CoreError> {
+    trash_item_str_err(item_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn trash_item_str_err(item_path: String) -> Result<(), String> {
     log::debug!("[FileOps] trash_item: {}", item_path);
     tokio::task::spawn_blocking(move || trash_item_inner(item_path))
         .await
@@ -686,7 +836,11 @@ fn trash_item_inner(item_path: String) -> Result<(), String> {
     result
 }
 
-pub async fn open_trash() -> Result<(), String> {
+pub async fn open_trash() -> Result<(), CoreError> {
+    open_trash_str_err().await.map_err(CoreError::Message)
+}
+
+async fn open_trash_str_err() -> Result<(), String> {
     tokio::task::spawn_blocking(open_trash_sync)
         .await
         .map_err(|error| error.to_string())?
@@ -715,7 +869,13 @@ fn open_trash_sync() -> Result<(), String> {
     Ok(())
 }
 
-pub async fn rename_item(old_path: String, new_name: String) -> Result<String, String> {
+pub async fn rename_item(old_path: String, new_name: String) -> Result<String, CoreError> {
+    rename_item_str_err(old_path, new_name)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn rename_item_str_err(old_path: String, new_name: String) -> Result<String, String> {
     log::debug!("[FileOps] rename_item: {} -> {}", old_path, new_name);
     tokio::task::spawn_blocking(move || rename_item_inner(old_path, new_name))
         .await
@@ -767,7 +927,26 @@ pub async fn copy_items(
     conflict_resolutions: Option<HashMap<String, String>>,
     operation_id: Option<String>,
     events: Arc<dyn EventSink>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
+    copy_items_impl(
+        source_paths,
+        dest_path,
+        conflict_behavior,
+        conflict_resolutions,
+        operation_id,
+        events,
+    )
+    .await
+}
+
+async fn copy_items_impl(
+    source_paths: Vec<String>,
+    dest_path: String,
+    conflict_behavior: Option<String>,
+    conflict_resolutions: Option<HashMap<String, String>>,
+    operation_id: Option<String>,
+    events: Arc<dyn EventSink>,
+) -> Result<(), CoreError> {
     validate_mutation_list(&source_paths, "Source list")?;
     validate_conflict_resolutions(conflict_resolutions.as_ref())?;
     log::debug!(
@@ -777,7 +956,7 @@ pub async fn copy_items(
     );
     // Run blocking filesystem work off the async runtime so concurrent copies
     // can't starve tokio workers or park them on the std mutex.
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
+    tokio::task::spawn_blocking(move || -> Result<(), CoreError> {
         // Register the operation ID BEFORE waiting on the lock so that
         // cancel_file_operation can mark it cancelled while we queue. We then
         // re-check active status immediately after acquiring the lock.
@@ -802,7 +981,8 @@ pub async fn copy_items(
         let dest = validate_mutation_destination(&dest_path)?;
         let behavior = conflict_behavior.unwrap_or_else(|| "ask".to_string());
         let resolutions = conflict_resolutions.unwrap_or_default();
-        let planned = plan_file_operations(&source_paths, &dest, &behavior, "copy", &resolutions)?;
+        let planned =
+            plan_file_operations_typed(&source_paths, &dest, &behavior, "copy", &resolutions)?;
         let total = planned.len();
         if planned.is_empty() {
             return Ok(());
@@ -815,23 +995,24 @@ pub async fn copy_items(
             .iter()
             .map(|item| item.dest_path.clone())
             .collect::<Vec<_>>();
-        let recovery_record_id = crate::recovery::begin_operation(
-            "copy",
-            Some(&progress_operation_id),
-            &recovery_sources,
-            &recovery_destinations,
-        )?;
+        let (recovery_record_id, _recovery_operation_guard) =
+            crate::recovery::begin_operation_with_guard(
+                "copy",
+                Some(&progress_operation_id),
+                &recovery_sources,
+                &recovery_destinations,
+            )?;
         let mut copy_entries = Vec::new();
         let mut backups: HashMap<String, OverwriteBackup> = HashMap::new();
 
-        let operation = (|| -> Result<(), String> {
+        let operation = (|| -> Result<(), CoreError> {
             for (index, item) in planned.iter().enumerate() {
                 ensure_file_operation_active(Some(&cancellation))?;
                 ensure_overwrite_backup(&mut backups, item, recovery_record_id.as_deref())?;
                 ensure_file_operation_active(Some(&cancellation))?;
 
                 let cancelled = || is_cancelled(Some(&cancellation));
-                let entry = copy_entry_checked_with_recovery(
+                let entry = copy_entry_checked_with_recovery_typed(
                     &item.source_path,
                     &item.dest_path,
                     &cancelled,
@@ -840,7 +1021,7 @@ pub async fn copy_items(
                         // mutation lock. Drop it so other operations can proceed
                         // during large fingerprints, then reacquire before publish.
                         drop(lock.take());
-                        let recorded = undo::record_copy_entry(
+                        let recorded = undo::record_copy_entry_typed(
                             &item.source_path,
                             &item.dest_path,
                             staged,
@@ -869,7 +1050,10 @@ pub async fn copy_items(
         })();
 
         if lock.is_none() {
-            lock = Some(mutation_lock_cancellable(Some(&cancellation))?);
+            // Reacquire unconditionally for rollback and backup restoration.
+            // Cancellation already stopped any further publication inside the
+            // operation; using its cancelled token here would skip cleanup.
+            lock = Some(mutation_lock()?);
         }
         let _lock = lock;
 
@@ -892,7 +1076,7 @@ pub async fn copy_items(
                     &recovery_errors.join("; "),
                 );
             }
-            return Err(with_recovery_errors(error, recovery_errors));
+            return Err(with_recovery_errors_typed(error, recovery_errors));
         }
 
         let backup_entries = retained_backup_entries(&backups);
@@ -905,10 +1089,9 @@ pub async fn copy_items(
                 recovery_record_id.as_deref(),
                 &format!("Copy completed, but undo could not be recorded: {}", error),
             );
-            return Err(format!(
-                "Copy completed, but undo could not be recorded: {}",
-                error
-            ));
+            return Err(
+                format!("Copy completed, but undo could not be recorded: {}", error).into(),
+            );
         }
         if !backup_entries.is_empty() {
             crate::recovery::mark_history_owned(
@@ -930,14 +1113,16 @@ pub async fn copy_items(
 
 /// Copy into a private sibling workspace and publish without replacing any entry.
 /// Failure cleanup is restricted to the workspace that this call created.
-pub fn copy_entry_exclusive(
+pub(crate) fn copy_entry_exclusive(
     source: &Path,
     destination: &Path,
     cancelled: &impl Fn() -> bool,
 ) -> Result<(), String> {
-    copy_entry_checked(source, destination, cancelled, &mut |_| Ok(()))
+    copy_entry_checked_with_recovery_typed(source, destination, cancelled, &mut |_| Ok(()), None)
+        .map_err(|error| error.to_string())
 }
 
+#[cfg(test)]
 fn copy_entry_checked<T>(
     source: &Path,
     destination: &Path,
@@ -947,6 +1132,7 @@ fn copy_entry_checked<T>(
     copy_entry_checked_with_recovery(source, destination, cancelled, before_publish, None)
 }
 
+#[cfg(test)]
 fn copy_entry_checked_with_recovery<T>(
     source: &Path,
     destination: &Path,
@@ -954,9 +1140,26 @@ fn copy_entry_checked_with_recovery<T>(
     before_publish: &mut impl FnMut(&Path) -> Result<T, String>,
     recovery_record_id: Option<&str>,
 ) -> Result<T, String> {
+    copy_entry_checked_with_recovery_typed(
+        source,
+        destination,
+        cancelled,
+        &mut |staged| before_publish(staged).map_err(CoreError::Message),
+        recovery_record_id,
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn copy_entry_checked_with_recovery_typed<T>(
+    source: &Path,
+    destination: &Path,
+    cancelled: &impl Fn() -> bool,
+    before_publish: &mut impl FnMut(&Path) -> Result<T, CoreError>,
+    recovery_record_id: Option<&str>,
+) -> Result<T, CoreError> {
     let parent = destination
         .parent()
-        .ok_or("Copy destination has no parent")?;
+        .ok_or_else(|| CoreError::Message("Copy destination has no parent".to_string()))?;
     let mut workspace = None;
     for attempt in 0..128 {
         let nonce = SystemTime::now()
@@ -978,19 +1181,20 @@ fn copy_entry_checked_with_recovery<T>(
                 break;
             }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(error.to_string().into()),
         }
     }
-    let workspace = workspace.ok_or("Cannot reserve copy workspace")?;
+    let workspace =
+        workspace.ok_or_else(|| CoreError::Message("Cannot reserve copy workspace".to_string()))?;
     let workspace_identity = match undo::path_identity(&workspace) {
         Ok(identity) => identity,
         Err(error) => {
             let _ = fs::remove_dir(&workspace);
-            return Err(error);
+            return Err(CoreError::Message(error));
         }
     };
     let staged = workspace.join("content");
-    let result = (|| {
+    let result = (|| -> Result<T, CoreError> {
         crate::recovery::record_paths_buffered(
             recovery_record_id,
             crate::recovery::RecoveryPaths {
@@ -1007,11 +1211,11 @@ fn copy_entry_checked_with_recovery<T>(
             crate::fs_utils::copy_file_cancellable(source, &staged, cancelled)?;
         }
         if cancelled() {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         let recorded = before_publish(&staged)?;
         if cancelled() {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         rename_exclusive(&staged, destination).map_err(|error| error.to_string())?;
         Ok(recorded)
@@ -1042,14 +1246,14 @@ fn copy_entry_checked_with_recovery<T>(
                 log::error!("{}", message);
                 Ok(value)
             }
-            Err(error) => Err(format!("{}; {}", error, message)),
+            Err(error) => Err(CoreError::Message(format!("{}; {}", error, message))),
         }
     } else {
         result
     }
 }
 
-pub fn copy_symlink_path(source: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn copy_symlink_path(source: &Path, target: &Path) -> Result<(), String> {
     let link_target = fs::read_link(source).map_err(|e| e.to_string())?;
 
     #[cfg(unix)]
@@ -1103,7 +1307,26 @@ pub async fn move_items(
     conflict_resolutions: Option<HashMap<String, String>>,
     operation_id: Option<String>,
     events: Arc<dyn EventSink>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
+    move_items_impl(
+        source_paths,
+        dest_path,
+        conflict_behavior,
+        conflict_resolutions,
+        operation_id,
+        events,
+    )
+    .await
+}
+
+async fn move_items_impl(
+    source_paths: Vec<String>,
+    dest_path: String,
+    conflict_behavior: Option<String>,
+    conflict_resolutions: Option<HashMap<String, String>>,
+    operation_id: Option<String>,
+    events: Arc<dyn EventSink>,
+) -> Result<(), CoreError> {
     validate_mutation_list(&source_paths, "Source list")?;
     validate_conflict_resolutions(conflict_resolutions.as_ref())?;
     log::debug!(
@@ -1112,7 +1335,7 @@ pub async fn move_items(
         dest_path
     );
     // Run blocking filesystem work off the async runtime (see copy_items).
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
+    tokio::task::spawn_blocking(move || -> Result<(), CoreError> {
         // Register the operation ID BEFORE waiting on the lock so that
         // cancel_file_operation can mark it cancelled while we queue.
         let progress_operation_id = operation_id.unwrap_or_else(|| {
@@ -1136,7 +1359,8 @@ pub async fn move_items(
         let dest = validate_mutation_destination(&dest_path)?;
         let behavior = conflict_behavior.unwrap_or_else(|| "ask".to_string());
         let resolutions = conflict_resolutions.unwrap_or_default();
-        let planned = plan_file_operations(&source_paths, &dest, &behavior, "move", &resolutions)?;
+        let planned =
+            plan_file_operations_typed(&source_paths, &dest, &behavior, "move", &resolutions)?;
         let total = planned.len();
         if planned.is_empty() {
             return Ok(());
@@ -1149,23 +1373,24 @@ pub async fn move_items(
             .iter()
             .map(|item| item.dest_path.clone())
             .collect::<Vec<_>>();
-        let recovery_record_id = crate::recovery::begin_operation(
-            "move",
-            Some(&progress_operation_id),
-            &recovery_sources,
-            &recovery_destinations,
-        )?;
+        let (recovery_record_id, _recovery_operation_guard) =
+            crate::recovery::begin_operation_with_guard(
+                "move",
+                Some(&progress_operation_id),
+                &recovery_sources,
+                &recovery_destinations,
+            )?;
         let mut moved_paths: Vec<String> = Vec::new();
         let mut original_paths: Vec<String> = Vec::new();
         let mut completed_moves: Vec<CompletedMove> = Vec::new();
         let mut backups: HashMap<String, OverwriteBackup> = HashMap::new();
 
-        let operation = (|| -> Result<(), String> {
+        let operation = (|| -> Result<(), CoreError> {
             for (index, item) in planned.iter().enumerate() {
                 ensure_file_operation_active(Some(&cancellation))?;
                 ensure_overwrite_backup(&mut backups, item, recovery_record_id.as_deref())?;
                 ensure_file_operation_active(Some(&cancellation))?;
-                move_path_with_fallback_cancellable_and_recovery(
+                move_path_with_fallback_cancellable_and_recovery_typed(
                     &item.source_path,
                     &item.dest_path,
                     &|| is_cancelled(Some(&cancellation)),
@@ -1199,9 +1424,9 @@ pub async fn move_items(
             recovery_errors.extend(restore_overwrite_backups(&backups));
             crate::recovery::record_error(
                 recovery_record_id.as_deref(),
-                &with_recovery_errors(error.clone(), recovery_errors.clone()),
+                &with_recovery_errors(error.to_string(), recovery_errors.clone()),
             );
-            return Err(with_recovery_errors(error, recovery_errors));
+            return Err(with_recovery_errors_typed(error, recovery_errors));
         }
 
         let item_fingerprints = match moved_paths
@@ -1218,7 +1443,10 @@ pub async fn move_items(
                     recovery_record_id.as_deref(),
                     &with_recovery_errors(error.clone(), recovery_errors.clone()),
                 );
-                return Err(with_recovery_errors(error, recovery_errors));
+                return Err(CoreError::Message(with_recovery_errors(
+                    error,
+                    recovery_errors,
+                )));
             }
         };
         let backup_entries = retained_backup_entries(&backups);
@@ -1234,10 +1462,9 @@ pub async fn move_items(
                 recovery_record_id.as_deref(),
                 &format!("Move completed, but undo could not be recorded: {}", error),
             );
-            return Err(format!(
-                "Move completed, but undo could not be recorded: {}",
-                error
-            ));
+            return Err(
+                format!("Move completed, but undo could not be recorded: {}", error).into(),
+            );
         }
         if !backup_entries.is_empty() {
             crate::recovery::mark_history_owned(
@@ -1262,11 +1489,11 @@ fn register_file_operation(operation_id: &str) -> Result<CancellationToken, Stri
         .ok_or_else(|| "File operation ID cannot be empty".to_string())
 }
 
-fn ensure_file_operation_active(token: Option<&CancellationToken>) -> Result<(), String> {
+fn ensure_file_operation_active(token: Option<&CancellationToken>) -> Result<(), CoreError> {
     if !is_cancelled(token) {
         Ok(())
     } else {
-        Err("Operation cancelled".to_string())
+        Err(CoreError::Cancelled)
     }
 }
 
@@ -1287,6 +1514,15 @@ impl Drop for ActiveOpGuard {
 pub async fn cancel_file_operation(
     operation_id: String,
     window_label: String,
+) -> Result<(), CoreError> {
+    cancel_file_operation_str_err(operation_id, window_label)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn cancel_file_operation_str_err(
+    operation_id: String,
+    window_label: String,
 ) -> Result<(), String> {
     ACTIVE_FILE_OPERATIONS.cancel(&operation_id);
     ACTIVE_DUPLICATE_SCANS.cancel_existing(&operation_id);
@@ -1296,7 +1532,7 @@ pub async fn cancel_file_operation(
     Ok(())
 }
 
-pub fn remove_existing_path(path: &Path) -> Result<(), String> {
+pub(crate) fn remove_existing_path(path: &Path) -> Result<(), String> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -1330,7 +1566,7 @@ fn path_entry_exists(path: &Path) -> bool {
 
 const NAME_COLLISION_MESSAGE: &str = "A file or folder with that name already exists";
 
-pub fn same_dir_entry(left: &Path, right: &Path) -> bool {
+pub(crate) fn same_dir_entry(left: &Path, right: &Path) -> bool {
     #[cfg(unix)]
     {
         let Ok(left_meta) = fs::symlink_metadata(left) else {
@@ -1376,7 +1612,7 @@ fn path_to_cstring(path: &Path) -> std::io::Result<std::ffi::CString> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::raw::c_char;
     const AT_FDCWD: i32 = -100;
     const RENAME_NOREPLACE: u32 = 1;
@@ -1409,7 +1645,7 @@ pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::raw::c_char;
     const RENAME_EXCL: u32 = 0x0004;
     extern "C" {
@@ -1427,7 +1663,7 @@ pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
-pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
@@ -1454,7 +1690,7 @@ pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     if path_entry_exists(to) && !same_dir_entry(from, to) {
         return Err(std::io::Error::new(
             ErrorKind::AlreadyExists,
@@ -1464,18 +1700,18 @@ pub fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::rename(from, to)
 }
 
-pub fn rename_no_replace(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn rename_no_replace(from: &Path, to: &Path) -> Result<(), String> {
     if from == to || same_dir_entry(from, to) {
         return fs::rename(from, to).map_err(map_rename_io_error);
     }
     rename_exclusive(from, to).map_err(map_rename_io_error)
 }
 
-pub fn reserve_staging_rename(original: &Path) -> Result<PathBuf, String> {
+pub(crate) fn reserve_staging_rename(original: &Path) -> Result<PathBuf, String> {
     reserve_staging_rename_with_recovery(original, None)
 }
 
-pub fn reserve_staging_rename_with_recovery(
+pub(crate) fn reserve_staging_rename_with_recovery(
     original: &Path,
     recovery_record_id: Option<&str>,
 ) -> Result<PathBuf, String> {
@@ -1510,11 +1746,11 @@ pub fn reserve_staging_rename_with_recovery(
 
 /// Stage every source before publishing a rename cycle. Recovery never replaces
 /// an occupied entry; unresolved content remains at its reported staging path.
-pub fn rename_batch_transaction(paths: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+pub(crate) fn rename_batch_transaction(paths: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     rename_batch_transaction_with_recovery(paths, None)
 }
 
-pub fn rename_batch_transaction_with_recovery(
+pub(crate) fn rename_batch_transaction_with_recovery(
     paths: &[(PathBuf, PathBuf)],
     recovery_record_id: Option<&str>,
 ) -> Result<(), String> {
@@ -1657,11 +1893,11 @@ fn resolve_conflict_target(
 }
 
 #[derive(Clone)]
-pub struct PlannedFileOperation {
-    pub source_path: PathBuf,
-    pub dest_path: PathBuf,
-    pub item_name: String,
-    pub overwrite: bool,
+pub(crate) struct PlannedFileOperation {
+    pub(crate) source_path: PathBuf,
+    pub(crate) dest_path: PathBuf,
+    item_name: String,
+    pub(crate) overwrite: bool,
 }
 
 #[derive(Clone)]
@@ -1677,15 +1913,33 @@ struct OverwriteBackup {
     fingerprint: String,
 }
 
-pub fn plan_file_operations(
+#[cfg(test)]
+pub(crate) fn plan_file_operations(
     source_paths: &[String],
     dest: &Path,
     behavior: &str,
     operation: &str,
     conflict_resolutions: &HashMap<String, String>,
 ) -> Result<Vec<PlannedFileOperation>, String> {
+    plan_file_operations_typed(
+        source_paths,
+        dest,
+        behavior,
+        operation,
+        conflict_resolutions,
+    )
+    .map_err(|error| error.to_string())
+}
+
+pub(crate) fn plan_file_operations_typed(
+    source_paths: &[String],
+    dest: &Path,
+    behavior: &str,
+    operation: &str,
+    conflict_resolutions: &HashMap<String, String>,
+) -> Result<Vec<PlannedFileOperation>, CoreError> {
     if source_paths.is_empty() {
-        return Err("No source items provided".to_string());
+        return Err(CoreError::Message("No source items provided".to_string()));
     }
 
     let mut planned: Vec<PlannedFileOperation> = Vec::new();
@@ -1708,20 +1962,18 @@ pub fn plan_file_operations(
                 "Cannot {} special filesystem entry: {}",
                 operation,
                 src.display()
-            ));
+            )
+            .into());
         }
         let item_name = src
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
-            .ok_or("Invalid source path")?;
+            .ok_or_else(|| CoreError::Message("Invalid source path".to_string()))?;
 
         let base_target = dest.join(&item_name);
         let base_key = normalize_case_key(&base_target);
         if reserved.contains(&base_key) {
-            return Err(format!(
-                "Multiple items share the same name: \"{}\"",
-                item_name
-            ));
+            return Err(format!("Multiple items share the same name: \"{}\"", item_name).into());
         }
 
         if metadata.is_dir() {
@@ -1737,7 +1989,8 @@ pub fn plan_file_operations(
                 return Err(format!(
                     "Cannot {} \"{}\" into itself or a subfolder",
                     operation, item_name
-                ));
+                )
+                .into());
             }
         }
 
@@ -1758,14 +2011,17 @@ pub fn plan_file_operations(
                                 (create_renamed_target(dest, &item_name, &reserved), false)
                             }
                             Some("skip") => continue,
-                            Some("cancel") => return Err("Operation cancelled".to_string()),
+                            Some("cancel") => return Err(CoreError::Cancelled),
                             Some(_) => {
                                 return Err(format!(
                                     "Unsupported conflict resolution for \"{}\"",
                                     item_name
-                                ))
+                                )
+                                .into());
                             }
-                            None => return Err(format!("CONFLICT:{}", item_name)),
+                            None => {
+                                return Err(CoreError::DestinationConflict(item_name));
+                            }
                         }
                     } else {
                         (create_renamed_target(dest, &item_name, &reserved), false)
@@ -1779,10 +2035,7 @@ pub fn plan_file_operations(
         let source_key = normalize_case_key(&src);
         let destination_key = normalize_case_key(&resolved.0);
         if source_key == destination_key {
-            return Err(format!(
-                "Cannot {} \"{}\" onto itself",
-                operation, item_name
-            ));
+            return Err(format!("Cannot {} \"{}\" onto itself", operation, item_name).into());
         }
         if reserved.contains(&destination_key) {
             return Err(format!(
@@ -1792,7 +2045,8 @@ pub fn plan_file_operations(
                     .file_name()
                     .map(|name| name.to_string_lossy().to_string())
                     .unwrap_or_default()
-            ));
+            )
+            .into());
         }
         reserved.insert(destination_key);
 
@@ -1807,7 +2061,7 @@ pub fn plan_file_operations(
     Ok(planned)
 }
 
-pub fn validate_mutation_destination(raw: &str) -> Result<PathBuf, String> {
+pub(crate) fn validate_mutation_destination(raw: &str) -> Result<PathBuf, String> {
     let path = crate::validate_existing_path(raw, "Destination")?;
     let metadata = fs::symlink_metadata(&path)
         .map_err(|error| format!("Cannot inspect destination: {}", error))?;
@@ -1834,7 +2088,7 @@ fn is_cross_device_error(err: &std::io::Error) -> bool {
 }
 
 #[cfg(test)]
-pub fn move_path_with_fallback(source: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn move_path_with_fallback(source: &Path, target: &Path) -> Result<(), String> {
     move_path_with_fallback_cancellable(source, target, &|| false)
 }
 
@@ -1847,14 +2101,29 @@ fn move_path_with_fallback_cancellable(
     move_path_with_fallback_cancellable_and_recovery(source, target, is_cancelled, None)
 }
 
-pub fn move_path_with_fallback_cancellable_and_recovery(
+pub(crate) fn move_path_with_fallback_cancellable_and_recovery(
     source: &Path,
     target: &Path,
     is_cancelled: &impl Fn() -> bool,
     recovery_record_id: Option<&str>,
 ) -> Result<(), String> {
+    move_path_with_fallback_cancellable_and_recovery_typed(
+        source,
+        target,
+        is_cancelled,
+        recovery_record_id,
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn move_path_with_fallback_cancellable_and_recovery_typed(
+    source: &Path,
+    target: &Path,
+    is_cancelled: &impl Fn() -> bool,
+    recovery_record_id: Option<&str>,
+) -> Result<(), CoreError> {
     if is_cancelled() {
-        return Err("Operation cancelled".to_string());
+        return Err(CoreError::Cancelled);
     }
     let source_meta = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
     let is_symlink = source_meta.file_type().is_symlink();
@@ -1864,7 +2133,9 @@ pub fn move_path_with_fallback_cancellable_and_recovery(
         let parent_meta = fs::symlink_metadata(parent)
             .map_err(|e| format!("Failed to inspect destination directory: {}", e))?;
         if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
-            return Err("Refusing to move through an unsafe destination directory".to_string());
+            return Err(CoreError::Message(
+                "Refusing to move through an unsafe destination directory".to_string(),
+            ));
         }
     }
     match rename_exclusive(source, target) {
@@ -1875,12 +2146,13 @@ pub fn move_path_with_fallback_cancellable_and_recovery(
                 source.display(),
                 target.display(),
                 error
-            ));
+            )
+            .into());
         }
         Err(_) => {}
     }
 
-    copy_then_remove_source_with_recovery(
+    copy_then_remove_source_with_recovery_typed(
         source,
         target,
         is_symlink,
@@ -1901,6 +2173,7 @@ fn copy_then_remove_source(
     copy_then_remove_source_with_recovery(source, target, is_symlink, is_directory, cancelled, None)
 }
 
+#[cfg(test)]
 fn copy_then_remove_source_with_recovery(
     source: &Path,
     target: &Path,
@@ -1909,10 +2182,29 @@ fn copy_then_remove_source_with_recovery(
     cancelled: &impl Fn() -> bool,
     recovery_record_id: Option<&str>,
 ) -> Result<(), String> {
+    copy_then_remove_source_with_recovery_typed(
+        source,
+        target,
+        is_symlink,
+        is_directory,
+        cancelled,
+        recovery_record_id,
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn copy_then_remove_source_with_recovery_typed(
+    source: &Path,
+    target: &Path,
+    is_symlink: bool,
+    is_directory: bool,
+    cancelled: &impl Fn() -> bool,
+    recovery_record_id: Option<&str>,
+) -> Result<(), CoreError> {
     // Reserve the original entry so a new occupant at its old path is never
     // deleted during cross-volume cleanup. Restore it on failed/cancelled copy.
     let staged_source = reserve_staging_rename_with_recovery(source, recovery_record_id)?;
-    if let Err(error) = copy_entry_checked_with_recovery(
+    if let Err(error) = copy_entry_checked_with_recovery_typed(
         &staged_source,
         target,
         cancelled,
@@ -1921,10 +2213,10 @@ fn copy_then_remove_source_with_recovery(
     ) {
         return match rename_exclusive(&staged_source, source) {
             Ok(()) => Err(error),
-            Err(recovery) => Err(format!(
+            Err(recovery) => Err(CoreError::Message(format!(
                 "{error}; source recovery failed: {recovery}; source retained at {}",
                 staged_source.display()
-            )),
+            ))),
         };
     }
     crate::recovery::record_paths(
@@ -1942,7 +2234,11 @@ fn copy_then_remove_source_with_recovery(
         fs::remove_file(&staged_source).map_err(|error| error.to_string())
     };
     if let Err(error) = cleanup {
-        return Err(format!("Source cleanup incomplete: {error}. Complete copy retained at {}; remaining source retained at {}", target.display(), staged_source.display()));
+        return Err(CoreError::Message(format!(
+            "Source cleanup incomplete: {error}. Complete copy retained at {}; remaining source retained at {}",
+            target.display(),
+            staged_source.display()
+        )));
     }
     Ok(())
 }
@@ -2109,6 +2405,14 @@ fn with_recovery_errors(error: String, recovery_errors: Vec<String>) -> String {
     }
 }
 
+fn with_recovery_errors_typed(error: CoreError, recovery_errors: Vec<String>) -> CoreError {
+    if recovery_errors.is_empty() {
+        error
+    } else {
+        CoreError::Message(with_recovery_errors(error.to_string(), recovery_errors))
+    }
+}
+
 #[cfg(test)]
 fn rollback_published_copies(entries: &[undo::CopyEntry]) -> Vec<String> {
     rollback_published_copies_with_recovery(entries, None)
@@ -2209,7 +2513,13 @@ fn rollback_moves(completed: &[CompletedMove], recovery_record_id: Option<&str>)
     errors
 }
 
-pub async fn get_item_properties(item_path: String) -> Result<ItemProperties, String> {
+pub async fn get_item_properties(item_path: String) -> Result<ItemProperties, CoreError> {
+    get_item_properties_str_err(item_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_item_properties_str_err(item_path: String) -> Result<ItemProperties, String> {
     tokio::task::spawn_blocking(move || get_item_properties_sync(item_path))
         .await
         .map_err(|e| e.to_string())?
@@ -2219,6 +2529,10 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
     log::debug!("[FileOps] get_item_properties: {}", item_path);
     let path = crate::validate_existing_path(&item_path, "Item")?;
     let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+
+    #[cfg(target_os = "windows")]
+    let windows_permission_snapshot =
+        crate::native_windows::capture_permission_snapshot(&path, &meta).ok();
 
     let to_ms = |t: std::io::Result<std::time::SystemTime>| {
         t.ok()
@@ -2234,6 +2548,15 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
     };
     #[cfg(not(unix))]
     let permissions: Option<u32> = None;
+
+    #[cfg(unix)]
+    let mutation_identity = MutationIdentity::from_metadata(&meta);
+    #[cfg(target_os = "windows")]
+    let mutation_identity = windows_permission_snapshot
+        .as_ref()
+        .map(|snapshot| snapshot.identity.clone());
+    #[cfg(not(any(unix, target_os = "windows")))]
+    let mutation_identity = MutationIdentity::from_metadata(&meta);
 
     let name = path
         .file_name()
@@ -2318,8 +2641,12 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
         const FILE_ATTRIBUTE_ENCRYPTED: u32 = 0x4000;
         let attrs = meta.file_attributes();
         (
-            Some(attrs & FILE_ATTRIBUTE_HIDDEN != 0),
-            Some(attrs & FILE_ATTRIBUTE_SYSTEM != 0),
+            windows_permission_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.hidden),
+            windows_permission_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.system),
             Some(attrs & FILE_ATTRIBUTE_ARCHIVE != 0),
             Some(attrs & FILE_ATTRIBUTE_COMPRESSED != 0),
             Some(attrs & FILE_ATTRIBUTE_ENCRYPTED != 0),
@@ -2390,6 +2717,14 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
     #[cfg(not(target_os = "windows"))]
     let opens_with: Option<String> = None;
 
+    #[cfg(target_os = "windows")]
+    let readonly = windows_permission_snapshot.as_ref().map_or_else(
+        || meta.permissions().readonly(),
+        |snapshot| snapshot.read_only,
+    );
+    #[cfg(not(target_os = "windows"))]
+    let readonly = meta.permissions().readonly();
+
     Ok(ItemProperties {
         name: name.clone(),
         path: path.to_string_lossy().to_string(),
@@ -2400,7 +2735,7 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
         is_shortcut,
         shortcut_target,
         is_hidden: name.starts_with('.'),
-        readonly: meta.permissions().readonly(),
+        readonly,
         owner,
         group,
         is_hidden_attr,
@@ -2414,6 +2749,7 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
             .map(|e| e.to_string_lossy().to_string())
             .unwrap_or_default(),
         permissions,
+        mutation_identity,
         size_on_disk,
         mime_type,
         opens_with,
@@ -2426,7 +2762,78 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
     })
 }
 
-pub async fn set_permissions(item_path: String, mode: u32) -> Result<(), String> {
+pub async fn set_permissions(item_path: String, mode: u32) -> Result<(), CoreError> {
+    set_permissions_str_err(item_path, mode)
+        .await
+        .map_err(CoreError::Message)
+}
+
+/// Update the nine ordinary POSIX permission bits on the exact item whose
+/// properties were displayed. Existing setuid, setgid, and sticky bits are
+/// preserved from the verified file handle.
+pub async fn set_permission_bits_for_item(
+    item_path: String,
+    identity: MutationIdentity,
+    permission_bits: u32,
+) -> Result<(), CoreError> {
+    tokio::task::spawn_blocking(move || {
+        if permission_bits & !0o777 != 0 {
+            return Err("Permission edits accept only the nine rwx bits".to_string());
+        }
+        let _lock = mutation_lock()?;
+        let path = crate::validate_existing_path(&item_path, "Item")?;
+        #[cfg(unix)]
+        {
+            set_permission_bits_on_verified_item(&path, &identity, permission_bits)
+        }
+        #[cfg(not(unix))]
+        {
+            if !identity.is_regular_file_or_directory() {
+                return Err("Only regular files and directories can be permission-edited".into());
+            }
+            let _ = (path, identity, permission_bits);
+            Err("POSIX permission bits are not supported on this platform".to_string())
+        }
+    })
+    .await
+    .map_err(|error| CoreError::Message(error.to_string()))?
+    .map_err(CoreError::Message)
+}
+
+/// Update only the requested Windows attributes on the exact item whose
+/// properties were displayed. All unrelated file attributes are read and
+/// preserved on the same handle used for the write.
+pub async fn set_windows_attributes_for_item(
+    item_path: String,
+    identity: MutationIdentity,
+    read_only: Option<bool>,
+    hidden: Option<bool>,
+    system: Option<bool>,
+) -> Result<(), CoreError> {
+    tokio::task::spawn_blocking(move || {
+        let _lock = mutation_lock()?;
+        let path = crate::validate_existing_path(&item_path, "Item")?;
+        #[cfg(target_os = "windows")]
+        {
+            if !identity.is_regular_file_or_directory() {
+                return Err("Only regular files and directories can be permission-edited".into());
+            }
+            crate::native_windows::update_file_attributes_for_item(
+                &path, &identity, read_only, hidden, system,
+            )
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (path, identity, read_only, hidden, system);
+            Err("Windows file attributes can only be edited on Windows.".to_string())
+        }
+    })
+    .await
+    .map_err(|error| CoreError::Message(error.to_string()))?
+    .map_err(CoreError::Message)
+}
+
+async fn set_permissions_str_err(item_path: String, mode: u32) -> Result<(), String> {
     tokio::task::spawn_blocking(move || set_permissions_sync(item_path, mode))
         .await
         .map_err(|e| e.to_string())?
@@ -2435,34 +2842,246 @@ pub async fn set_permissions(item_path: String, mode: u32) -> Result<(), String>
 fn set_permissions_sync(item_path: String, mode: u32) -> Result<(), String> {
     let _lock = mutation_lock()?;
     let path = crate::validate_existing_path(&item_path, "Item")?;
-
-    // M3: refuse to operate on symlinks. `fs::set_permissions` follows symlinks,
-    // which would let a user chmod the target of a symlink they don't own.
-    // The standard library doesn't expose AT_SYMLINK_NOFOLLOW for chmod, so
-    // the simplest correct behavior is to refuse.
     let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
     if meta.file_type().is_symlink() {
         return Err("Refusing to change permissions on a symlink".to_string());
     }
-
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let perms = fs::Permissions::from_mode(mode);
-        fs::set_permissions(&path, perms).map_err(|e| e.to_string())?;
+        let identity = MutationIdentity::from_metadata(&meta).ok_or_else(|| {
+            "Cannot safely identify this item for a permission change".to_string()
+        })?;
+        set_permissions_full_on_verified_item(&path, &identity, mode)?;
     }
 
-    #[cfg(not(unix))]
+    #[cfg(target_os = "windows")]
     {
-        let mut perms = meta.permissions();
-        perms.set_readonly(mode & 0o200 == 0);
-        fs::set_permissions(&path, perms).map_err(|e| e.to_string())?;
+        let identity = crate::native_windows::capture_mutation_identity(&path, &meta)?;
+        crate::native_windows::update_file_attributes_for_item(
+            &path,
+            &identity,
+            Some(mode & 0o200 == 0),
+            None,
+            None,
+        )?;
+    }
+
+    #[cfg(not(any(unix, target_os = "windows")))]
+    {
+        let _ = mode;
+        return Err("Permission changes are not supported on this platform".into());
     }
 
     Ok(())
 }
 
-pub async fn set_attributes(item_path: String, attrs: serde_json::Value) -> Result<(), String> {
+#[cfg(unix)]
+fn open_verified_unix_item(
+    path: &Path,
+    expected: &MutationIdentity,
+) -> Result<(fs::File, fs::Metadata), String> {
+    #[cfg(target_os = "linux")]
+    let open_flags = libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(target_os = "macos")]
+    let open_flags = libc::O_EVTONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let open_flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+
+    open_verified_unix_item_with_flags(path, expected, open_flags)
+}
+
+#[cfg(unix)]
+fn open_verified_unix_item_with_flags(
+    path: &Path,
+    expected: &MutationIdentity,
+    open_flags: i32,
+) -> Result<(fs::File, fs::Metadata), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(open_flags)
+        .open(path)
+        .map_err(|error| format!("Could not open the selected item safely: {error}"))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| format!("Could not verify the selected item: {error}"))?;
+    if !expected.matches_metadata(&metadata) {
+        return Err("The selected item changed; reopen its permission editor and retry".into());
+    }
+    Ok((file, metadata))
+}
+
+#[cfg(unix)]
+fn chmod_verified_unix_file(
+    path: &Path,
+    expected: &MutationIdentity,
+    file: &fs::File,
+    mode: u32,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::PermissionsExt;
+        let descriptor_path = PathBuf::from(format!("/proc/self/fd/{}", file.as_raw_fd()));
+        match fs::set_permissions(&descriptor_path, fs::Permissions::from_mode(mode)) {
+            Ok(()) => Ok(()),
+            Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::Unsupported) => {
+                let fallback_flags =
+                    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
+                let (fallback_file, _) =
+                    open_verified_unix_item_with_flags(path, expected, fallback_flags)?;
+                fallback_file
+                    .set_permissions(fs::Permissions::from_mode(mode))
+                    .map_err(|error| format!("Failed to update permissions: {error}"))
+            }
+            Err(error) => Err(format!(
+                "Failed to update permissions on the verified item: {error}"
+            )),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (path, expected);
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(mode))
+            .map_err(|error| format!("Failed to update permissions: {error}"))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn verified_macos_identity_path(
+    path: &Path,
+    expected: &MutationIdentity,
+) -> Result<(PathBuf, fs::Metadata), String> {
+    let current_path_metadata = fs::symlink_metadata(path).map_err(|error| {
+        format!("Could not verify the selected item before its identity-based update: {error}")
+    })?;
+    if current_path_metadata.file_type().is_symlink()
+        || !expected.matches_metadata(&current_path_metadata)
+    {
+        return Err("The selected item changed; reopen its permission editor and retry".into());
+    }
+
+    let identity_path = PathBuf::from(format!("/.vol/{}/{}", expected.device, expected.inode));
+    let identity_metadata = fs::symlink_metadata(&identity_path).map_err(|error| {
+        format!("This volume does not provide an identity-bound item reference: {error}")
+    })?;
+    if identity_metadata.file_type().is_symlink() || !expected.matches_metadata(&identity_metadata)
+    {
+        return Err("The selected item changed; reopen its permission editor and retry".into());
+    }
+    Ok((identity_path, identity_metadata))
+}
+
+#[cfg(target_os = "macos")]
+fn set_permissions_via_macos_identity_path(
+    path: &Path,
+    expected: &MutationIdentity,
+    mode: u32,
+) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (identity_path, _) = verified_macos_identity_path(path, expected)?;
+    fs::set_permissions(identity_path, fs::Permissions::from_mode(mode))
+        .map_err(|error| format!("Failed to update permissions on the verified item: {error}"))
+}
+
+#[cfg(unix)]
+fn set_permission_bits_on_verified_item(
+    path: &Path,
+    expected: &MutationIdentity,
+    permission_bits: u32,
+) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if permission_bits & !0o777 != 0 {
+        return Err("Permission edits accept only the nine rwx bits".into());
+    }
+    if !expected.is_regular_file_or_directory() {
+        return Err("Only regular files and directories can be permission-edited".into());
+    }
+    let (file, metadata) = match open_verified_unix_item(path, expected) {
+        Ok(opened) => opened,
+        #[cfg(target_os = "macos")]
+        Err(_) => {
+            use std::os::unix::fs::PermissionsExt;
+            let (identity_path, metadata) = verified_macos_identity_path(path, expected)?;
+            let mode = (metadata.permissions().mode() & 0o7000) | permission_bits;
+            return fs::set_permissions(identity_path, fs::Permissions::from_mode(mode)).map_err(
+                |error| format!("Failed to update permissions on the verified item: {error}"),
+            );
+        }
+        #[cfg(not(target_os = "macos"))]
+        Err(error) => return Err(error),
+    };
+    let current_mode = metadata.permissions().mode();
+    let new_mode = (current_mode & 0o7000) | permission_bits;
+    chmod_verified_unix_file(path, expected, &file, new_mode)
+}
+
+#[cfg(unix)]
+fn set_permissions_full_on_verified_item(
+    path: &Path,
+    expected: &MutationIdentity,
+    mode: u32,
+) -> Result<(), String> {
+    match open_verified_unix_item(path, expected) {
+        Ok((file, _)) => chmod_verified_unix_file(path, expected, &file, mode),
+        #[cfg(target_os = "macos")]
+        Err(_) => set_permissions_via_macos_identity_path(path, expected, mode),
+        #[cfg(not(target_os = "macos"))]
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(unix)]
+fn set_readonly_on_verified_item(
+    path: &Path,
+    expected: &MutationIdentity,
+    read_only: bool,
+) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (file, metadata) = match open_verified_unix_item(path, expected) {
+        Ok(opened) => opened,
+        #[cfg(target_os = "macos")]
+        Err(_) => {
+            use std::os::unix::fs::PermissionsExt;
+            let (identity_path, metadata) = verified_macos_identity_path(path, expected)?;
+            let current_mode = metadata.permissions().mode();
+            let permission_bits = if read_only {
+                current_mode & 0o777 & !0o200
+            } else {
+                current_mode & 0o777 | 0o200
+            };
+            let new_mode = (current_mode & 0o7000) | permission_bits;
+            return fs::set_permissions(identity_path, fs::Permissions::from_mode(new_mode))
+                .map_err(|error| {
+                    format!("Failed to update permissions on the verified item: {error}")
+                });
+        }
+        #[cfg(not(target_os = "macos"))]
+        Err(error) => return Err(error),
+    };
+    let current_mode = metadata.permissions().mode();
+    let permission_bits = current_mode & 0o777;
+    let permission_bits = if read_only {
+        permission_bits & !0o200
+    } else {
+        permission_bits | 0o200
+    };
+    let new_mode = (current_mode & 0o7000) | permission_bits;
+    chmod_verified_unix_file(path, expected, &file, new_mode)
+}
+
+pub async fn set_attributes(item_path: String, attrs: serde_json::Value) -> Result<(), CoreError> {
+    set_attributes_str_err(item_path, attrs)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn set_attributes_str_err(item_path: String, attrs: serde_json::Value) -> Result<(), String> {
     tokio::task::spawn_blocking(move || set_attributes_sync(item_path, attrs))
         .await
         .map_err(|e| e.to_string())?
@@ -2477,37 +3096,50 @@ fn set_attributes_sync(item_path: String, attrs: serde_json::Value) -> Result<()
 
     // M3: same as set_permissions — refuse symlinks so an attribute change
     // doesn't silently apply to the target.
-    let meta_for_check = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
-    if meta_for_check.file_type().is_symlink() {
+    let metadata = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() {
         return Err("Refusing to change attributes on a symlink".to_string());
     }
-
     #[cfg(target_os = "windows")]
     {
-        crate::native_windows::update_file_attributes(&path, read_only, hidden, system)
+        let identity = crate::native_windows::capture_mutation_identity(&path, &metadata)?;
+        crate::native_windows::update_file_attributes_for_item(
+            &path, &identity, read_only, hidden, system,
+        )
     }
 
     #[cfg(not(target_os = "windows"))]
     {
-        if let Some(is_read_only) = read_only {
-            let mut perms = fs::metadata(&path)
-                .map_err(|e| format!("Failed to read metadata: {}", e))?
-                .permissions();
-            perms.set_readonly(is_read_only);
-            fs::set_permissions(&path, perms)
-                .map_err(|e| format!("Failed to update readonly attribute: {}", e))?;
-        }
-
         if hidden.is_some() || system.is_some() {
             return Err(
                 "Hidden and System attribute updates are only supported on Windows.".to_string(),
             );
+        }
+        if let Some(is_read_only) = read_only {
+            #[cfg(unix)]
+            {
+                let identity = MutationIdentity::from_metadata(&metadata).ok_or_else(|| {
+                    "Cannot safely identify this item for an attribute change".to_string()
+                })?;
+                set_readonly_on_verified_item(&path, &identity, is_read_only)?;
+            }
+            #[cfg(not(unix))]
+            return Err("Readonly updates are not supported on this platform".to_string());
         }
         Ok(())
     }
 }
 
 pub async fn read_file_content(
+    file_path: String,
+    max_size: Option<u64>,
+) -> Result<serde_json::Value, CoreError> {
+    read_file_content_str_err(file_path, max_size)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn read_file_content_str_err(
     file_path: String,
     max_size: Option<u64>,
 ) -> Result<serde_json::Value, String> {
@@ -2540,7 +3172,19 @@ pub async fn read_file_content(
     .map_err(|e| e.to_string())?
 }
 
-pub async fn get_file_data_url(file_path: String, max_size: Option<u64>) -> Result<String, String> {
+pub async fn get_file_data_url(
+    file_path: String,
+    max_size: Option<u64>,
+) -> Result<String, CoreError> {
+    get_file_data_url_str_err(file_path, max_size)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_file_data_url_str_err(
+    file_path: String,
+    max_size: Option<u64>,
+) -> Result<String, String> {
     let path = crate::validate_existing_path(&file_path, "File")?;
     ensure_safe_preview_read_path(&path)?;
     let path = path
@@ -2710,6 +3354,17 @@ const DUPLICATE_SCAN_MAX_ENTRIES: usize = 1_000_000;
 const DUPLICATE_SCAN_OPERATION_ID: &str = "duplicate-scan";
 
 pub async fn find_duplicate_files(
+    window_label: String,
+    dir_path: String,
+    min_size: Option<u64>,
+    include_hidden: Option<bool>,
+) -> Result<DuplicateFindResult, CoreError> {
+    find_duplicate_files_str_err(window_label, dir_path, min_size, include_hidden)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn find_duplicate_files_str_err(
     window_label: String,
     dir_path: String,
     min_size: Option<u64>,
@@ -2885,7 +3540,17 @@ pub async fn find_duplicate_files(
     result?
 }
 
-pub async fn batch_rename(items: Vec<serde_json::Value>) -> Result<Vec<serde_json::Value>, String> {
+pub async fn batch_rename(
+    items: Vec<serde_json::Value>,
+) -> Result<Vec<serde_json::Value>, CoreError> {
+    batch_rename_str_err(items)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn batch_rename_str_err(
+    items: Vec<serde_json::Value>,
+) -> Result<Vec<serde_json::Value>, String> {
     if items.len() > MAX_MUTATION_ITEMS {
         return Err(format!(
             "Rename list contains too many items (max {})",
@@ -3088,7 +3753,13 @@ fn batch_rename_inner(items: Vec<serde_json::Value>) -> Result<Vec<serde_json::V
     Ok(results)
 }
 
-pub async fn create_symlink(target_path: String, link_path: String) -> Result<(), String> {
+pub async fn create_symlink(target_path: String, link_path: String) -> Result<(), CoreError> {
+    create_symlink_str_err(target_path, link_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn create_symlink_str_err(target_path: String, link_path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         let _lock = mutation_lock()?;
         let target = crate::validate_existing_path(&target_path, "Target")?;
@@ -3132,7 +3803,13 @@ pub async fn create_symlink(target_path: String, link_path: String) -> Result<()
     .map_err(|e| e.to_string())?
 }
 
-pub async fn resolve_shortcut(shortcut_path: String) -> Result<String, String> {
+pub async fn resolve_shortcut(shortcut_path: String) -> Result<String, CoreError> {
+    resolve_shortcut_str_err(shortcut_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn resolve_shortcut_str_err(shortcut_path: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || resolve_shortcut_sync(shortcut_path))
         .await
         .map_err(|e| e.to_string())?
@@ -3155,6 +3832,14 @@ fn resolve_shortcut_sync(shortcut_path: String) -> Result<String, String> {
 }
 
 pub fn set_clipboard(
+    state: &CoreState,
+    events: &dyn EventSink,
+    clipboard_data: Option<serde_json::Value>,
+) -> Result<(), CoreError> {
+    set_clipboard_str_err(state, events, clipboard_data).map_err(CoreError::Message)
+}
+
+fn set_clipboard_str_err(
     state: &CoreState,
     events: &dyn EventSink,
     clipboard_data: Option<serde_json::Value>,
@@ -3220,7 +3905,11 @@ pub fn set_clipboard(
     Ok(())
 }
 
-pub fn get_clipboard(state: &CoreState) -> Result<serde_json::Value, String> {
+pub fn get_clipboard(state: &CoreState) -> Result<serde_json::Value, CoreError> {
+    get_clipboard_str_err(state).map_err(CoreError::Message)
+}
+
+fn get_clipboard_str_err(state: &CoreState) -> Result<serde_json::Value, String> {
     let cb = state.clipboard.lock().map_err(|e| e.to_string())?;
     if let Some(ref op) = cb.operation {
         Ok(serde_json::json!({
@@ -3688,7 +4377,13 @@ fn clipboard_paths_match(paths_a: &[String], paths_b: &[String]) -> bool {
     set_a == set_b
 }
 
-pub async fn get_system_clipboard_data(state: &CoreState) -> Result<serde_json::Value, String> {
+pub async fn get_system_clipboard_data(state: &CoreState) -> Result<serde_json::Value, CoreError> {
+    get_system_clipboard_data_str_err(state)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_system_clipboard_data_str_err(state: &CoreState) -> Result<serde_json::Value, String> {
     log::debug!("[Clipboard] get_system_clipboard_data");
     // Clipboard backends shell out on Linux and call native APIs elsewhere.
     // Keep that potentially blocking work off the command/UI thread.
@@ -3713,10 +4408,16 @@ pub async fn get_system_clipboard_data(state: &CoreState) -> Result<serde_json::
         }));
     }
 
-    get_clipboard(state)
+    get_clipboard_str_err(state)
 }
 
-pub async fn get_system_clipboard_files(state: &CoreState) -> Result<Vec<String>, String> {
+pub async fn get_system_clipboard_files(state: &CoreState) -> Result<Vec<String>, CoreError> {
+    get_system_clipboard_files_str_err(state)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_system_clipboard_files_str_err(state: &CoreState) -> Result<Vec<String>, String> {
     log::debug!("[Clipboard] get_system_clipboard_files");
     let (system_paths, _) = tokio::task::spawn_blocking(get_system_clipboard_files_internal)
         .await
@@ -3728,7 +4429,13 @@ pub async fn get_system_clipboard_files(state: &CoreState) -> Result<Vec<String>
     Ok(cb.paths.clone())
 }
 
-pub async fn write_to_system_clipboard(text: String) -> Result<(), String> {
+pub async fn write_to_system_clipboard(text: String) -> Result<(), CoreError> {
+    write_to_system_clipboard_str_err(text)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn write_to_system_clipboard_str_err(text: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || write_to_system_clipboard_sync(text))
         .await
         .map_err(|error| error.to_string())?
@@ -3822,7 +4529,11 @@ fn write_to_system_clipboard_sync(text: String) -> Result<(), String> {
     }
 }
 
-pub fn set_drag_data(state: &CoreState, paths: Vec<String>) -> Result<(), String> {
+pub fn set_drag_data(state: &CoreState, paths: Vec<String>) -> Result<(), CoreError> {
+    set_drag_data_str_err(state, paths).map_err(CoreError::Message)
+}
+
+fn set_drag_data_str_err(state: &CoreState, paths: Vec<String>) -> Result<(), String> {
     validate_mutation_list(&paths, "Drag list")?;
     for path in &paths {
         crate::validate_existing_path(path, "Drag item")?;
@@ -3832,18 +4543,37 @@ pub fn set_drag_data(state: &CoreState, paths: Vec<String>) -> Result<(), String
     Ok(())
 }
 
-pub fn get_drag_data(state: &CoreState) -> Result<Vec<String>, String> {
+pub fn get_drag_data(state: &CoreState) -> Result<Vec<String>, CoreError> {
+    get_drag_data_str_err(state).map_err(CoreError::Message)
+}
+
+fn get_drag_data_str_err(state: &CoreState) -> Result<Vec<String>, String> {
     let drag = state.drag.lock().map_err(|e| e.to_string())?;
     Ok(drag.paths.clone())
 }
 
-pub fn clear_drag_data(state: &CoreState) -> Result<(), String> {
+pub fn clear_drag_data(state: &CoreState) -> Result<(), CoreError> {
+    clear_drag_data_str_err(state).map_err(CoreError::Message)
+}
+
+fn clear_drag_data_str_err(state: &CoreState) -> Result<(), String> {
     let mut drag = state.drag.lock().map_err(|e| e.to_string())?;
     drag.paths.clear();
     Ok(())
 }
 
 pub async fn calculate_checksum(
+    file_path: String,
+    operation_id: String,
+    algorithms: Vec<String>,
+    events: Arc<dyn EventSink>,
+) -> Result<serde_json::Value, CoreError> {
+    calculate_checksum_str_err(file_path, operation_id, algorithms, events)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn calculate_checksum_str_err(
     file_path: String,
     operation_id: String,
     algorithms: Vec<String>,
@@ -4014,7 +4744,13 @@ pub async fn calculate_checksum(
     result.map_err(|e| e.to_string())?
 }
 
-pub async fn cancel_checksum_calculation(operation_id: String) -> Result<(), String> {
+pub async fn cancel_checksum_calculation(operation_id: String) -> Result<(), CoreError> {
+    cancel_checksum_calculation_str_err(operation_id)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn cancel_checksum_calculation_str_err(operation_id: String) -> Result<(), String> {
     ACTIVE_CHECKSUMS.cancel(&operation_id);
     Ok(())
 }

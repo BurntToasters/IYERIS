@@ -1,0 +1,162 @@
+{
+  "events": [
+    {
+      "t": 2.05,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 2.45,
+      "type": "tap",
+      "key": "file-new-folder"
+    },
+    {
+      "t": 2.85,
+      "type": "tap",
+      "key": "file-action-name"
+    },
+    {
+      "t": 2.95,
+      "type": "type",
+      "text": "Archive",
+      "every": 0.02
+    },
+    {
+      "t": 3.55,
+      "type": "tap",
+      "key": "file-action-submit"
+    },
+    {
+      "t": 4.15,
+      "type": "tap",
+      "key": "entry-Archive"
+    },
+    {
+      "t": 4.55,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 4.95,
+      "type": "tap",
+      "key": "file-rename"
+    },
+    {
+      "t": 5.35,
+      "type": "tap",
+      "key": "file-action-name"
+    },
+    {
+      "t": 5.45,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 5.55,
+      "type": "type",
+      "text": "Renamed",
+      "every": 0.02
+    },
+    {
+      "t": 6.35,
+      "type": "tap",
+      "key": "file-action-submit"
+    },
+    {
+      "t": 6.95,
+      "type": "tap",
+      "key": "entry-move-me.txt"
+    },
+    {
+      "t": 7.35,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 7.75,
+      "type": "tap",
+      "key": "file-cut"
+    },
+    {
+      "t": 8.15,
+      "type": "tap",
+      "key": "location-downloads"
+    },
+    {
+      "t": 8.6,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 9,
+      "type": "tap",
+      "key": "file-paste"
+    },
+    {
+      "t": 10,
+      "type": "tap",
+      "key": "location-documents"
+    },
+    {
+      "t": 10.7,
+      "type": "tap",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 11.1,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 11.5,
+      "type": "tap",
+      "key": "file-copy"
+    },
+    {
+      "t": 11.9,
+      "type": "tap",
+      "key": "entry-Renamed"
+    },
+    {
+      "t": 12.3,
+      "type": "tap",
+      "key": "entry-Renamed"
+    },
+    {
+      "t": 12.71,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 13.11,
+      "type": "tap",
+      "key": "file-paste"
+    },
+    {
+      "t": 13.76,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 14.16,
+      "type": "tap",
+      "key": "file-undo"
+    },
+    {
+      "t": 14.61,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 15.01,
+      "type": "tap",
+      "key": "file-redo"
+    },
+    {
+      "t": 16.71,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

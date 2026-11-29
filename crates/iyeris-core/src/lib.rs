@@ -20,9 +20,11 @@ pub mod elevated;
 pub mod error;
 #[allow(unsafe_code)]
 pub mod file_operations;
+pub mod file_types;
 pub mod fs_utils;
 pub mod indexer;
 pub mod launch;
+pub mod lifecycle;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod native_macos;
@@ -35,6 +37,10 @@ pub mod recovery;
 pub mod seams;
 pub mod search;
 pub mod settings;
+pub mod settings_v4;
+mod settings_v4_home;
+mod settings_v4_sanitize;
+mod settings_v4_types;
 pub mod state;
 pub mod system;
 pub mod thumbnails;
@@ -42,13 +48,12 @@ pub mod undo;
 pub mod watcher;
 
 pub use error::CoreError;
-pub use paths::{
+pub(crate) use paths::{
     atomic_replace_file, create_secure_temp_file, ensure_app_state_directory,
     ensure_no_symlink_components, ensure_not_root_path, ensure_real_directory_tree, is_dev_mode,
-    make_temp_path, set_dev_mode, validate_existing_path, validate_path,
+    make_temp_path, validate_existing_path, validate_path,
 };
 pub use seams::{
     EventSink, FixedPathProvider, NullSink, PathProvider, RecordingSink, StdPathProvider,
     APP_IDENTIFIER,
 };
-pub use state::{ClipboardState, CoreState, DragState};

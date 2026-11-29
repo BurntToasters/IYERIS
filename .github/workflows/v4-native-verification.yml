@@ -1,0 +1,439 @@
+name: IYERIS v4 Native Verification
+
+# Publish this workflow on the default branch before dispatching with a candidate commit SHA.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Full 40-character commit SHA of the v4 candidate
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Native v4 (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rune_adapter: Microsoft Basic Render Driver
+          - os: ubuntu-24.04
+            rune_adapter: llvmpipe
+
+    steps:
+      - name: Validate candidate commit SHA
+        id: validate_candidate
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CANDIDATE_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo 'candidate_sha must be a full 40-character hexadecimal commit SHA.' >&2
+            exit 1
+          fi
+          printf 'sha=%s\n' "${CANDIDATE_SHA,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out requested candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ steps.validate_candidate.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Read pinned Rust toolchain
+        id: rust_pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node scripts/rust-toolchain.mjs)"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30
+        with:
+          toolchain: ${{ steps.rust_pin.outputs.version }}
+          components: clippy, rustfmt
+
+      - name: Cache root workspace dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: . -> target
+          cache-targets: true
+          prefix-key: v2-${{ matrix.os }}-workspace
+          shared-key: root-workspace
+          key: ${{ hashFiles('Cargo.lock') }}
+
+      - name: Install Linux dependencies
+        id: linux_dependencies
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libdbus-1-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libxkbcommon-x11-0 \
+            mesa-vulkan-drivers
+
+      - name: Select Rune software Vulkan driver
+        id: rune_software
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64)
+              candidates=(
+                /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+                /usr/share/vulkan/icd.d/lvp_icd.json
+              )
+              ;;
+            ARM64)
+              candidates=(
+                /usr/share/vulkan/icd.d/lvp_icd.aarch64.json
+                /usr/share/vulkan/icd.d/lvp_icd.json
+              )
+              ;;
+            *)
+              echo "No lavapipe ICD mapping for runner architecture: $RUNNER_ARCH" >&2
+              exit 1
+              ;;
+          esac
+
+          icd=''
+          for candidate in "${candidates[@]}"; do
+            if [[ -f "$candidate" ]]; then
+              icd="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$icd" ]]; then
+            echo "No lavapipe ICD found for $RUNNER_ARCH; checked: ${candidates[*]}" >&2
+            exit 1
+          fi
+          printf 'VK_ICD_FILENAMES=%s\n' "$icd" >> "$GITHUB_ENV"
+          printf 'icd=%s\n' "$icd" >> "$GITHUB_OUTPUT"
+
+      - name: Record candidate and runner provenance
+        id: provenance
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.validate_candidate.outputs.sha }}
+          RUST_TOOLCHAIN: ${{ steps.rust_pin.outputs.version }}
+          RUNE_ADAPTER_NAME: ${{ matrix.rune_adapter }}
+          RUNE_VULKAN_ICD: ${{ steps.rune_software.outputs.icd }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/native-verification
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const fs = require('node:fs');
+
+          const resolvedCandidateSha = execFileSync('git', ['rev-parse', 'HEAD'], {
+            encoding: 'utf8',
+          }).trim();
+          if (resolvedCandidateSha !== process.env.CANDIDATE_SHA) {
+            throw new Error(
+              `Checkout resolved to ${resolvedCandidateSha}, expected ${process.env.CANDIDATE_SHA}`
+            );
+          }
+          const candidateSha = resolvedCandidateSha;
+          const source = {
+            candidateSha,
+            workflowRef: process.env.GITHUB_WORKFLOW_REF ?? null,
+            workflowSha: process.env.GITHUB_WORKFLOW_SHA ?? null,
+            runId: process.env.GITHUB_RUN_ID ?? null,
+            runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
+            runner: {
+              name: process.env.RUNNER_NAME ?? null,
+              os: process.env.RUNNER_OS ?? null,
+              arch: process.env.RUNNER_ARCH ?? null,
+              environment: process.env.RUNNER_ENVIRONMENT ?? null,
+              imageOS: process.env.ImageOS ?? null,
+              imageVersion: process.env.ImageVersion ?? null,
+            },
+            toolchain: {
+              node: process.version,
+              rust: process.env.RUST_TOOLCHAIN ?? null,
+            },
+            graphics: {
+              requestedSoftwareAdapter: process.env.RUNE_ADAPTER_NAME ?? null,
+              vulkanIcd: process.env.RUNE_VULKAN_ICD || null,
+            },
+          };
+
+          fs.writeFileSync(
+            'target/native-verification/source.json',
+            `${JSON.stringify(source, null, 2)}\n`
+          );
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `candidate_sha=${candidateSha}\n`);
+          NODE
+
+      - name: Root workspace cargo check
+        id: cargo_check
+        continue-on-error: true
+        shell: bash
+        run: cargo check --locked --workspace --all-targets
+
+      - name: Root workspace clippy
+        id: cargo_clippy
+        continue-on-error: true
+        shell: bash
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Root workspace tests
+        id: cargo_test
+        continue-on-error: true
+        shell: bash
+        run: cargo test --locked --workspace
+
+      - name: Root workspace E2E
+        id: workspace_e2e
+        continue-on-error: true
+        shell: bash
+        run: cargo run --locked -p iyeris-e2e
+
+      # Build the debug binary once; the headless harness reuses this Cargo output.
+      - name: Build unsigned native smoke binary
+        id: smoke_build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf target/native-verification/smoke-package
+          cargo build --locked -p iyeris-app
+
+      - name: Package unsigned native smoke binary
+        id: smoke_package
+        if: steps.smoke_build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.validate_candidate.outputs.sha }}
+          RUST_TOOLCHAIN: ${{ steps.rust_pin.outputs.version }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const { execFileSync } = require('node:child_process');
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const isWindows = process.platform === 'win32';
+          const binaryName = isWindows ? 'iyeris-app-smoke.exe' : 'iyeris-app-smoke';
+          const builtBinary = path.resolve(
+            isWindows ? 'target/debug/iyeris-app.exe' : 'target/debug/iyeris-app'
+          );
+          const staging = path.resolve('target/native-verification/smoke-package');
+          fs.mkdirSync(staging, { recursive: true });
+          if (!fs.statSync(builtBinary).isFile()) {
+            throw new Error(`Built smoke binary is missing: ${builtBinary}`);
+          }
+
+          const binaryPath = path.join(staging, binaryName);
+          fs.copyFileSync(builtBinary, binaryPath);
+          if (!isWindows) fs.chmodSync(binaryPath, 0o755);
+          const hashFile = (file) =>
+            crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+          const binarySha256 = hashFile(binaryPath);
+          const source = JSON.parse(fs.readFileSync('target/native-verification/source.json', 'utf8'));
+          if (source.candidateSha !== process.env.CANDIDATE_SHA) {
+            throw new Error('Smoke binary provenance does not match the requested candidate SHA');
+          }
+          const manifest = {
+            schema: 1,
+            artifactType: 'unsigned-native-smoke-binary',
+            candidateSha: source.candidateSha,
+            workflowSha: source.workflowSha,
+            runner: source.runner,
+            toolchain: source.toolchain,
+            binary: binaryName,
+            binarySha256,
+            cargo: {
+              command: 'cargo build --locked -p iyeris-app',
+              profile: 'dev',
+              signed: false,
+              installer: false,
+            },
+          };
+          fs.writeFileSync(
+            path.join(staging, 'manifest.json'),
+            `${JSON.stringify(manifest, null, 2)}\n`
+          );
+          fs.writeFileSync(`${binaryPath}.sha256`, `${binarySha256}  ${binaryName}\n`);
+
+          if (!isWindows) {
+            const architecture = (process.env.RUNNER_ARCH || 'unknown').toLowerCase();
+            const archiveName = `iyeris-app-smoke-linux-${architecture}.tar.gz`;
+            const archivePath = path.join(staging, archiveName);
+            execFileSync(
+              'tar',
+              ['-czf', archivePath, '-C', staging, binaryName, 'manifest.json', `${binaryName}.sha256`],
+              { stdio: 'inherit' }
+            );
+            const entries = execFileSync('tar', ['-tvzf', archivePath], {
+              encoding: 'utf8',
+            }).split(/\r?\n/u);
+            const archivedBinary = entries.find((entry) => entry.endsWith(` ${binaryName}`));
+            if (!archivedBinary || !/^-rwx/u.test(archivedBinary)) {
+              throw new Error('Linux smoke archive did not preserve executable permissions');
+            }
+            const archiveSha256 = hashFile(archivePath);
+            fs.writeFileSync(
+              `${archivePath}.sha256`,
+              `${archiveSha256}  ${archiveName}\n`
+            );
+          }
+
+          console.log(`Packaged ${binaryName} for candidate ${source.candidateSha}`);
+          NODE
+
+      - name: Rune app headless verification
+        id: app_headless
+        continue-on-error: true
+        shell: bash
+        env:
+          WGPU_ADAPTER_NAME: ${{ matrix.rune_adapter }}
+        run: node scripts/check-app-headless.mjs
+
+      - name: Record validation statuses
+        if: always()
+        shell: bash
+        env:
+          CANDIDATE_SHA: ${{ steps.validate_candidate.outputs.sha }}
+          RESOLVED_CANDIDATE_SHA: ${{ steps.provenance.outputs.candidate_sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          CARGO_CHECK_OUTCOME: ${{ steps.cargo_check.outcome }}
+          CARGO_CLIPPY_OUTCOME: ${{ steps.cargo_clippy.outcome }}
+          CARGO_TEST_OUTCOME: ${{ steps.cargo_test.outcome }}
+          WORKSPACE_E2E_OUTCOME: ${{ steps.workspace_e2e.outcome }}
+          SMOKE_BUILD_OUTCOME: ${{ steps.smoke_build.outcome }}
+          SMOKE_PACKAGE_OUTCOME: ${{ steps.smoke_package.outcome }}
+          APP_HEADLESS_OUTCOME: ${{ steps.app_headless.outcome }}
+          LINUX_DEPENDENCIES_OUTCOME: ${{ steps.linux_dependencies.outcome }}
+          RUNE_SOFTWARE_OUTCOME: ${{ steps.rune_software.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p target/native-verification
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          const env = process.env;
+          let provenance = {};
+          try {
+            provenance = JSON.parse(fs.readFileSync('target/native-verification/source.json', 'utf8'));
+          } catch {
+            provenance = {
+              candidateSha: env.RESOLVED_CANDIDATE_SHA || env.CANDIDATE_SHA || null,
+              workflowSha: env.WORKFLOW_SHA || env.GITHUB_WORKFLOW_SHA || null,
+              runner: {
+                os: env.RUNNER_OS || null,
+                arch: env.RUNNER_ARCH || null,
+                name: env.RUNNER_NAME || null,
+              },
+            };
+          }
+
+          const checks = {
+            cargoCheck: env.CARGO_CHECK_OUTCOME || 'not-run',
+            cargoClippy: env.CARGO_CLIPPY_OUTCOME || 'not-run',
+            cargoTest: env.CARGO_TEST_OUTCOME || 'not-run',
+            workspaceE2e: env.WORKSPACE_E2E_OUTCOME || 'not-run',
+            smokeBinaryBuild: env.SMOKE_BUILD_OUTCOME || 'not-run',
+            smokeBinaryPackage: env.SMOKE_PACKAGE_OUTCOME || 'not-run',
+            appHeadless: env.APP_HEADLESS_OUTCOME || 'not-run',
+          };
+          const setup = {
+            linuxDependencies: env.LINUX_DEPENDENCIES_OUTCOME || 'not-run',
+            runeSoftwareVulkan: env.RUNE_SOFTWARE_OUTCOME || 'not-run',
+          };
+          const report = { schema: 1, provenance, setup, checks };
+          fs.writeFileSync(
+            'target/native-verification/statuses.json',
+            `${JSON.stringify(report, null, 2)}\n`
+          );
+
+          const rows = Object.entries(checks)
+            .map(([name, outcome]) => `| ${name} | ${outcome} |`)
+            .join('\n');
+          const summary = [
+            '## IYERIS v4 native verification',
+            '',
+            `Candidate SHA: \`${provenance.candidateSha || 'unavailable'}\``,
+            `Workflow SHA: \`${provenance.workflowSha || env.WORKFLOW_SHA || 'unavailable'}\``,
+            `Runner: \`${provenance.runner?.os || env.RUNNER_OS || 'unknown'} / ${provenance.runner?.arch || env.RUNNER_ARCH || 'unknown'}\``,
+            `Software adapter requested: \`${provenance.graphics?.requestedSoftwareAdapter || 'unknown'}\``,
+            '',
+            '| Check | Outcome |',
+            '| --- | --- |',
+            rows,
+            '',
+          ].join('\n');
+          fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
+          NODE
+
+      - name: Upload native verification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iyeris-v4-native-${{ matrix.os }}-${{ steps.provenance.outputs.candidate_sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            target/native-verification/
+            target/e2e/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail if any native verification gate did not pass
+        if: always()
+        shell: bash
+        env:
+          RUNNER_OS: ${{ runner.os }}
+          CARGO_CHECK_OUTCOME: ${{ steps.cargo_check.outcome }}
+          CARGO_CLIPPY_OUTCOME: ${{ steps.cargo_clippy.outcome }}
+          CARGO_TEST_OUTCOME: ${{ steps.cargo_test.outcome }}
+          WORKSPACE_E2E_OUTCOME: ${{ steps.workspace_e2e.outcome }}
+          SMOKE_BUILD_OUTCOME: ${{ steps.smoke_build.outcome }}
+          SMOKE_PACKAGE_OUTCOME: ${{ steps.smoke_package.outcome }}
+          APP_HEADLESS_OUTCOME: ${{ steps.app_headless.outcome }}
+          LINUX_DEPENDENCIES_OUTCOME: ${{ steps.linux_dependencies.outcome }}
+          RUNE_SOFTWARE_OUTCOME: ${{ steps.rune_software.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$CARGO_CHECK_OUTCOME" != success || \
+                "$CARGO_CLIPPY_OUTCOME" != success || \
+                "$CARGO_TEST_OUTCOME" != success || \
+                "$WORKSPACE_E2E_OUTCOME" != success || \
+                "$SMOKE_BUILD_OUTCOME" != success || \
+                "$SMOKE_PACKAGE_OUTCOME" != success || \
+                "$APP_HEADLESS_OUTCOME" != success ]]; then
+            echo 'At least one native verification gate failed or did not run.'
+            exit 1
+          fi
+          if [[ "$RUNNER_OS" == Linux && \
+                ( "$LINUX_DEPENDENCIES_OUTCOME" != success || \
+                  "$RUNE_SOFTWARE_OUTCOME" != success ) ]]; then
+            echo 'Linux dependencies or Rune software Vulkan setup failed.'
+            exit 1
+          fi

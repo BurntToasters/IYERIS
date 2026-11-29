@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 1.4, "type": "double-click", "key": "entry-nested folder" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

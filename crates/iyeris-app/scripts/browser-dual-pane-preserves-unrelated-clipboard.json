@@ -1,0 +1,15 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.5, "type": "tap", "key": "file-more-actions" },
+    { "t": 1.9, "type": "tap", "key": "file-copy" },
+    { "t": 2.2, "type": "key", "name": "Escape" },
+    { "t": 2.5, "type": "tap", "key": "dual-pane-right-entry-download.txt" },
+    { "t": 2.9, "type": "tap", "key": "dual-pane-copy-to-other" },
+    { "t": 5.2, "type": "tap", "key": "dual-pane-left-activate" },
+    { "t": 5.6, "type": "double-click", "key": "entry-Project" },
+    { "t": 6.3, "type": "tap", "key": "file-more-actions" },
+    { "t": 6.7, "type": "tap", "key": "file-paste" },
+    { "t": 9.0, "type": "mark", "name": "done" }
+  ]
+}

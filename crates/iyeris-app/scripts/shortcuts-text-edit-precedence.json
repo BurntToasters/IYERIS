@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "l", "ctrl": true },
+    { "t": 1.4, "type": "key", "name": "a", "cmd": true },
+    { "t": 1.8, "type": "type", "text": "text-editor-was-not-intercepted", "every": 0.02 },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

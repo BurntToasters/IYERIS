@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "=", "cmd": true },
+    { "t": 1.2, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 1.6, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 2.2, "type": "tap", "key": "address-edit" },
+    { "t": 2.8, "type": "mark", "name": "done" }
+  ]
+}

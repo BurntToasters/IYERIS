@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 1.0, "type": "mark", "name": "watcher-ready" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

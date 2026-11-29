@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 1.4,
+      "type": "tap",
+      "key": "theme-picker"
+    },
+    {
+      "t": 2.3,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

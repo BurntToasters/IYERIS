@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "view-column" },
+    { "t": 1.3, "type": "tap", "key": "column-entry-current-Project" },
+    { "t": 2.8, "type": "tap", "key": "column-entry-current-nested.txt" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

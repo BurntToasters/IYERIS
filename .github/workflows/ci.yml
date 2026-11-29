@@ -55,15 +55,25 @@ jobs:
           toolchain: ${{ steps.rust-pin.outputs.version }}
           components: clippy, rustfmt
 
-      - name: Cache Rust dependencies
+      # Two caches: src-tauri is reference-only, root workspace is built and tested. Splitting
+      # lets the root workspace reuse its target dir instead of rebuilding ~540 crates per OS.
+      - name: Cache src-tauri dependencies
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          workspaces: |
-            src-tauri -> target
-            . -> target
+          workspaces: src-tauri -> target
           cache-targets: false
-          prefix-key: v2-${{ matrix.os }}
-          key: ${{ hashFiles('src-tauri/Cargo.lock', 'Cargo.lock') }}
+          prefix-key: v2-${{ matrix.os }}-tauri
+          shared-key: src-tauri
+          key: ${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Cache root workspace dependencies
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          workspaces: . -> target
+          cache-targets: true
+          prefix-key: v2-${{ matrix.os }}-workspace
+          shared-key: root-workspace
+          key: ${{ hashFiles('Cargo.lock') }}
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'

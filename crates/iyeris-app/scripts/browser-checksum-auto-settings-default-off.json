@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.6, "type": "tap", "key": "settings-open" },
+    { "t": 2.0, "type": "mark", "name": "done" }
+  ]
+}

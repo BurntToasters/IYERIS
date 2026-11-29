@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 2.0, "type": "mark", "name": "git-refresh-mutation-ready" },
+    { "t": 3.0, "type": "tap", "key": "command-palette-open" },
+    { "t": 3.4, "type": "type", "text": "rescan", "every": 0.03 },
+    { "t": 4.2, "type": "key", "name": "Enter" },
+    { "t": 6.5, "type": "mark", "name": "done" }
+  ]
+}

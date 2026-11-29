@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "entry-move-me.txt" },
+    { "t": 1.8, "type": "tap", "key": "dual-pane-move-to-other" },
+    { "t": 4.4, "type": "tap", "key": "file-more-actions" },
+    { "t": 4.8, "type": "tap", "key": "file-undo" },
+    { "t": 7.4, "type": "mark", "name": "done" }
+  ]
+}

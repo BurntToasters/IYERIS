@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "view-grid" },
+    { "t": 1.1, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.5, "type": "type", "text": "rows", "every": 0.03 },
+    { "t": 2.3, "type": "key", "name": "Enter" },
+    { "t": 3.4, "type": "mark", "name": "done" }
+  ]
+}

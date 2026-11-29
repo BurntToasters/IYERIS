@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "location-downloads" },
+    { "t": 1.8, "type": "tap", "key": "command-palette-open" },
+    { "t": 2.2, "type": "type", "text": "rescan", "every": 0.03 },
+    { "t": 3.0, "type": "key", "name": "Enter" },
+    { "t": 4.6, "type": "mark", "name": "done" }
+  ]
+}

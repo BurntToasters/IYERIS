@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 2.5, "type": "scroll", "key": "home-sections", "dy": -56, "dur": 0.15 },
+    { "t": 3.6, "type": "tap", "key": "tab-new" },
+    { "t": 5.0, "type": "scroll", "key": "home-sections", "dy": -56, "dur": 0.15 },
+    { "t": 5.5, "type": "scroll", "key": "home-sections", "dy": -56, "dur": 0.15 },
+    { "t": 6.5, "type": "tap", "key": "tab-1" },
+    { "t": 8.5, "type": "mark", "name": "done" }
+  ]
+}

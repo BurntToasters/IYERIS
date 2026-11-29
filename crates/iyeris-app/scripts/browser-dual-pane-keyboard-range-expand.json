@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "dual-pane-right-entry-Project" },
+    { "t": 1.7, "type": "key", "name": "Down", "shift": true },
+    { "t": 2.0, "type": "key", "name": "Down", "shift": true },
+    { "t": 2.3, "type": "key", "name": "Down", "shift": true },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}

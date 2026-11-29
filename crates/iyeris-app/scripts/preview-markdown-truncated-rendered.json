@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.0, "type": "secondary-click", "key": "entry-long.md" },
+    { "t": 1.4, "type": "tap", "key": "context-preview" },
+    { "t": 4.5, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.6, "type": "type", "text": "edit name", "every": 0.03 },
+    { "t": 2.5, "type": "key", "name": "Enter" },
+    { "t": 3.1, "type": "type", "text": "palette-renamed", "every": 0.03 },
+    { "t": 4.2, "type": "key", "name": "Enter" },
+    { "t": 6.0, "type": "mark", "name": "done" }
+  ]
+}

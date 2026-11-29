@@ -23,6 +23,7 @@
 //! applied. Error text says so explicitly; callers must not report batch
 //! atomicity or automatic whole-batch rollback.
 
+use crate::error::CoreError;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::process::Command;
 
@@ -818,7 +819,21 @@ fn verify_trusted_exe_path(exe: &std::path::Path) -> Result<std::path::PathBuf, 
     }
 }
 
-pub async fn elevated_copy(source_path: String, dest_path: String) -> Result<(), String> {
+/// Copies with elevated rights through the OS privilege prompt.
+///
+/// Failure modes: validation and privilege-helper failures use
+/// `CoreError::Message` with the v3 text. Elevated batch copy/move planning
+/// returns `CoreError::DestinationConflict(item_name)` for an unresolved
+/// occupied destination, with the same v3 display text. Batch item failures
+/// keep their existing aggregate message; earlier items stay applied as
+/// described in the module docs.
+pub async fn elevated_copy(source_path: String, dest_path: String) -> Result<(), CoreError> {
+    elevated_copy_str_err(source_path, dest_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn elevated_copy_str_err(source_path: String, dest_path: String) -> Result<(), String> {
     crate::validate_existing_path(&source_path, "Source")?;
     let dest = crate::validate_path(&dest_path, "Destination")?;
     validate_elevated_path(&source_path, "Source")?;
@@ -827,7 +842,13 @@ pub async fn elevated_copy(source_path: String, dest_path: String) -> Result<(),
     run_elevated_file_op("copy", &source_path, Some(&dest_path), false).await
 }
 
-pub async fn elevated_move(source_path: String, dest_path: String) -> Result<(), String> {
+pub async fn elevated_move(source_path: String, dest_path: String) -> Result<(), CoreError> {
+    elevated_move_str_err(source_path, dest_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn elevated_move_str_err(source_path: String, dest_path: String) -> Result<(), String> {
     let src = crate::validate_existing_path(&source_path, "Source")?;
     let dest = crate::validate_path(&dest_path, "Destination")?;
     validate_elevated_path(&source_path, "Source")?;
@@ -837,7 +858,13 @@ pub async fn elevated_move(source_path: String, dest_path: String) -> Result<(),
     run_elevated_file_op("move", &source_path, Some(&dest_path), false).await
 }
 
-pub async fn elevated_delete(item_path: String) -> Result<(), String> {
+pub async fn elevated_delete(item_path: String) -> Result<(), CoreError> {
+    elevated_delete_str_err(item_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn elevated_delete_str_err(item_path: String) -> Result<(), String> {
     let path = crate::validate_existing_path(&item_path, "Item")?;
     crate::ensure_not_root_path(&path, "delete")?;
     validate_elevated_path(&item_path, "Item")?;
@@ -846,7 +873,13 @@ pub async fn elevated_delete(item_path: String) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn elevated_rename(item_path: String, new_name: String) -> Result<(), String> {
+pub async fn elevated_rename(item_path: String, new_name: String) -> Result<(), CoreError> {
+    elevated_rename_str_err(item_path, new_name)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn elevated_rename_str_err(item_path: String, new_name: String) -> Result<(), String> {
     let path = crate::validate_existing_path(&item_path, "Item")?;
     let new_name = crate::file_operations::validate_child_name(&new_name, "New name")?;
     let new_path = path
@@ -859,7 +892,11 @@ pub async fn elevated_rename(item_path: String, new_name: String) -> Result<(), 
     run_elevated_file_op("move", &item_path, Some(&new_path_str), false).await
 }
 
-pub async fn restart_as_admin() -> Result<(), String> {
+pub async fn restart_as_admin() -> Result<(), CoreError> {
+    restart_as_admin_str_err().await.map_err(CoreError::Message)
+}
+
+async fn restart_as_admin_str_err() -> Result<(), String> {
     log::info!("[Elevated] restart_as_admin requested");
     #[cfg(target_os = "windows")]
     {
@@ -1084,7 +1121,7 @@ async fn run_elevated_transfer_batch(
     dest_path: String,
     conflict_behavior: Option<String>,
     conflict_resolutions: Option<std::collections::HashMap<String, String>>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     validate_elevated_list(&source_paths)?;
     for source in &source_paths {
         validate_elevated_path(source, "Source")?;
@@ -1096,7 +1133,7 @@ async fn run_elevated_transfer_batch(
     crate::ensure_not_root_path(&destination, "elevated destination")?;
     let planned = {
         let _lock = crate::file_operations::mutation_lock()?;
-        crate::file_operations::plan_file_operations(
+        crate::file_operations::plan_file_operations_typed(
             &source_paths,
             &destination,
             conflict_behavior.as_deref().unwrap_or("ask"),
@@ -1118,7 +1155,7 @@ async fn run_elevated_transfer_batch(
         )
         .await
         .map_err(|error| {
-            format!(
+            CoreError::Message(format!(
                 "Elevated {} failed for item {}/{} ({} -> {}): {}. \
                  Batch operations are not transactional: the {} item(s) completed before this failure remain applied.",
                 operation,
@@ -1128,7 +1165,7 @@ async fn run_elevated_transfer_batch(
                 item.dest_path.display(),
                 error,
                 index
-            )
+            ))
         })?;
     }
     Ok(())
@@ -1139,7 +1176,7 @@ pub async fn elevated_copy_batch(
     dest_path: String,
     conflict_behavior: Option<String>,
     conflict_resolutions: Option<std::collections::HashMap<String, String>>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     run_elevated_transfer_batch(
         "copy",
         source_paths,
@@ -1155,7 +1192,7 @@ pub async fn elevated_move_batch(
     dest_path: String,
     conflict_behavior: Option<String>,
     conflict_resolutions: Option<std::collections::HashMap<String, String>>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     run_elevated_transfer_batch(
         "move",
         source_paths,
@@ -1166,7 +1203,13 @@ pub async fn elevated_move_batch(
     .await
 }
 
-pub async fn elevated_delete_batch(item_paths: Vec<String>) -> Result<(), String> {
+pub async fn elevated_delete_batch(item_paths: Vec<String>) -> Result<(), CoreError> {
+    elevated_delete_batch_str_err(item_paths)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn elevated_delete_batch_str_err(item_paths: Vec<String>) -> Result<(), String> {
     validate_elevated_list(&item_paths)?;
     for p in &item_paths {
         let path = crate::validate_existing_path(p, "Item")?;

@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.6, "type": "scroll", "key": "file-list-viewport", "dx": -2000, "dur": 0.3 },
+    { "t": 1.1, "type": "drag", "key": "resize-modified", "dx": 2, "dur": 0.25 },
+    { "t": 1.8, "type": "drag", "key": "resize-size", "dx": 2, "dur": 0.25 },
+    { "t": 2.5, "type": "drag", "key": "resize-type", "dx": 2, "dur": 0.25 },
+    { "t": 3.2, "type": "scroll", "key": "file-list-viewport", "dx": 2000, "dur": 0.3 },
+    { "t": 3.8, "type": "drag", "key": "resize-name", "dx": 2, "dur": 0.25 },
+    { "t": 5.2, "type": "mark", "name": "done" }
+  ]
+}

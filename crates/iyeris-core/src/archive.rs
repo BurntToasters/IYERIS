@@ -1,4 +1,20 @@
+//! Archive compression, extraction and listing.
+//!
+//! # Failure modes
+//!
+//! Public functions return `CoreError` while preserving the v3 display text:
+//! - cancellation is `CoreError::Cancelled`, displayed as "Operation cancelled";
+//! - "Decompressed size limit exceeded (50 GB)" and "Path traversal
+//!   detected: ..." for hostile archives;
+//! - create-new APIs reject occupied outputs as `CONFLICT:<final name>`;
+//!   create-new extraction also requires an existing parent directory;
+//! - refusal to write through symbolic links, special tar entries, and
+//!   unsupported formats or password-protected tar.xz;
+//! - I/O and codec errors as their library text.
+//! - Progress events are best effort and never cause a failure.
+
 use crate::cancellation::{is_cancelled, CancellationRegistry, CancellationToken};
+use crate::error::CoreError;
 use crate::seams::EventSink;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -26,6 +42,8 @@ const MAX_ARCHIVE_DEPTH: usize = 20;
 const MAX_EXTRACT_ENTRIES: usize = 100_000;
 const MAX_ARCHIVE_ENTRY_NAME_BYTES: usize = 1024 * 1024;
 const MAX_LIST_NAME_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum entries returned by [`list_archive_contents`].
+pub const MAX_LIST_ENTRIES: usize = 100_000;
 const MAX_COMPRESS_SOURCES: usize = 10_000;
 const MAX_COMPRESS_SOURCE_PATH_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ADVANCED_OPTIONS_BYTES: usize = 1024 * 1024;
@@ -33,14 +51,116 @@ const MAX_RELATIONSHIP_BYTES: u64 = 256 * 1024;
 const DEFAULT_OFFICE_THUMBNAIL_LIMIT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_OFFICE_THUMBNAIL_LIMIT_BYTES: u64 = 20 * 1024 * 1024;
 
+#[derive(Debug)]
+enum ArchiveFailure {
+    Cancelled,
+    DestinationConflict(String),
+    Message(String),
+}
+
+type ArchiveResult<T> = Result<T, ArchiveFailure>;
+
+impl std::fmt::Display for ArchiveFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ArchiveFailure::Cancelled => f.write_str("Operation cancelled"),
+            ArchiveFailure::DestinationConflict(name) => write!(f, "CONFLICT:{name}"),
+            ArchiveFailure::Message(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<String> for ArchiveFailure {
+    fn from(message: String) -> Self {
+        ArchiveFailure::Message(message)
+    }
+}
+
+impl From<&str> for ArchiveFailure {
+    fn from(message: &str) -> Self {
+        ArchiveFailure::Message(message.to_string())
+    }
+}
+
+impl From<CoreError> for ArchiveFailure {
+    fn from(error: CoreError) -> Self {
+        match error {
+            CoreError::Cancelled => ArchiveFailure::Cancelled,
+            CoreError::DestinationConflict(name) => ArchiveFailure::DestinationConflict(name),
+            CoreError::Message(message) => ArchiveFailure::Message(message),
+            other => ArchiveFailure::Message(other.to_string()),
+        }
+    }
+}
+
+impl From<ArchiveFailure> for CoreError {
+    fn from(error: ArchiveFailure) -> Self {
+        match error {
+            ArchiveFailure::Cancelled => CoreError::Cancelled,
+            ArchiveFailure::DestinationConflict(name) => CoreError::DestinationConflict(name),
+            ArchiveFailure::Message(message) => CoreError::Message(message),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ArchiveOutputPolicy {
+    Replace,
+    CreateNew,
+}
+
+#[derive(Clone, Copy)]
+enum ExtractionDestinationPolicy {
+    ReuseOrCreate,
+    CreateNew,
+}
+
+/// Records cancellation observed by a reader passed into an archive codec.
+/// Some codecs erase the reader's I/O error type while returning it; this flag
+/// preserves the source without inspecting error text.
+#[derive(Clone, Default)]
+struct ArchiveCancellationTracker(Arc<std::sync::atomic::AtomicBool>);
+
+impl ArchiveCancellationTracker {
+    fn observe(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn was_observed(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+struct CompressionContext<'a> {
+    sources: &'a [PathBuf],
+    temp_output: &'a Path,
+    operation_id: &'a str,
+    cancellation: Option<&'a CancellationToken>,
+    cancellation_tracker: &'a ArchiveCancellationTracker,
+    events: &'a dyn EventSink,
+}
+
+fn codec_failure<E: std::fmt::Display>(
+    error: E,
+    cancellation: &ArchiveCancellationTracker,
+) -> ArchiveFailure {
+    if cancellation.was_observed() {
+        ArchiveFailure::Cancelled
+    } else {
+        ArchiveFailure::Message(error.to_string())
+    }
+}
+
 struct CancellableReader<R> {
     inner: R,
     cancellation: Option<CancellationToken>,
+    observed_cancellation: ArchiveCancellationTracker,
 }
 
 impl<R: Read> Read for CancellableReader<R> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if is_cancelled(self.cancellation.as_ref()) {
+            self.observed_cancellation.observe();
             return Err(std::io::Error::other("Operation cancelled"));
         }
         let length = buffer.len().min(1024 * 1024);
@@ -48,13 +168,23 @@ impl<R: Read> Read for CancellableReader<R> {
     }
 }
 
+#[cfg(test)]
 fn cancellable_reader<R>(
     inner: R,
     cancellation: Option<&CancellationToken>,
 ) -> CancellableReader<R> {
+    cancellable_reader_tracked(inner, cancellation, &ArchiveCancellationTracker::default())
+}
+
+fn cancellable_reader_tracked<R>(
+    inner: R,
+    cancellation: Option<&CancellationToken>,
+    observed_cancellation: &ArchiveCancellationTracker,
+) -> CancellableReader<R> {
     CancellableReader {
         inner,
         cancellation: cancellation.cloned(),
+        observed_cancellation: observed_cancellation.clone(),
     }
 }
 
@@ -63,12 +193,17 @@ fn append_tar_file<W: Write>(
     path: &Path,
     name: &Path,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+    observed_cancellation: &ArchiveCancellationTracker,
+) -> ArchiveResult<()> {
     let file = open_regular_read(path)?;
     let mut header = tar::Header::new_gnu();
     header.set_metadata(&file.metadata().map_err(|e| e.to_string())?);
-    tar.append_data(&mut header, name, cancellable_reader(file, cancellation))
-        .map_err(|e| e.to_string())
+    tar.append_data(
+        &mut header,
+        name,
+        cancellable_reader_tracked(file, cancellation, observed_cancellation),
+    )
+    .map_err(|error| codec_failure(error, observed_cancellation))
 }
 
 #[derive(Clone, Default, Deserialize)]
@@ -174,12 +309,16 @@ fn copy_reader_cancellable<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     cancellation: Option<&CancellationToken>,
-) -> Result<u64, String> {
+    observed_cancellation: Option<&ArchiveCancellationTracker>,
+) -> ArchiveResult<u64> {
     let mut buffer = [0u8; 1024 * 1024];
     let mut total = 0u64;
     loop {
         if !is_active(cancellation) {
-            return Err("Operation cancelled".to_string());
+            if let Some(observed_cancellation) = observed_cancellation {
+                observed_cancellation.observe();
+            }
+            return Err(ArchiveFailure::Cancelled);
         }
         let read = reader.read(&mut buffer).map_err(|e| e.to_string())?;
         if read == 0 {
@@ -626,7 +765,53 @@ pub async fn compress_files(
     operation_id: Option<String>,
     advanced_options: Option<serde_json::Value>,
     events: Arc<dyn EventSink>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
+    compress_files_inner(
+        source_paths,
+        output_path,
+        format,
+        operation_id,
+        advanced_options,
+        events,
+        ArchiveOutputPolicy::Replace,
+    )
+    .await
+    .map_err(CoreError::from)
+}
+
+/// Compresses files and publishes the completed archive only if the output
+/// path is still unoccupied. The final rename is atomic and never replaces an
+/// existing file.
+pub async fn compress_files_new(
+    source_paths: Vec<String>,
+    output_path: String,
+    format: Option<String>,
+    operation_id: Option<String>,
+    advanced_options: Option<serde_json::Value>,
+    events: Arc<dyn EventSink>,
+) -> Result<(), CoreError> {
+    compress_files_inner(
+        source_paths,
+        output_path,
+        format,
+        operation_id,
+        advanced_options,
+        events,
+        ArchiveOutputPolicy::CreateNew,
+    )
+    .await
+    .map_err(CoreError::from)
+}
+
+async fn compress_files_inner(
+    source_paths: Vec<String>,
+    output_path: String,
+    format: Option<String>,
+    operation_id: Option<String>,
+    advanced_options: Option<serde_json::Value>,
+    events: Arc<dyn EventSink>,
+    output_policy: ArchiveOutputPolicy,
+) -> ArchiveResult<()> {
     log::debug!(
         "[Archive] compress: {} items -> {} (fmt={:?})",
         source_paths.len(),
@@ -634,20 +819,22 @@ pub async fn compress_files(
         format
     );
     if source_paths.is_empty() {
-        return Err("No source items provided".to_string());
+        return Err("No source items provided".into());
     }
     if source_paths.len() > MAX_COMPRESS_SOURCES {
         return Err(format!(
             "Too many compression sources (max {})",
             MAX_COMPRESS_SOURCES
-        ));
+        )
+        .into());
     }
     let source_path_bytes = source_paths.iter().map(String::len).sum::<usize>();
     if source_path_bytes > MAX_COMPRESS_SOURCE_PATH_BYTES {
         return Err(format!(
             "Compression source paths exceed aggregate size limit (max {} bytes)",
             MAX_COMPRESS_SOURCE_PATH_BYTES
-        ));
+        )
+        .into());
     }
     let requested_output = crate::validate_path(&output_path, "Output")?;
     let output_parent = requested_output
@@ -656,7 +843,7 @@ pub async fn compress_files(
     let parent_meta = fs::symlink_metadata(output_parent)
         .map_err(|e| format!("Cannot access archive output directory: {}", e))?;
     if parent_meta.file_type().is_symlink() || !parent_meta.is_dir() {
-        return Err("Archive output directory is not a real directory".to_string());
+        return Err("Archive output directory is not a real directory".into());
     }
     // Pin the output to the canonical parent after validation. This keeps a
     // concurrent parent-directory replacement from redirecting the temporary
@@ -668,13 +855,29 @@ pub async fn compress_files(
         .canonicalize()
         .map_err(|e| format!("Cannot resolve archive output directory: {}", e))?
         .join(output_name);
-    if let Ok(metadata) = fs::symlink_metadata(&output) {
-        if metadata.file_type().is_symlink() {
-            return Err("Refusing to overwrite a symbolic-link output path".to_string());
+    match output_policy {
+        ArchiveOutputPolicy::Replace => {
+            if let Ok(metadata) = fs::symlink_metadata(&output) {
+                if metadata.file_type().is_symlink() {
+                    return Err("Refusing to overwrite a symbolic-link output path".into());
+                }
+                if !metadata.is_file() {
+                    return Err("Archive output path is not a regular file".into());
+                }
+            }
         }
-        if !metadata.is_file() {
-            return Err("Archive output path is not a regular file".to_string());
-        }
+        ArchiveOutputPolicy::CreateNew => match fs::symlink_metadata(&output) {
+            Ok(_) => return Err(destination_conflict(&output)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Cannot inspect archive output {}: {}",
+                    output.display(),
+                    error
+                )
+                .into())
+            }
+        },
     }
     let output_cmp = canonicalize_for_comparison(&output);
     let mut validated_sources = Vec::with_capacity(source_paths.len());
@@ -686,13 +889,15 @@ pub async fn compress_files(
             return Err(format!(
                 "Refusing to compress symbolic-link source: {}",
                 source_path.display()
-            ));
+            )
+            .into());
         }
         if !source_meta.is_dir() && !source_meta.is_file() {
             return Err(format!(
                 "Refusing to compress non-regular source: {}",
                 source_path.display()
-            ));
+            )
+            .into());
         }
         // H4: hard-fail on canonicalize failure. The previous fallback to
         // the un-canonicalized path could let a symlinked source/output
@@ -708,7 +913,8 @@ pub async fn compress_files(
             return Err(format!(
                 "Output path cannot be the same as or inside source path: {}",
                 source_path.display()
-            ));
+            )
+            .into());
         }
         validated_sources.push(source_cmp);
     }
@@ -721,7 +927,8 @@ pub async fn compress_files(
             return Err(format!(
                 "Compression options exceed the {} byte limit",
                 MAX_ADVANCED_OPTIONS_BYTES
-            ));
+            )
+            .into());
         }
     }
     let options = advanced_options
@@ -732,6 +939,8 @@ pub async fn compress_files(
 
     let compress_op_id = op_id.clone();
     let compress_cancellation = cancellation.clone();
+    let cancellation_tracker = ArchiveCancellationTracker::default();
+    let worker_cancellation_tracker = cancellation_tracker.clone();
     let (temporary_output, temporary_file) =
         match crate::create_secure_temp_file(&output, "archive") {
             Ok(value) => value,
@@ -741,7 +950,7 @@ pub async fn compress_files(
                 // staging fails too; otherwise a failed request leaks the id
                 // until a later registration replaces it.
                 ACTIVE_OPS.finish(&op_id, cancellation.as_ref());
-                return Err(error);
+                return Err(error.into());
             }
         };
     let temporary_output_for_worker = temporary_output.clone();
@@ -749,41 +958,25 @@ pub async fn compress_files(
         // Compression itself runs without the global mutation lock: it only
         // writes the private staging file, so holding the lock would serialize
         // unrelated copy/move/undo operations for the whole archive run.
+        let context = CompressionContext {
+            sources: &validated_sources,
+            temp_output: &temporary_output_for_worker,
+            operation_id: &compress_op_id,
+            cancellation: compress_cancellation.as_ref(),
+            cancellation_tracker: &worker_cancellation_tracker,
+            events: &*events,
+        };
         let worker_result = match fmt.as_str() {
-            "zip" => compress_zip(
-                &validated_sources,
-                temporary_file,
-                &temporary_output_for_worker,
-                &compress_op_id,
-                compress_cancellation.as_ref(),
-                options,
-                &*events,
-            ),
-            "tar.gz" | "tgz" => compress_tar_gz(
-                &validated_sources,
-                temporary_file,
-                &temporary_output_for_worker,
-                &compress_op_id,
-                compress_cancellation.as_ref(),
-                options,
-                &*events,
-            ),
-            "7z" => compress_7z(
-                &validated_sources,
-                temporary_file,
-                &temporary_output_for_worker,
-                &compress_op_id,
-                compress_cancellation.as_ref(),
-                options,
-                &*events,
-            ),
-            _ => Err(format!("Unsupported format: {}", fmt)),
+            "zip" => compress_zip(&context, temporary_file, options),
+            "tar.gz" | "tgz" => compress_tar_gz(&context, temporary_file, options),
+            "7z" => compress_7z(&context, temporary_file, options),
+            _ => Err(format!("Unsupported format: {}", fmt).into()),
         };
 
-        let result = match worker_result {
+        let result: ArchiveResult<()> = match worker_result {
             Ok(()) => {
                 if !is_active(compress_cancellation.as_ref()) {
-                    Err("Operation cancelled".to_string())
+                    Err(ArchiveFailure::Cancelled)
                 } else {
                     // The temporary file is complete and still on the same
                     // filesystem; flush it before publication.
@@ -793,15 +986,17 @@ pub async fn compress_files(
                         .open(&temporary_output_for_worker)
                         .and_then(|file| file.sync_all());
                     if let Err(error) = sync_result {
-                        Err(format!("Failed to flush archive output: {}", error))
+                        Err(ArchiveFailure::Message(format!(
+                            "Failed to flush archive output: {}",
+                            error
+                        )))
                     } else {
                         // Hold the ordering lock only for the final rename.
-                        // atomic_replace_archive_output re-checks the
-                        // destination under the lock, so a symlink or
-                        // non-regular file planted while compression ran is
-                        // still rejected.
+                        // Both publication policies decide occupancy at the
+                        // rename boundary, so a destination planted while
+                        // compression ran cannot be overwritten by create-new.
                         let _mutation_lock = crate::file_operations::mutation_lock()?;
-                        atomic_replace_archive_output(&temporary_output_for_worker, &output)
+                        publish_archive_output(&temporary_output_for_worker, &output, output_policy)
                     }
                 }
             }
@@ -814,7 +1009,8 @@ pub async fn compress_files(
     })
     .await;
     ACTIVE_OPS.finish(&op_id, cancellation.as_ref());
-    let result = result.map_err(|error| format!("Archive worker failed: {}", error))?;
+    let result = result
+        .map_err(|error| ArchiveFailure::Message(format!("Archive worker failed: {}", error)))?;
     if result.is_err() {
         let _ = fs::remove_file(&temporary_output);
     }
@@ -825,13 +1021,45 @@ fn atomic_replace_archive_output(temp: &Path, output: &Path) -> Result<(), Strin
     crate::atomic_replace_file(temp, output)
 }
 
+fn destination_conflict(path: &Path) -> ArchiveFailure {
+    ArchiveFailure::DestinationConflict(
+        path.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+fn publish_archive_output(
+    temp: &Path,
+    output: &Path,
+    policy: ArchiveOutputPolicy,
+) -> ArchiveResult<()> {
+    match policy {
+        ArchiveOutputPolicy::Replace => {
+            atomic_replace_archive_output(temp, output).map_err(ArchiveFailure::from)
+        }
+        ArchiveOutputPolicy::CreateNew => {
+            match crate::file_operations::rename_exclusive(temp, output) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    Err(destination_conflict(output))
+                }
+                Err(error) => Err(ArchiveFailure::Message(error.to_string())),
+            }
+        }
+    }
+}
+
 fn zip_entry_options<'a>(
     advanced_options: &'a AdvancedCompressOptions,
 ) -> Result<zip::write::FileOptions<'a, 'a, ()>, String> {
     let level = advanced_options.compression_level.map(|level| level.min(9));
     let method = match advanced_options.method.as_deref() {
         Some("BZip2") => zip::CompressionMethod::Bzip2,
-        Some("LZMA") => zip::CompressionMethod::Lzma,
+        Some("LZMA") => {
+            return Err("ZIP LZMA compression is unavailable in this backend".to_owned())
+        }
         _ if level == Some(0) => zip::CompressionMethod::Stored,
         _ => zip::CompressionMethod::Deflated,
     };
@@ -857,24 +1085,20 @@ fn nonempty_archive_password(password: Option<&str>) -> Option<&str> {
 }
 
 fn compress_zip(
-    sources: &[PathBuf],
+    context: &CompressionContext<'_>,
     file: fs::File,
-    temp_output: &Path,
-    op_id: &str,
-    cancellation: Option<&CancellationToken>,
     advanced_options: AdvancedCompressOptions,
-    events: &dyn EventSink,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let mut zip = zip::ZipWriter::new(file);
 
     let mut count = 0u64;
-    let total = sources.len() as u64;
+    let total = context.sources.len() as u64;
 
-    let result = (|| -> Result<(), String> {
-        for source in sources {
+    let result = (|| -> ArchiveResult<()> {
+        for source in context.sources {
             let path = source.clone();
-            if !op_id.is_empty() && !is_active(cancellation) {
-                return Err("Operation cancelled".to_string());
+            if !context.operation_id.is_empty() && !is_active(context.cancellation) {
+                return Err(ArchiveFailure::Cancelled);
             }
             let source_meta = validate_compression_source(&path)?;
 
@@ -884,8 +1108,8 @@ fn compress_zip(
                     &path,
                     &path,
                     &advanced_options,
-                    op_id,
-                    cancellation,
+                    context.operation_id,
+                    context.cancellation,
                 )?;
             } else {
                 let name = path
@@ -897,12 +1121,12 @@ fn compress_zip(
                 let options = zip_entry_options(&advanced_options)?;
                 zip.start_file(&name, options).map_err(|e| e.to_string())?;
                 let mut source_file = open_regular_read(&path)?;
-                copy_reader_cancellable(&mut source_file, &mut zip, cancellation)?;
+                copy_reader_cancellable(&mut source_file, &mut zip, context.cancellation, None)?;
             }
 
             count += 1;
-            events.emit("compress-progress", serde_json::json!({
-                "operationId": op_id,
+            context.events.emit("compress-progress", serde_json::json!({
+                "operationId": context.operation_id,
                 "current": count,
                 "total": total,
                 "name": path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
@@ -913,12 +1137,12 @@ fn compress_zip(
 
     if result.is_err() {
         drop(zip);
-        let _ = fs::remove_file(temp_output);
+        let _ = fs::remove_file(context.temp_output);
         return result;
     }
 
     zip.finish().map_err(|e| {
-        let _ = fs::remove_file(temp_output);
+        let _ = fs::remove_file(context.temp_output);
         e.to_string()
     })?;
     Ok(())
@@ -931,13 +1155,10 @@ fn add_dir_to_zip(
     advanced_options: &AdvancedCompressOptions,
     op_id: &str,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let dir_meta = validate_compression_source(dir)?;
     if !dir_meta.is_dir() {
-        return Err(format!(
-            "Compression source is not a directory: {}",
-            dir.display()
-        ));
+        return Err(format!("Compression source is not a directory: {}", dir.display()).into());
     }
     let name = format!(
         "{}/",
@@ -952,7 +1173,7 @@ fn add_dir_to_zip(
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         if !op_id.is_empty() && !is_active(cancellation) {
-            return Err("Operation cancelled".to_string());
+            return Err(ArchiveFailure::Cancelled);
         }
 
         let path = entry.path();
@@ -975,33 +1196,29 @@ fn add_dir_to_zip(
             let options = zip_entry_options(advanced_options)?;
             zip.start_file(&name, options).map_err(|e| e.to_string())?;
             let mut source_file = open_regular_read(&path)?;
-            copy_reader_cancellable(&mut source_file, zip, cancellation)?;
+            copy_reader_cancellable(&mut source_file, zip, cancellation, None)?;
         }
     }
     Ok(())
 }
 
 fn compress_tar_gz(
-    sources: &[PathBuf],
+    context: &CompressionContext<'_>,
     file: fs::File,
-    temp_output: &Path,
-    op_id: &str,
-    cancellation: Option<&CancellationToken>,
     advanced_options: AdvancedCompressOptions,
-    events: &dyn EventSink,
-) -> Result<(), String> {
-    let result = (|| -> Result<(), String> {
+) -> ArchiveResult<()> {
+    let result = (|| -> ArchiveResult<()> {
         let level = advanced_options.compression_level.unwrap_or(6).min(9);
         let enc = flate2::write::GzEncoder::new(file, flate2::Compression::new(level));
         let mut tar = tar::Builder::new(enc);
         tar.follow_symlinks(false);
 
-        let total = sources.len() as u64;
+        let total = context.sources.len() as u64;
         let mut count = 0u64;
 
-        for source in sources {
-            if !op_id.is_empty() && !is_active(cancellation) {
-                return Err("Operation cancelled".to_string());
+        for source in context.sources {
+            if !context.operation_id.is_empty() && !is_active(context.cancellation) {
+                return Err(ArchiveFailure::Cancelled);
             }
             let path = source.clone();
             let source_meta = validate_compression_source(&path)?;
@@ -1014,8 +1231,8 @@ fn compress_tar_gz(
                 let base = path.parent().unwrap_or(&path);
                 for entry in walkdir::WalkDir::new(&path) {
                     let entry = entry.map_err(|e| e.to_string())?;
-                    if !op_id.is_empty() && !is_active(cancellation) {
-                        return Err("Operation cancelled".to_string());
+                    if !context.operation_id.is_empty() && !is_active(context.cancellation) {
+                        return Err(ArchiveFailure::Cancelled);
                     }
                     let meta = fs::symlink_metadata(entry.path()).map_err(|e| e.to_string())?;
                     if meta.file_type().is_symlink() {
@@ -1028,18 +1245,30 @@ fn compress_tar_gz(
                         tar.append_dir(rel, entry.path())
                             .map_err(|e| e.to_string())?;
                     } else {
-                        append_tar_file(&mut tar, entry.path(), rel, cancellation)?;
+                        append_tar_file(
+                            &mut tar,
+                            entry.path(),
+                            rel,
+                            context.cancellation,
+                            context.cancellation_tracker,
+                        )?;
                     }
                 }
             } else {
                 ensure_compress_entry_depth(&name)?;
-                append_tar_file(&mut tar, &path, Path::new(&name), cancellation)?;
+                append_tar_file(
+                    &mut tar,
+                    &path,
+                    Path::new(&name),
+                    context.cancellation,
+                    context.cancellation_tracker,
+                )?;
             }
             count += 1;
-            events.emit(
+            context.events.emit(
                 "compress-progress",
                 serde_json::json!({
-                    "operationId": op_id,
+                    "operationId": context.operation_id,
                     "current": count,
                     "total": total,
                     "name": name,
@@ -1048,14 +1277,14 @@ fn compress_tar_gz(
         }
 
         tar.into_inner()
-            .map_err(|e| e.to_string())?
+            .map_err(|error| codec_failure(error, context.cancellation_tracker))?
             .finish()
-            .map_err(|e| e.to_string())?;
+            .map_err(|error| codec_failure(error, context.cancellation_tracker))?;
         Ok(())
     })();
 
     if result.is_err() {
-        let _ = fs::remove_file(temp_output);
+        let _ = fs::remove_file(context.temp_output);
     }
     result
 }
@@ -1106,45 +1335,48 @@ fn build_lzma2_options(
     lzma2
 }
 
+fn sevenz_content_encoder(options: &AdvancedCompressOptions) -> sevenz_rust2::EncoderConfiguration {
+    if options.compression_level == Some(0) {
+        sevenz_rust2::EncoderConfiguration::new(sevenz_rust2::EncoderMethod::COPY)
+    } else {
+        build_lzma2_options(options).into()
+    }
+}
+
 fn configure_7z_compression_options(
     writer: &mut sevenz_rust2::ArchiveWriter<fs::File>,
     options: &AdvancedCompressOptions,
 ) {
-    let lzma2 = build_lzma2_options(options);
     if let Some(password) = nonempty_archive_password(options.password.as_deref()) {
         writer.set_content_methods(vec![
             sevenz_rust2::encoder_options::AesEncoderOptions::new(password.into()).into(),
-            lzma2.into(),
+            sevenz_content_encoder(options),
         ]);
         writer.set_encrypt_header(options.encrypt_file_names.unwrap_or(false));
     } else {
-        writer.set_content_methods(vec![lzma2.into()]);
+        writer.set_content_methods(vec![sevenz_content_encoder(options)]);
         writer.set_encrypt_header(false);
     }
 }
 
 fn compress_7z(
-    sources: &[PathBuf],
+    context: &CompressionContext<'_>,
     file: fs::File,
-    temp_output: &Path,
-    op_id: &str,
-    cancellation: Option<&CancellationToken>,
     advanced_options: AdvancedCompressOptions,
-    events: &dyn EventSink,
-) -> Result<(), String> {
-    let result = (|| -> Result<(), String> {
+) -> ArchiveResult<()> {
+    let result = (|| -> ArchiveResult<()> {
         let mut sz = sevenz_rust2::ArchiveWriter::new(file).map_err(|e| e.to_string())?;
         configure_7z_compression_options(&mut sz, &advanced_options);
 
         let sz_cell = std::cell::RefCell::new(sz);
-        let total = sources.len() as u64;
+        let total = context.sources.len() as u64;
         let mut count = 0u64;
 
-        for source in sources {
-            if !op_id.is_empty() && !is_active(cancellation) {
+        for source in context.sources {
+            if !context.operation_id.is_empty() && !is_active(context.cancellation) {
                 drop(sz_cell);
-                let _ = fs::remove_file(temp_output);
-                return Err("Operation cancelled".to_string());
+                let _ = fs::remove_file(context.temp_output);
+                return Err(ArchiveFailure::Cancelled);
             }
 
             let path = source.clone();
@@ -1157,22 +1389,36 @@ fn compress_7z(
 
             if source_meta.is_dir() {
                 ensure_compress_entry_depth(&format!("{}/", name))?;
-                add_dir_to_7z(&sz_cell, &path, &name, op_id, cancellation)?;
+                add_dir_to_7z_tracked(
+                    &sz_cell,
+                    &path,
+                    &name,
+                    context.operation_id,
+                    context.cancellation,
+                    context.cancellation_tracker,
+                )?;
             } else {
                 ensure_compress_entry_depth(&name)?;
                 let source_file = open_regular_read(&path)?;
                 let entry = sevenz_rust2::ArchiveEntry::from_path(&path, name.clone());
                 sz_cell
                     .borrow_mut()
-                    .push_archive_entry(entry, Some(cancellable_reader(source_file, cancellation)))
-                    .map_err(|e| e.to_string())?;
+                    .push_archive_entry(
+                        entry,
+                        Some(cancellable_reader_tracked(
+                            source_file,
+                            context.cancellation,
+                            context.cancellation_tracker,
+                        )),
+                    )
+                    .map_err(|error| codec_failure(error, context.cancellation_tracker))?;
             }
 
             count += 1;
-            events.emit(
+            context.events.emit(
                 "compress-progress",
                 serde_json::json!({
-                    "operationId": op_id,
+                    "operationId": context.operation_id,
                     "current": count,
                     "total": total,
                     "name": name,
@@ -1180,29 +1426,48 @@ fn compress_7z(
             );
         }
 
-        sz_cell.into_inner().finish().map_err(|e| e.to_string())?;
+        sz_cell
+            .into_inner()
+            .finish()
+            .map_err(|error| codec_failure(error, context.cancellation_tracker))?;
         Ok(())
     })();
 
     if result.is_err() {
-        let _ = fs::remove_file(temp_output);
+        let _ = fs::remove_file(context.temp_output);
     }
     result
 }
 
+#[cfg(test)]
 fn add_dir_to_7z(
     sz: &std::cell::RefCell<sevenz_rust2::ArchiveWriter<fs::File>>,
     dir: &Path,
     prefix: &str,
     op_id: &str,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
+    add_dir_to_7z_tracked(
+        sz,
+        dir,
+        prefix,
+        op_id,
+        cancellation,
+        &ArchiveCancellationTracker::default(),
+    )
+}
+
+fn add_dir_to_7z_tracked(
+    sz: &std::cell::RefCell<sevenz_rust2::ArchiveWriter<fs::File>>,
+    dir: &Path,
+    prefix: &str,
+    op_id: &str,
+    cancellation: Option<&CancellationToken>,
+    cancellation_tracker: &ArchiveCancellationTracker,
+) -> ArchiveResult<()> {
     let dir_meta = validate_compression_source(dir)?;
     if !dir_meta.is_dir() {
-        return Err(format!(
-            "Compression source is not a directory: {}",
-            dir.display()
-        ));
+        return Err(format!("Compression source is not a directory: {}", dir.display()).into());
     }
     let directory_entry = sevenz_rust2::ArchiveEntry::from_path(dir, format!("{}/", prefix));
     sz.borrow_mut()
@@ -1211,7 +1476,7 @@ fn add_dir_to_7z(
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         if !op_id.is_empty() && !is_active(cancellation) {
-            return Err("Operation cancelled".to_string());
+            return Err(ArchiveFailure::Cancelled);
         }
         let path = entry.path();
         let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
@@ -1221,7 +1486,7 @@ fn add_dir_to_7z(
         let name = format!("{}/{}", prefix, entry.file_name().to_string_lossy());
         if meta.is_dir() {
             ensure_compress_entry_depth(&format!("{}/", name))?;
-            add_dir_to_7z(sz, &path, &name, op_id, cancellation)?;
+            add_dir_to_7z_tracked(sz, &path, &name, op_id, cancellation, cancellation_tracker)?;
         } else {
             ensure_compress_entry_depth(&name)?;
             let source_file = open_regular_read(&path)?;
@@ -1229,9 +1494,13 @@ fn add_dir_to_7z(
             sz.borrow_mut()
                 .push_archive_entry(
                     archive_entry,
-                    Some(cancellable_reader(source_file, cancellation)),
+                    Some(cancellable_reader_tracked(
+                        source_file,
+                        cancellation,
+                        cancellation_tracker,
+                    )),
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(|error| codec_failure(error, cancellation_tracker))?;
         }
     }
     Ok(())
@@ -1243,7 +1512,48 @@ pub async fn extract_archive(
     operation_id: Option<String>,
     password: Option<String>,
     events: Arc<dyn EventSink>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
+    extract_archive_inner(
+        archive_path,
+        dest_path,
+        operation_id,
+        password,
+        events,
+        ExtractionDestinationPolicy::ReuseOrCreate,
+    )
+    .await
+    .map_err(CoreError::from)
+}
+
+/// Extracts an archive into a new directory under an existing parent. The
+/// destination directory is created atomically and must not already exist.
+pub async fn extract_archive_new(
+    archive_path: String,
+    dest_path: String,
+    operation_id: Option<String>,
+    password: Option<String>,
+    events: Arc<dyn EventSink>,
+) -> Result<(), CoreError> {
+    extract_archive_inner(
+        archive_path,
+        dest_path,
+        operation_id,
+        password,
+        events,
+        ExtractionDestinationPolicy::CreateNew,
+    )
+    .await
+    .map_err(CoreError::from)
+}
+
+async fn extract_archive_inner(
+    archive_path: String,
+    dest_path: String,
+    operation_id: Option<String>,
+    password: Option<String>,
+    events: Arc<dyn EventSink>,
+    destination_policy: ExtractionDestinationPolicy,
+) -> ArchiveResult<()> {
     log::debug!("[Archive] extract: {} -> {}", archive_path, dest_path);
     let archive = crate::validate_existing_path(&archive_path, "Archive")?
         .canonicalize()
@@ -1253,15 +1563,15 @@ pub async fn extract_archive(
     let cancellation = register_archive_operation(&op_id)?;
     if is_cancelled(cancellation.as_ref()) {
         ACTIVE_OPS.finish(&op_id, cancellation.as_ref());
-        return Err("Operation cancelled".to_string());
+        return Err(ArchiveFailure::Cancelled);
     }
     let extract_password = nonempty_archive_password(password.as_deref()).map(str::to_owned);
 
     let extract_op_id = op_id.clone();
     let extract_cancellation = cancellation.clone();
-    let result = tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || -> ArchiveResult<()> {
         if is_cancelled(extract_cancellation.as_ref()) {
-            return Err("Operation cancelled".to_string());
+            return Err(ArchiveFailure::Cancelled);
         }
         // Preparing the destination is the security-sensitive create-new step
         // (it rejects symlinks and canonicalizes the path). Serialize just that
@@ -1270,19 +1580,27 @@ pub async fn extract_archive(
         let (dest, dest_preexisted) = {
             let _mutation_lock = crate::file_operations::mutation_lock()?;
             if is_cancelled(extract_cancellation.as_ref()) {
-                return Err("Operation cancelled".to_string());
+                return Err(ArchiveFailure::Cancelled);
             }
-            prepare_extraction_destination(&requested_dest)?
+            match destination_policy {
+                ExtractionDestinationPolicy::ReuseOrCreate => {
+                    let (dest, preexisted) = prepare_extraction_destination(&requested_dest)?;
+                    (dest, preexisted)
+                }
+                ExtractionDestinationPolicy::CreateNew => {
+                    (create_extraction_destination_new(&requested_dest)?, false)
+                }
+            }
         };
         if is_cancelled(extract_cancellation.as_ref()) {
             cleanup_failed_new_destination_locked(&dest, dest_preexisted, false)?;
-            return Err("Operation cancelled".to_string());
+            return Err(ArchiveFailure::Cancelled);
         }
         let kind = match resolve_extract_kind(&archive) {
             Ok(kind) => kind,
             Err(error) => {
                 cleanup_failed_new_destination_locked(&dest, dest_preexisted, false)?;
-                return Err(error);
+                return Err(error.into());
             }
         };
         let extraction_result = match kind {
@@ -1336,14 +1654,14 @@ pub async fn extract_archive(
             ),
             ArchiveExtractKind::GzipSingle => {
                 if extract_password.is_some() {
-                    Err("Password-protected .gz files are not supported".to_string())
+                    Err("Password-protected .gz files are not supported".into())
                 } else {
                     extract_gzip_single(&archive, &dest, extract_cancellation.as_ref())
                 }
             }
             ArchiveExtractKind::XzSingle => {
                 if extract_password.is_some() {
-                    Err("Password-protected .xz files are not supported".to_string())
+                    Err("Password-protected .xz files are not supported".into())
                 } else {
                     extract_xz_single(&archive, &dest, extract_cancellation.as_ref())
                 }
@@ -1364,7 +1682,52 @@ pub async fn extract_archive(
 
     ACTIVE_OPS.finish(&op_id, cancellation.as_ref());
 
-    result.map_err(|e| e.to_string())?
+    result.map_err(|error| ArchiveFailure::Message(error.to_string()))?
+}
+
+fn create_extraction_destination_new(dest: &Path) -> ArchiveResult<PathBuf> {
+    let name = dest
+        .file_name()
+        .ok_or_else(|| "Extraction destination has no final directory name".to_string())?;
+    let parent = dest
+        .parent()
+        .ok_or_else(|| "Extraction destination has no parent directory".to_string())?;
+    let parent_metadata = fs::metadata(parent).map_err(|error| {
+        format!(
+            "Cannot access extraction destination parent {}: {}",
+            parent.display(),
+            error
+        )
+    })?;
+    if !parent_metadata.is_dir() {
+        return Err(format!(
+            "Extraction destination parent is not a directory: {}",
+            parent.display()
+        )
+        .into());
+    }
+    // Canonicalizing the existing parent accepts benign parent symlinks while
+    // ensuring extraction and cleanup operate on the resolved directory.
+    let canonical_parent = parent.canonicalize().map_err(|error| {
+        format!(
+            "Cannot canonicalize extraction destination parent {}: {}",
+            parent.display(),
+            error
+        )
+    })?;
+    let resolved = canonical_parent.join(name);
+    match fs::create_dir(&resolved) {
+        Ok(()) => Ok(resolved),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(destination_conflict(&resolved))
+        }
+        Err(error) => Err(format!(
+            "Failed to create extraction destination {}: {}",
+            resolved.display(),
+            error
+        )
+        .into()),
+    }
 }
 
 fn cleanup_failed_new_destination(dest: &Path, dest_preexisted: bool, succeeded: bool) {
@@ -1413,7 +1776,7 @@ fn extract_zip(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     password: Option<&str>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let file = open_regular_read(archive)?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
     let total = zip.len();
@@ -1421,16 +1784,17 @@ fn extract_zip(
         return Err(format!(
             "Archive contains too many entries ({} > {})",
             total, MAX_EXTRACT_ENTRIES
-        ));
+        )
+        .into());
     }
     let mut cumulative_bytes: u64 = 0;
     let mut extracted: Vec<PathBuf> = Vec::new();
     let password_bytes = nonempty_archive_password(password).map(|value| value.as_bytes());
 
-    let result = (|| {
+    let result = (|| -> ArchiveResult<()> {
         for i in 0..total {
             if !op_id.is_empty() && !is_active(cancellation) {
-                return Err("Operation cancelled".to_string());
+                return Err(ArchiveFailure::Cancelled);
             }
 
             let mut entry = match password_bytes {
@@ -1460,11 +1824,12 @@ fn extract_zip(
                     return Err(format!(
                         "Refusing to overwrite existing extraction path: {}",
                         out_path.display()
-                    ));
+                    )
+                    .into());
                 }
                 let entry_size = entry.size();
                 if cumulative_bytes.saturating_add(entry_size) > MAX_DECOMPRESSED_SIZE {
-                    return Err("Decompressed size limit exceeded (50 GB)".to_string());
+                    return Err("Decompressed size limit exceeded (50 GB)".into());
                 }
                 if let Some(parent) = out_path.parent() {
                     create_dir_all_tracked(parent, &mut extracted)?;
@@ -1482,10 +1847,11 @@ fn extract_zip(
                 // (zip bomb) cannot write past the cap before the post-check fires.
                 let remaining = MAX_DECOMPRESSED_SIZE.saturating_sub(cumulative_bytes);
                 let mut limited = (&mut entry).take(remaining.saturating_add(1));
-                let written = copy_reader_cancellable(&mut limited, &mut outfile, cancellation)?;
+                let written =
+                    copy_reader_cancellable(&mut limited, &mut outfile, cancellation, None)?;
                 cumulative_bytes = cumulative_bytes.saturating_add(written);
                 if cumulative_bytes > MAX_DECOMPRESSED_SIZE {
-                    return Err("Decompressed size limit exceeded (50 GB)".to_string());
+                    return Err("Decompressed size limit exceeded (50 GB)".into());
                 }
             }
         }
@@ -1506,9 +1872,9 @@ fn extract_tar_gz(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     password: Option<&str>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     if nonempty_archive_password(password).is_some() {
-        return Err("Password-protected tar.gz archives are not supported".to_string());
+        return Err("Password-protected tar.gz archives are not supported".into());
     }
     let file = open_regular_read(archive)?;
     let dec = flate2::read::GzDecoder::new(file);
@@ -1523,9 +1889,9 @@ fn extract_tar_bz2(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     password: Option<&str>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     if nonempty_archive_password(password).is_some() {
-        return Err("Password-protected tar.bz2 archives are not supported".to_string());
+        return Err("Password-protected tar.bz2 archives are not supported".into());
     }
     let file = open_regular_read(archive)?;
     let dec = bzip2::read::BzDecoder::new(file);
@@ -1540,9 +1906,9 @@ fn extract_tar(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     password: Option<&str>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     if nonempty_archive_password(password).is_some() {
-        return Err("Password-protected tar archives are not supported".to_string());
+        return Err("Password-protected tar archives are not supported".into());
     }
     let file = open_regular_read(archive)?;
     let mut tar = tar::Archive::new(file);
@@ -1556,12 +1922,14 @@ fn extract_7z(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     password: Option<&str>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let file = open_regular_read(archive)?;
     let reader = BufReader::new(file);
     let mut count = 0usize;
     let mut cumulative_bytes: u64 = 0;
     let mut extracted: Vec<PathBuf> = Vec::new();
+    let observed_cancellation = ArchiveCancellationTracker::default();
+    let callback_cancellation = observed_cancellation.clone();
     let password = nonempty_archive_password(password);
     let sevenz_password = sevenz_rust2::Password::from(password.unwrap_or(""));
 
@@ -1569,6 +1937,7 @@ fn extract_7z(
                       reader: &mut dyn Read,
                       _dest_path: &PathBuf| {
         if !op_id.is_empty() && !is_active(cancellation) {
+            callback_cancellation.observe();
             return Err(sevenz_rust2::Error::Other("Operation cancelled".into()));
         }
         count += 1;
@@ -1626,8 +1995,13 @@ fn extract_7z(
             extracted.push(out_path.clone());
             let remaining = MAX_DECOMPRESSED_SIZE.saturating_sub(cumulative_bytes);
             let mut limited = reader.take(remaining.saturating_add(1));
-            let written = copy_reader_cancellable(&mut limited, &mut outfile, cancellation)
-                .map_err(std::io::Error::other)?;
+            let written = copy_reader_cancellable(
+                &mut limited,
+                &mut outfile,
+                cancellation,
+                Some(&callback_cancellation),
+            )
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
             cumulative_bytes = cumulative_bytes.saturating_add(written);
             if cumulative_bytes > MAX_DECOMPRESSED_SIZE {
                 return Err(sevenz_rust2::Error::Other(
@@ -1648,15 +2022,14 @@ fn extract_7z(
             extract_fn,
         )
     };
-    if result.is_err() {
+    if result.is_err() || observed_cancellation.was_observed() {
         cleanup_extracted_paths(&extracted);
     }
-    result.map_err(|e| match e {
-        sevenz_rust2::Error::Other(message) if message.as_ref() == "Operation cancelled" => {
-            "Operation cancelled".to_string()
-        }
-        other => other.to_string(),
-    })
+    if observed_cancellation.was_observed() {
+        Err(ArchiveFailure::Cancelled)
+    } else {
+        result.map_err(|error| error.to_string().into())
+    }
 }
 
 fn extract_tar_xz(
@@ -1666,9 +2039,9 @@ fn extract_tar_xz(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     password: Option<&str>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     if nonempty_archive_password(password).is_some() {
-        return Err("Password-protected tar.xz archives are not supported".to_string());
+        return Err("Password-protected tar.xz archives are not supported".into());
     }
     let file = open_regular_read(archive)?;
     let dec = xz2::read::XzDecoder::new(file);
@@ -1683,9 +2056,9 @@ fn extract_compressed_single<R: std::io::Read>(
     archive: &Path,
     dest: &Path,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     if !is_active(cancellation) {
-        return Err("Operation cancelled".to_string());
+        return Err(ArchiveFailure::Cancelled);
     }
     let stem = archive
         .file_stem()
@@ -1697,17 +2070,18 @@ fn extract_compressed_single<R: std::io::Read>(
         return Err(format!(
             "Refusing to overwrite existing extraction path: {}",
             out_path.display()
-        ));
+        )
+        .into());
     }
     let mut created_dirs = Vec::new();
     if let Some(parent) = out_path.parent() {
         if let Err(error) = create_dir_all_tracked(parent, &mut created_dirs) {
             cleanup_extracted_paths(&created_dirs);
-            return Err(error);
+            return Err(error.into());
         }
         if let Err(error) = ensure_path_within_dest(parent, dest, &stem) {
             cleanup_extracted_paths(&created_dirs);
-            return Err(error);
+            return Err(error.into());
         }
     }
     let mut outfile = match fs::OpenOptions::new()
@@ -1718,20 +2092,20 @@ fn extract_compressed_single<R: std::io::Read>(
         Ok(file) => file,
         Err(error) => {
             cleanup_extracted_paths(&created_dirs);
-            return Err(error.to_string());
+            return Err(error.to_string().into());
         }
     };
     // Bound the copy so a malicious stream can't exceed the cap (decompression bomb).
     let mut limited = reader.take(MAX_DECOMPRESSED_SIZE.saturating_add(1));
-    let written =
-        copy_reader_cancellable(&mut limited, &mut outfile, cancellation).inspect_err(|_| {
+    let written = copy_reader_cancellable(&mut limited, &mut outfile, cancellation, None)
+        .inspect_err(|_| {
             let _ = fs::remove_file(&out_path);
             cleanup_extracted_paths(&created_dirs);
         })?;
     if written > MAX_DECOMPRESSED_SIZE {
         let _ = fs::remove_file(&out_path);
         cleanup_extracted_paths(&created_dirs);
-        return Err("Decompressed size limit exceeded (50 GB)".to_string());
+        return Err("Decompressed size limit exceeded (50 GB)".into());
     }
     Ok(())
 }
@@ -1740,7 +2114,7 @@ fn extract_gzip_single(
     archive: &Path,
     dest: &Path,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let file = open_regular_read(archive)?;
     let dec = flate2::read::GzDecoder::new(file);
     extract_compressed_single(dec, archive, dest, cancellation)
@@ -1750,7 +2124,7 @@ fn extract_xz_single(
     archive: &Path,
     dest: &Path,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let file = open_regular_read(archive)?;
     let dec = xz2::read::XzDecoder::new(file);
     extract_compressed_single(dec, archive, dest, cancellation)
@@ -1762,7 +2136,7 @@ fn extract_tar_entries<R: std::io::Read>(
     op_id: &str,
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let mut extracted: Vec<PathBuf> = Vec::new();
     let result =
         extract_tar_entries_tracked(tar, dest, op_id, events, cancellation, &mut extracted);
@@ -1788,12 +2162,12 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
     events: &dyn EventSink,
     cancellation: Option<&CancellationToken>,
     extracted: &mut Vec<PathBuf>,
-) -> Result<(), String> {
+) -> ArchiveResult<()> {
     let mut count = 0usize;
     let mut cumulative_bytes: u64 = 0;
     for entry in tar.entries().map_err(|e| e.to_string())? {
         if !op_id.is_empty() && !is_active(cancellation) {
-            return Err("Operation cancelled".to_string());
+            return Err(ArchiveFailure::Cancelled);
         }
 
         // Bound entry count to stop crafted archives with millions of tiny
@@ -1803,7 +2177,8 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
             return Err(format!(
                 "Archive entry count exceeds limit ({})",
                 MAX_EXTRACT_ENTRIES
-            ));
+            )
+            .into());
         }
 
         let mut entry = entry.map_err(|e| e.to_string())?;
@@ -1812,7 +2187,8 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
             return Err(format!(
                 "Archive entry name exceeds limit ({} bytes)",
                 MAX_ARCHIVE_ENTRY_NAME_BYTES
-            ));
+            )
+            .into());
         }
         let name = entry
             .path()
@@ -1821,18 +2197,17 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
             .to_string();
 
         if entry_type.is_symlink() || entry_type.is_hard_link() {
-            return Err(format!(
-                "Symlink and hard link entries are not supported: {}",
-                name
-            ));
+            return Err(
+                format!("Symlink and hard link entries are not supported: {}", name).into(),
+            );
         }
         if !entry_type.is_dir() && !entry_type.is_file() {
-            return Err(format!("Special tar entries are not supported: {}", name));
+            return Err(format!("Special tar entries are not supported: {}", name).into());
         }
 
         cumulative_bytes = cumulative_bytes.saturating_add(entry.size());
         if cumulative_bytes > MAX_DECOMPRESSED_SIZE {
-            return Err("Decompressed size limit exceeded (50 GB)".to_string());
+            return Err("Decompressed size limit exceeded (50 GB)".into());
         }
 
         // H3: validate the entry path through the same pipeline the zip/7z
@@ -1859,7 +2234,8 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
                 return Err(format!(
                     "Refusing to overwrite existing extraction path: {}",
                     target_path.display()
-                ));
+                )
+                .into());
             }
             if let Some(parent) = target_path.parent() {
                 create_dir_all_tracked(parent, extracted)
@@ -1882,11 +2258,16 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
             let previous_bytes = cumulative_bytes.saturating_sub(entry.size());
             let remaining = MAX_DECOMPRESSED_SIZE.saturating_sub(previous_bytes);
             let mut limited = (&mut entry).take(remaining.saturating_add(1));
-            let written = copy_reader_cancellable(&mut limited, &mut output, cancellation)
-                .map_err(|e| format!("Failed to unpack {}: {}", name, e))?;
+            let written = copy_reader_cancellable(&mut limited, &mut output, cancellation, None)
+                .map_err(|error| match error {
+                    ArchiveFailure::Cancelled => ArchiveFailure::Cancelled,
+                    other => {
+                        ArchiveFailure::Message(format!("Failed to unpack {}: {}", name, other))
+                    }
+                })?;
             cumulative_bytes = previous_bytes.saturating_add(written);
             if cumulative_bytes > MAX_DECOMPRESSED_SIZE {
-                return Err("Decompressed size limit exceeded (50 GB)".to_string());
+                return Err("Decompressed size limit exceeded (50 GB)".into());
             }
             apply_extracted_file_metadata(&output, entry_mode, entry_mtime)?;
         }
@@ -1900,19 +2281,45 @@ fn extract_tar_entries_tracked<R: std::io::Read>(
     Ok(())
 }
 
-pub async fn cancel_archive_operation(operation_id: String) -> Result<(), String> {
+pub async fn cancel_archive_operation(operation_id: String) -> Result<(), CoreError> {
+    cancel_archive_operation_str_err(operation_id)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn cancel_archive_operation_str_err(operation_id: String) -> Result<(), String> {
     ACTIVE_OPS.cancel(&operation_id);
     Ok(())
 }
 
-pub async fn list_archive_contents(archive_path: String) -> Result<Vec<ArchiveEntry>, String> {
+pub async fn list_archive_contents(archive_path: String) -> Result<Vec<ArchiveEntry>, CoreError> {
+    list_archive_contents_with_password(archive_path, None).await
+}
+
+/// Lists archive entries using the same bounded parser as
+/// [`list_archive_contents`], with an optional 7z header password.
+///
+/// ZIP and unencrypted 7z archives retain their existing behavior. Passwords
+/// are only consumed by the 7z header parser; other formats ignore the value.
+pub async fn list_archive_contents_with_password(
+    archive_path: String,
+    password: Option<String>,
+) -> Result<Vec<ArchiveEntry>, CoreError> {
+    list_archive_contents_str_err(archive_path, password)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn list_archive_contents_str_err(
+    archive_path: String,
+    password: Option<String>,
+) -> Result<Vec<ArchiveEntry>, String> {
     let archive = crate::validate_existing_path(&archive_path, "Archive")?
         .canonicalize()
         .map_err(|e| format!("Cannot resolve archive path: {}", e))?;
 
     tokio::task::spawn_blocking(move || {
         // Bound listing of crafted archives with huge entry counts (DoS guard).
-        const MAX_LIST_ENTRIES: usize = 100_000;
         let ext = archive
             .extension()
             .and_then(|e| e.to_str())
@@ -1976,9 +2383,10 @@ pub async fn list_archive_contents(archive_path: String) -> Result<Vec<ArchiveEn
             "7z" => {
                 let file = open_regular_read(&archive)?;
                 let mut reader = BufReader::new(file);
-                let sevenz_archive =
-                    sevenz_rust2::Archive::read(&mut reader, &sevenz_rust2::Password::empty())
-                        .map_err(|e| e.to_string())?;
+                let password = nonempty_archive_password(password.as_deref()).unwrap_or("");
+                let sevenz_password = sevenz_rust2::Password::from(password);
+                let sevenz_archive = sevenz_rust2::Archive::read(&mut reader, &sevenz_password)
+                    .map_err(|e| e.to_string())?;
                 let mut name_bytes = 0usize;
                 let entries = sevenz_archive
                     .files
@@ -2166,6 +2574,15 @@ pub async fn list_archive_contents(archive_path: String) -> Result<Vec<ArchiveEn
 }
 
 pub async fn get_embedded_office_thumbnail(
+    file_path: String,
+    max_size: Option<u64>,
+) -> Result<String, CoreError> {
+    get_embedded_office_thumbnail_str_err(file_path, max_size)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_embedded_office_thumbnail_str_err(
     file_path: String,
     max_size: Option<u64>,
 ) -> Result<String, String> {

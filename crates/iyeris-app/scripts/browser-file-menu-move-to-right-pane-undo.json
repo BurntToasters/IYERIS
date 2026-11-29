@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "dual-pane-right-entry-download.txt" },
+    { "t": 1.2, "type": "tap", "key": "context-move-to" },
+    { "t": 2.3, "type": "tap", "key": "destination-picker-folder-0" },
+    { "t": 2.8, "type": "tap", "key": "destination-picker-confirm" },
+    { "t": 6.0, "type": "tap", "key": "file-more-actions" },
+    { "t": 6.4, "type": "tap", "key": "file-undo" },
+    { "t": 9.2, "type": "mark", "name": "done" }
+  ]
+}

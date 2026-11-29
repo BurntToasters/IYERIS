@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.1, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 1.4, "type": "tap", "key": "file-search-field" },
+    { "t": 1.5, "type": "type", "text": "RebuildTargetNeedle", "every": 0.02 },
+    { "t": 2.4, "type": "key", "name": "Enter" },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}

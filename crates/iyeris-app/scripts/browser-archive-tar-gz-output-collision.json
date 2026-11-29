@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 3.5, "type": "tap", "key": "archive-format-tar-gz" },
+    { "t": 3.8, "type": "tap", "key": "archive-name" },
+    { "t": 3.9, "type": "key", "name": "a", "cmd": true },
+    { "t": 4.0, "type": "type", "text": "Existing.tar.gz", "every": 0.01 },
+    { "t": 4.8, "type": "tap", "key": "archive-create-submit" },
+    { "t": 7.5, "type": "mark", "name": "done" }
+  ]
+}

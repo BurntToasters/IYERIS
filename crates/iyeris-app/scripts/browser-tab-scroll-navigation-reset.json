@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "scroll", "key": "file-list-viewport", "dy": -960, "dur": 0.5 },
+    { "t": 2.1, "type": "tap", "key": "nav-up" },
+    { "t": 3.8, "type": "tap", "key": "nav-back" },
+    { "t": 5.7, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.6, "type": "key", "name": "=", "cmd": true },
+    { "t": 1.0, "type": "key", "name": "0", "cmd": true },
+    { "t": 1.5, "type": "tap", "key": "address-edit" },
+    { "t": 1.9, "type": "key", "name": "=", "cmd": true },
+    { "t": 2.2, "type": "key", "name": "b", "cmd": true },
+    { "t": 2.5, "type": "key", "name": "a", "cmd": true },
+    { "t": 2.8, "type": "type", "text": "zoom-editor-safe", "every": 0.03 },
+    { "t": 4.2, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "dual-pane-right-activate" },
+    { "t": 1.8, "type": "tap", "key": "dual-pane-right-entry-download.txt" },
+    { "t": 5.5, "type": "mark", "name": "done" }
+  ]
+}

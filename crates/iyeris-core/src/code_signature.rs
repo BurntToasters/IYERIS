@@ -7,6 +7,7 @@
 
 #![cfg_attr(not(any(target_os = "windows", target_os = "macos")), allow(dead_code))]
 
+use crate::error::CoreError;
 use serde::Serialize;
 use std::path::Path;
 
@@ -80,7 +81,19 @@ impl CodeSignatureInfo {
     }
 }
 
-pub async fn get_code_signature(item_path: String) -> Result<CodeSignatureInfo, String> {
+/// Reads the code signature of `item_path`.
+///
+/// Failure modes: `CoreError::Message` with the v3 text when the path fails
+/// validation, is a sensitive file previews refuse to read, or the blocking
+/// task fails. An unsigned file is not an error; it is reported in
+/// `CodeSignatureInfo`.
+pub async fn get_code_signature(item_path: String) -> Result<CodeSignatureInfo, CoreError> {
+    get_code_signature_str_err(item_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_code_signature_str_err(item_path: String) -> Result<CodeSignatureInfo, String> {
     tokio::task::spawn_blocking(move || get_code_signature_sync(item_path))
         .await
         .map_err(|e| e.to_string())?
@@ -738,9 +751,27 @@ mod authenticode {
         let hour = field(8, 10)?;
         let minute = field(10, 12)?;
         let second = field(12, 14)?;
-        let date = chrono::NaiveDate::from_ymd_opt(year, month, day)?;
-        let time = date.and_hms_opt(hour, minute, second)?;
-        Some(time.and_utc().timestamp_millis() as f64)
+        // chrono -> jiff: jiff validates the same field ranges, and invalid
+        // DER timestamps still yield None, so unsigned/invalid attestations
+        // keep their timestamp-less shape. jiff's timestamp range ends at
+        // 9999-12-30T22:00Z, so late-9999 signing times also stay empty.
+        let datetime = jiff::civil::DateTime::new(
+            year as i16,
+            month as i8,
+            day as i8,
+            hour as i8,
+            minute as i8,
+            second as i8,
+            0,
+        )
+        .ok()?;
+        Some(
+            datetime
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .ok()?
+                .timestamp()
+                .as_millisecond() as f64,
+        )
     }
 
     /// Reads one DER TLV. Returns (tag, content, remainder).

@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "search-open" },
+    { "t": 0.9, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 1.15, "type": "tap", "key": "search-contents" },
+    { "t": 1.35, "type": "type", "text": "global content search marker", "every": 0.015 },
+    { "t": 2.0, "type": "key", "name": "Enter" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

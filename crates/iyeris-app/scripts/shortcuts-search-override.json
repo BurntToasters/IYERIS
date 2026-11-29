@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "j", "ctrl": true },
+    { "t": 1.0, "type": "type", "text": "Project", "every": 0.02 },
+    { "t": 1.8, "type": "key", "name": "Enter" },
+    { "t": 2.8, "type": "tap", "key": "search-result-0" },
+    { "t": 3.8, "type": "key", "name": "f", "cmd": true },
+    { "t": 4.8, "type": "mark", "name": "done" }
+  ]
+}

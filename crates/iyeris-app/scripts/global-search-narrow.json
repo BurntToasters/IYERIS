@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "search-open" },
+    { "t": 0.95, "type": "type", "text": "VolumeBoundaryNeedleFolder", "every": 0.015 },
+    { "t": 1.55, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}

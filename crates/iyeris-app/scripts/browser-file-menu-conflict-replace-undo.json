@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "context-copy-to" },
+    { "t": 2.0, "type": "tap", "key": "destination-picker-up" },
+    { "t": 3.2, "type": "tap", "key": "destination-picker-folder-2" },
+    { "t": 3.7, "type": "tap", "key": "destination-picker-confirm" },
+    { "t": 5.0, "type": "tap", "key": "conflict-overwrite" },
+    { "t": 7.6, "type": "tap", "key": "file-more-actions" },
+    { "t": 8.0, "type": "tap", "key": "file-undo" },
+    { "t": 10.8, "type": "mark", "name": "done" }
+  ]
+}

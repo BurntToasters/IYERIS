@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "j", "ctrl": true, "shift": true },
+    { "t": 2.2, "type": "mark", "name": "done" }
+  ]
+}

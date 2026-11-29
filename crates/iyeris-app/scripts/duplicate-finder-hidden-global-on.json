@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.75, "type": "tap", "key": "file-more-actions" },
+    { "t": 1, "type": "tap", "key": "tools-duplicates" },
+    { "t": 2, "type": "tap", "key": "duplicate-minimum-size-mb" },
+    { "t": 2.2, "type": "key", "name": "a", "cmd": true },
+    { "t": 2.35, "type": "type", "text": "0", "every": 0.03 },
+    { "t": 2.8, "type": "tap", "key": "duplicate-rescan" },
+    { "t": 5.5, "type": "mark", "name": "done" }
+  ]
+}

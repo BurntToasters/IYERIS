@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "settings-open" },
+    { "t": 1.5, "type": "tap", "key": "settings-sort-size" },
+    { "t": 1.9, "type": "tap", "key": "settings-order-desc" },
+    { "t": 2.3, "type": "tap", "key": "settings-hidden-toggle" },
+    { "t": 2.7, "type": "tap", "key": "settings-recent-toggle" },
+    { "t": 3.1, "type": "tap", "key": "settings-view-grid" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-delete-link.txt" },
+    { "t": 1.2, "type": "tap", "key": "file-more-actions" },
+    { "t": 1.6, "type": "tap", "key": "file-trash-selection" },
+    { "t": 2.8, "type": "tap", "key": "delete-confirm" },
+    { "t": 4.8, "type": "mark", "name": "done" }
+  ]
+}

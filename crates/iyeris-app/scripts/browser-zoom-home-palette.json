@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.2, "type": "type", "text": "Toggle Sidebar", "every": 0.03 },
+    { "t": 2.2, "type": "key", "name": "Enter" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

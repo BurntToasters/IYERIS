@@ -1,3 +1,24 @@
+//! Directory watching for the core event seam.
+//!
+//! # Failure modes
+//!
+//! Public functions return `Result<_, CoreError>` and report failures as
+//! `CoreError::Message`, keeping `Display` byte-identical to the v3 strings.
+//!
+//! - `watch_directory`: path validation text from `validate_existing_path`
+//!   ("Directory path is required", "Directory path must be absolute: ...",
+//!   "Directory path does not exist: ...", "Failed to access Directory path
+//!   ..."), "Cannot inspect watched path: {io}", "Watched path must be a real
+//!   directory", and the notify backend's own error text when the watcher
+//!   cannot be created or started.
+//! - `unwatch_directory`: never fails; removing an unknown window label is
+//!   `Ok(())`. A poisoned watcher mutex is recovered with a warning.
+//! - Event delivery is best-effort: `emit` returns nothing, so a dropped event
+//!   cannot fail the call. No `Cancelled`, `NotFound`, `InvalidPath`, or
+//!   `PermissionDenied` variant is constructed here.
+
+use crate::error::CoreError;
+use crate::seams::EventSink;
 use notify::event::{EventKind, ModifyKind};
 use notify::{Event, RecursiveMode, Watcher};
 use std::collections::HashMap;
@@ -6,12 +27,19 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::seams::EventSink;
-
 pub struct DirectoryWatcher {
     _watcher: notify::RecommendedWatcher,
     _path: PathBuf,
+    #[cfg(target_os = "macos")]
+    _preview_watch: Option<PreviewFileWatch>,
     watcher_id: u64,
+}
+
+#[cfg(target_os = "macos")]
+struct PreviewFileWatch {
+    logical_path: PathBuf,
+    descriptor_path: PathBuf,
+    _file: std::fs::File,
 }
 
 /// Active directory watchers, keyed by window label. Replaces the `watchers`
@@ -200,7 +228,7 @@ pub fn watch_directory(
     window_label: String,
     state: &WatcherState,
     sink: Arc<dyn EventSink>,
-) -> Result<(), String> {
+) -> Result<(), CoreError> {
     log::debug!(
         "[Watcher] watch_directory request: {} (window={})",
         dir_path,
@@ -210,7 +238,9 @@ pub fn watch_directory(
     let metadata = std::fs::symlink_metadata(&path)
         .map_err(|error| format!("Cannot inspect watched path: {}", error))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
-        return Err("Watched path must be a real directory".to_string());
+        return Err(CoreError::Message(
+            "Watched path must be a real directory".to_string(),
+        ));
     }
     let path_display = path.to_string_lossy().to_string();
 
@@ -319,7 +349,16 @@ pub fn watch_directory(
                     let event_paths = event
                         .paths
                         .iter()
-                        .map(|path| path.to_string_lossy().to_string())
+                        .map(|path| {
+                            logical_event_path(
+                                &thread_watchers,
+                                &thread_window_label,
+                                watcher_id,
+                                path,
+                            )
+                            .to_string_lossy()
+                            .to_string()
+                        })
                         .collect::<Vec<_>>();
 
                     let (decision, relevant_paths) =
@@ -356,6 +395,19 @@ pub fn watch_directory(
                         );
                         continue;
                     }
+                    let relevant_paths = relevant_paths
+                        .iter()
+                        .map(|path| {
+                            logical_event_path(
+                                &thread_watchers,
+                                &thread_window_label,
+                                watcher_id,
+                                Path::new(path),
+                            )
+                            .to_string_lossy()
+                            .to_string()
+                        })
+                        .collect();
                     last_relevant_event = Instant::now();
                     pending = Some((event_id, event_kind, relevant_paths));
                 }
@@ -406,6 +458,8 @@ pub fn watch_directory(
         DirectoryWatcher {
             _watcher: new_watcher,
             _path: path,
+            #[cfg(target_os = "macos")]
+            _preview_watch: None,
             watcher_id,
         },
     );
@@ -413,7 +467,136 @@ pub fn watch_directory(
     Ok(())
 }
 
-pub fn unwatch_directory(window_label: String, state: &WatcherState) -> Result<(), String> {
+#[cfg(target_os = "macos")]
+pub fn watch_preview_file(
+    dir_path: String,
+    file_path: String,
+    window_label: String,
+    state: &WatcherState,
+) -> Result<(), CoreError> {
+    let dir_path = PathBuf::from(dir_path);
+    let file_path = PathBuf::from(file_path);
+    if file_path.parent() != Some(dir_path.as_path()) {
+        return Err(CoreError::Message(
+            "Preview file must be a direct child of the watched directory".into(),
+        ));
+    }
+
+    // Kqueue's notify backend opens the path passed to `watch` synchronously.
+    // Pin a verified regular file first, then give it a /dev/fd alias so a
+    // mutable FIFO path cannot make the UI thread block in the backend.
+    use std::os::fd::AsRawFd;
+    let file = crate::file_operations::open_regular_read(&file_path).map_err(CoreError::Message)?;
+    let descriptor_path = PathBuf::from(format!("/dev/fd/{}", file.as_raw_fd()));
+    let new_watch = PreviewFileWatch {
+        logical_path: file_path,
+        descriptor_path,
+        _file: file,
+    };
+
+    let mut watchers = state.watchers.lock().unwrap_or_else(|poisoned| {
+        log::warn!("[Watcher] watcher map mutex poisoned while watching preview file; recovering");
+        poisoned.into_inner()
+    });
+    let Some(watcher) = watchers.get_mut(&window_label) else {
+        return Err(CoreError::Message(
+            "Directory watcher is unavailable for preview file".into(),
+        ));
+    };
+    if watcher._path != dir_path {
+        return Err(CoreError::Message(
+            "Directory watcher is unavailable for preview file".into(),
+        ));
+    }
+
+    if let Some(previous) = watcher._preview_watch.take() {
+        if let Err(error) = watcher._watcher.unwatch(&previous.descriptor_path) {
+            if !is_missing_watch(&error) {
+                watcher._preview_watch = Some(previous);
+                return Err(CoreError::Message(error.to_string()));
+            }
+        }
+    }
+    if let Err(error) = watcher
+        ._watcher
+        .watch(&new_watch.descriptor_path, RecursiveMode::NonRecursive)
+    {
+        let cleanup = watcher._watcher.unwatch(&new_watch.descriptor_path);
+        if let Err(cleanup_error) = cleanup {
+            if !is_missing_watch(&cleanup_error) {
+                log::warn!(
+                    "[Watcher] failed preview watch cleanup after registration error: {cleanup_error}"
+                );
+                watcher._preview_watch = Some(new_watch);
+            }
+        }
+        return Err(CoreError::Message(error.to_string()));
+    }
+    watcher._preview_watch = Some(new_watch);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn unwatch_preview_file(window_label: String, state: &WatcherState) -> Result<(), CoreError> {
+    let mut watchers = state.watchers.lock().unwrap_or_else(|poisoned| {
+        log::warn!(
+            "[Watcher] watcher map mutex poisoned while unwatching preview file; recovering"
+        );
+        poisoned.into_inner()
+    });
+    let Some(watcher) = watchers.get_mut(&window_label) else {
+        return Ok(());
+    };
+    let Some(preview_watch) = watcher._preview_watch.take() else {
+        return Ok(());
+    };
+    if let Err(error) = watcher._watcher.unwatch(&preview_watch.descriptor_path) {
+        if is_missing_watch(&error) {
+            return Ok(());
+        }
+        watcher._preview_watch = Some(preview_watch);
+        return Err(CoreError::Message(error.to_string()));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn is_missing_watch(error: &notify::Error) -> bool {
+    matches!(
+        &error.kind,
+        notify::ErrorKind::WatchNotFound | notify::ErrorKind::PathNotFound
+    )
+}
+
+fn logical_event_path(
+    watchers: &Mutex<HashMap<String, DirectoryWatcher>>,
+    window_label: &str,
+    watcher_id: u64,
+    event_path: &Path,
+) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        let watchers = watchers.lock().unwrap_or_else(|poisoned| {
+            log::warn!(
+                "[Watcher] watcher map mutex poisoned while routing preview event; recovering"
+            );
+            poisoned.into_inner()
+        });
+        if let Some(preview_watch) = watchers
+            .get(window_label)
+            .filter(|watcher| watcher.watcher_id == watcher_id)
+            .and_then(|watcher| watcher._preview_watch.as_ref())
+            .filter(|preview_watch| preview_watch.descriptor_path == event_path)
+        {
+            return preview_watch.logical_path.clone();
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (watchers, window_label, watcher_id);
+    event_path.to_path_buf()
+}
+
+pub fn unwatch_directory(window_label: String, state: &WatcherState) -> Result<(), CoreError> {
     log::debug!(
         "[Watcher] unwatch_directory request (window={})",
         window_label

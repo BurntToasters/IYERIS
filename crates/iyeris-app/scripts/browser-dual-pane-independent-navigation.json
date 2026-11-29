@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.7, "type": "tap", "key": "dual-pane-right-up" },
+    { "t": 2.3, "type": "double-click", "key": "dual-pane-right-entry-Documents" },
+    { "t": 3.1, "type": "double-click", "key": "dual-pane-right-entry-Project" },
+    { "t": 4.2, "type": "tap", "key": "dual-pane-right-entry-nested.txt" },
+    { "t": 5.6, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,3785 @@
+{
+  "schemaVersion": 1,
+  "reference": {
+    "tag": "v3.1.0",
+    "commit": "d3c37d040540623bac3e9f5a0ff2075bd65dcec0"
+  },
+  "failureFirstAcceptance": [
+    {
+      "id": "inventory-missing-or-invalid",
+      "failure": "The generated source inventory is absent, malformed, has incomplete source hashes, or no longer matches its current inputs.",
+      "expected": "The artifact verifier fails; --require-complete remains nonzero."
+    },
+    {
+      "id": "unmatched-inventoried-input",
+      "failure": "A v3 control, setting, action, palette command, shortcut, native registration, or renderer invocation has no workflow mapping.",
+      "expected": "The new or unmatched inventory key is reported as open and cannot satisfy parity."
+    },
+    {
+      "id": "workflow-requirement-missing",
+      "failure": "A workflow omits its expected result, source entry point, platform applicability, v4 equivalent, or required evidence.",
+      "expected": "The ledger is malformed/incomplete and cannot be declared complete."
+    },
+    {
+      "id": "candidate-source-changed-after-capture",
+      "failure": "Candidate sources change after a passing scenario was captured.",
+      "expected": "The current candidate fingerprint differs; evidence is stale and rejected."
+    },
+    {
+      "id": "candidate-artifact-replaced-after-capture",
+      "failure": "The runner artifact is overwritten or edited after a passing scenario was captured.",
+      "expected": "The artifact digest differs; evidence is stale and rejected."
+    },
+    {
+      "id": "scenario-missing-or-unknown",
+      "failure": "A ledger requirement names a scenario absent from its approved runner artifact, or the artifact omits a required scenario.",
+      "expected": "That workflow and host remain open; unknown scenario names are rejected."
+    },
+    {
+      "id": "scenario-failed-or-skipped",
+      "failure": "A required scenario fails, is skipped, is marked not-run, or lacks an explicit passing result.",
+      "expected": "It cannot satisfy a required workflow/host record."
+    },
+    {
+      "id": "host-invalid-or-inapplicable",
+      "failure": "A passing scenario is attributed to an unsupported host or used to satisfy another platform's requirement.",
+      "expected": "Only the actual supported runner host satisfies that host's requirement."
+    },
+    {
+      "id": "arbitrary-evidence-path",
+      "failure": "An evidence record points to an arbitrary file, path traversal, user-selected file, or unapproved artifact type.",
+      "expected": "The evidence reference is rejected; only fixed runner artifact paths are accepted."
+    },
+    {
+      "id": "unbound-existing-artifact",
+      "failure": "A historical core/headless artifact has no exact candidate fingerprint or runner-time binding.",
+      "expected": "It is shown as available context but does not close a candidate evidence requirement."
+    },
+    {
+      "id": "static-source-match-only",
+      "failure": "An identifier match, imported preference, core function, or source declaration is treated as a behavior pass.",
+      "expected": "Static evidence remains inventory context and never counts as a passing scenario."
+    },
+    {
+      "id": "dirty-workspace-inventory",
+      "failure": "The normal inventory command assumes a clean Git tree or excludes new untracked product inputs.",
+      "expected": "Normal inventory still emits fresh hashes and reports changed/untracked sources without modifying them."
+    },
+    {
+      "id": "known-open-audit",
+      "failure": "The current ledger contains open workflows, missing platform runs, or unmatched behavior.",
+      "expected": "node scripts/check-v3-parity.mjs --require-complete exits nonzero and names remaining gates."
+    }
+  ],
+  "workflowRecords": [
+    {
+      "id": "home-quick-access-drives",
+      "name": "Home, Quick Access, bookmarks, recents, and drives",
+      "expectedOutcome": "Opening the Home destination shows configured dashboard sections and current recents/bookmarks/drives; choosing an item navigates to the expected filesystem location and settings persist after restart.",
+      "v3EntryPoints": [
+        {
+          "path": "src/home.ts",
+          "symbols": [
+            "createHomeController"
+          ]
+        },
+        {
+          "path": "src/homeSettings.ts",
+          "symbols": [
+            "sanitizeHomeSettings"
+          ]
+        },
+        {
+          "path": "src/rendererControllerWiring.ts",
+          "symbols": [
+            "createHomeController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "implemented-unverified",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/shell_view.rs",
+          "crates/iyeris-app/src/shell_home.rs",
+          "crates/iyeris-core/src/settings_v4.rs",
+          "crates/iyeris-core/src/settings_v4_home.rs",
+          "crates/iyeris-app/scripts/home-dashboard-cases.mjs",
+          "scripts/check-app-headless.mjs"
+        ],
+        "note": "Home is an integrated iyeris://home dashboard with Quick Access, recents, bookmarks, and drives. The v4 shell supports section visibility/order, Quick Access visibility/order, customization, saved Home settings, and generation-guarded dashboard results. Named candidate cases cover home-dashboard, home-settings-persistence including restart, home-navigation-history, home-recent-navigation, home-stale-route-result, home-stale-dashboard-result, home-command-palette, and shell-home-1200/shell-home-800. These require exact-candidate passes; real OS folder and volume behavior remains a native gate."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Home sidebar/toolbar and Quick Access sections"
+        },
+        {
+          "kind": "pointer",
+          "name": "Activate bookmark, recent, drive, and dashboard section"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Home command/shortcut, section customization, ordering, and keyboard activation"
+        },
+        {
+          "kind": "platform",
+          "name": "Resolve OS home and special folders, mounted volumes, and disk usage per host"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:full-app-310-redesign",
+            "suite:command-palette-and-bookmarks"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:home-dashboard",
+            "browser:home-settings-persistence",
+            "browser:home-navigation-history",
+            "browser:home-recent-navigation",
+            "browser:home-stale-route-result",
+            "browser:home-stale-dashboard-result",
+            "browser:home-command-palette",
+            "browser:shell-home-1200",
+            "browser:shell-home-800"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-home-destinations",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "On each OS, verify real Home, Desktop, Documents, Downloads, and other special-folder providers, path normalization, missing or unreadable locations, and navigation from Home cards."
+        },
+        {
+          "id": "native-volume-enumeration",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify native mounted/removable volume enumeration, labels, capacity usage when available, permission failures, and refresh behavior; fixture drives do not prove host integration."
+        },
+        {
+          "id": "native-home-profile-restart",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Close and relaunch the actual desktop app with a real profile, then confirm Home customization and the startup Home route persist without changing legacy v3 data."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 11,
+        "settings": 0,
+        "actions": 1,
+        "paletteCommands": 0,
+        "shortcuts": 0,
+        "nativeRegistrations": 9,
+        "rendererInvocations": 7
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "navigation-sidebar-bookmarks",
+      "name": "Navigation, sidebar, address, history, bookmarks, recents, inspector, and shell chrome",
+      "expectedOutcome": "A user can navigate by Home, address, breadcrumb, Back/Forward/Up, lazy tree, bookmark, or recent item; each action reaches the expected path and history state. Sidebar and inspector controls remain discoverable, operable, and within the shell at supported window sizes.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererNavigation.ts",
+          "symbols": [
+            "createNavigationController"
+          ]
+        },
+        {
+          "path": "src/rendererSidebar.ts",
+          "symbols": [
+            "createSidebarController"
+          ]
+        },
+        {
+          "path": "src/rendererLayout.ts",
+          "symbols": [
+            "createLayoutController"
+          ]
+        },
+        {
+          "path": "src/rendererBookmarks.ts",
+          "symbols": [
+            "createBookmarksController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "implemented-unverified",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/shell_view.rs",
+          "crates/iyeris-app/src/shell_home.rs",
+          "crates/iyeris-app/src/shell_chrome.rs",
+          "crates/iyeris-app/src/shell_watch.rs",
+          "crates/iyeris-app/scripts/home-dashboard-cases.mjs",
+          "scripts/check-app-headless.mjs"
+        ],
+        "note": "The integrated shell routes iyeris://home and filesystem paths through per-tab history, address entry, breadcrumbs, lazy sidebar navigation, bookmarks, and recent items. It generation-guards stale Home and directory results. Named candidate cases cover home-navigation-history, home-recent-navigation, home-stale-route-result, home-stale-dashboard-result, folder-navigation/history, sidebar-tree-navigation/collapsed, bookmark/recent navigation, shell-breadcrumb-navigation, shell-address-edit, shell-sidebar-resize/collapse, shell-inspector-1200/800/collapse/resize, shell-list-800/1200, and shell-narrow-access. Exact-candidate passes remain required; native input, path providers, and window geometry remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Address entry, Back/Forward/Up, breadcrumb, sidebar tree, bookmark and recent rows"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Navigation shortcuts, address editing, tree/list selection, and shell-control focus"
+        },
+        {
+          "kind": "pointer",
+          "name": "Breadcrumb and sidebar selection; sidebar and inspector resize/collapse; toolbar controls"
+        },
+        {
+          "kind": "platform",
+          "name": "Native path semantics, filesystem errors, desktop window scaling, and hit testing per OS"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:tabs-and-navigation"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:home-navigation-history",
+            "browser:home-recent-navigation",
+            "browser:home-stale-route-result",
+            "browser:home-stale-dashboard-result",
+            "browser:folder-navigation",
+            "browser:folder-history",
+            "browser:editable-address",
+            "browser:sidebar-location",
+            "browser:sidebar-tree-navigation",
+            "browser:sidebar-tree-collapsed",
+            "browser:bookmark-navigation",
+            "browser:recent-navigation",
+            "browser:shell-breadcrumb-navigation",
+            "browser:shell-address-edit",
+            "browser:shell-sidebar-resize",
+            "browser:shell-sidebar-collapse",
+            "browser:shell-inspector-1200",
+            "browser:shell-inspector-800",
+            "browser:shell-inspector-collapse",
+            "browser:shell-inspector-resize",
+            "browser:shell-list-800",
+            "browser:shell-list-1200",
+            "browser:shell-narrow-access",
+            "browser:browser-zoom-sidebar-shortcut",
+            "browser:browser-zoom-sidebar-palette-result",
+            "browser:browser-zoom-sidebar-palette"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:directory-listing"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-paths",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify address entry and navigation against each real filesystem: home/special-folder providers, unreadable or missing paths, symlinks, Unicode and spaced paths, path normalization, and host-specific case behavior."
+        },
+        {
+          "id": "sidebar-geometry",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Use native pointer and keyboard input to resize, collapse, restore, and refocus the sidebar at narrow and standard window sizes, including high-DPI scaling."
+        },
+        {
+          "id": "inspector-geometry",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Use native pointer input to open, resize, close, and restore the inspector; verify selection details and hit targets at narrow, standard, and scaled window sizes."
+        },
+        {
+          "id": "native-shell-chrome",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify native window integration, focus order, accessibility labels, toolbar hit testing, and visible controls with the actual desktop toolkit; headless layout bounds alone do not prove native interaction."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 27,
+        "settings": 0,
+        "actions": 3,
+        "paletteCommands": 6,
+        "shortcuts": 6,
+        "nativeRegistrations": 4,
+        "rendererInvocations": 2
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "views-selection-layout",
+      "name": "Views, sorting, selection, columns, and dual pane",
+      "expectedOutcome": "List/grid/column and dual-pane views show the same entries in the requested order; pointer, keyboard, range, and select-all methods keep selection stable and pane-specific.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererFileRender.ts",
+          "symbols": [
+            "createFileRenderController"
+          ]
+        },
+        {
+          "path": "src/rendererColumnView.ts",
+          "symbols": [
+            "createColumnViewController"
+          ]
+        },
+        {
+          "path": "src/rendererDualPane.ts",
+          "symbols": [
+            "createDualPaneController"
+          ]
+        },
+        {
+          "path": "src/rendererSort.ts",
+          "symbols": [
+            "createSortController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_view.rs",
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/shell_columns.rs",
+          "crates/iyeris-app/src/shell_dual_pane.rs"
+        ],
+        "note": "Native fixtures cover list, grid, columns and dual-pane browsing at 800 and 1200 pixels, independent selections, stale listings, restart and cross-pane transfers. Name, Kind, Size and Modified have draggable dividers and sortable headers. Fixtures verify restored and imported widths, row alignment, horizontal access in narrow windows and selection behavior while sorting. Native host verification remains open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "List/grid/view toggle, sort headers, selection toolbar, pane controls"
+        },
+        {
+          "kind": "pointer",
+          "name": "Single/modified/shift click and drag selection"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Arrow, Shift+Arrow, type-to-select, Select All"
+        },
+        {
+          "kind": "platform",
+          "name": "Window resizing and native scroll/input behavior"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:grid",
+            "suite:list",
+            "suite:dual-pane",
+            "suite:column-view",
+            "suite:selection-and-sort"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "scene:list",
+            "scene:list-scrolled",
+            "scene:grid",
+            "scene:grid-selected",
+            "interaction:click-row",
+            "interaction:arrow-down",
+            "interaction:toggle-grid",
+            "browser:grid-switch",
+            "browser:keyboard-selection",
+            "browser:multi-select-shift-range-list",
+            "browser:multi-select-shift-range-grid",
+            "browser:browser-list-column-width-pointer-persistence",
+            "browser:browser-list-column-width-minimums",
+            "browser:browser-list-column-width-maximums",
+            "browser:browser-list-column-width-existing-v4",
+            "browser:browser-list-column-width-migrated-v3",
+            "browser:browser-list-column-width-drag-does-not-sort",
+            "browser:browser-list-column-width-header-sorts",
+            "browser:browser-list-column-width-fit-viewport",
+            "browser:browser-list-column-width-narrow-800",
+            "browser:browser-list-column-width-large-list-scroll",
+            "browser:browser-column-view-narrow-800",
+            "browser:browser-column-view-pointer-800",
+            "browser:browser-column-view-keyboard-1200",
+            "browser:browser-dual-pane-layout-800",
+            "browser:browser-dual-pane-layout-1200",
+            "browser:browser-dual-pane-independent-navigation",
+            "browser:browser-dual-pane-stale-listing",
+            "browser:browser-dual-pane-restart-persistence",
+            "browser:browser-dual-pane-copy-left-to-right",
+            "browser:browser-dual-pane-copy-right-to-left",
+            "browser:browser-dual-pane-move-left-to-right",
+            "browser:browser-dual-pane-move-right-to-left",
+            "browser:browser-dual-pane-preserves-unrelated-clipboard",
+            "browser:browser-dual-pane-collision-prompt",
+            "browser:browser-dual-pane-collision-cancel",
+            "browser:browser-dual-pane-transfer-range-selection",
+            "browser:browser-dual-pane-transfer-cancel",
+            "browser:browser-dual-pane-move-undo",
+            "browser:browser-dual-pane-same-directory-no-op",
+            "browser:browser-dual-pane-disabled-no-op",
+            "browser:browser-dual-pane-keyboard-empty-end",
+            "browser:browser-dual-pane-keyboard-empty-typeahead",
+            "browser:browser-dual-pane-keyboard-range-expand",
+            "browser:browser-dual-pane-keyboard-range-shrink"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "column-dual-pane",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify column navigation, pane-local history and selection, cross-pane transfer, resizable columns, saved widths, and small-window layout."
+        },
+        {
+          "id": "native-selection",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify platform-primary modifiers and native pointer selection, including modifier differences across Windows/Linux/macOS."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 3,
+        "settings": 0,
+        "actions": 5,
+        "paletteCommands": 3,
+        "shortcuts": 1,
+        "nativeRegistrations": 0,
+        "rendererInvocations": 0
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "tabs-windows",
+      "name": "Tabs, windows, restoration, and window actions",
+      "expectedOutcome": "Creating, duplicating, switching, closing, restoring, and reopening tabs preserves each tab path/history/selection; window controls and new-window actions reach the correct native destination.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererTabs.ts",
+          "symbols": [
+            "createTabsController"
+          ]
+        },
+        {
+          "path": "src/shortcuts.ts",
+          "symbols": [
+            "SHORTCUT_DEFINITIONS"
+          ]
+        },
+        {
+          "path": "src-tauri/src/main.rs",
+          "area": "registered native command surface"
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/shell_actions.rs",
+          "crates/iyeris-app/src/shell_shortcuts.rs"
+        ],
+        "note": "Native tab menu supports duplicate, close others/right, keyboard invocation, bounded restore history, and per-tab path/history/selection. New Window opens independent Rune windows sharing a profile. List, Grid and Home retain per-tab offsets. Fixtures cover tab switching, restart, a shorter viewport range and same-folder refresh. Live scroll isolation across windows, native input, close lifecycle, tray and OS restoration still need evidence."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Tab strip, new-tab and window controls, tab context menu"
+        },
+        {
+          "kind": "pointer",
+          "name": "Tab activation, context menu, drag reorder if available"
+        },
+        {
+          "kind": "keyboard",
+          "name": "New/close/next/previous/restore tab and window shortcuts"
+        },
+        {
+          "kind": "platform",
+          "name": "Window creation, close/minimize/maximize, tray, and app restart"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:tabs-and-navigation"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-tabs",
+            "browser:browser-tab-menu-pointer",
+            "browser:browser-tab-menu-keyboard",
+            "browser:browser-tab-menu-close-others-restore",
+            "browser:browser-tab-menu-close-right",
+            "browser:browser-tab-menu-duplicate",
+            "browser:browser-tab-menu-restore-bound",
+            "browser:shortcuts-restore-closed-tab",
+            "browser:shortcuts-restore-closed-tab-bound",
+            "browser:tab-id-overflow",
+            "browser:browser-tab-close",
+            "browser:multi-select-tab-persistence",
+            "browser:browser-tab-scroll-list-first",
+            "browser:browser-tab-scroll-list-second",
+            "browser:browser-tab-scroll-grid",
+            "browser:browser-tab-scroll-list-grid-shared-offset",
+            "browser:browser-tab-scroll-new-and-reopened",
+            "browser:browser-tab-scroll-navigation-reset",
+            "browser:browser-tab-scroll-stale-listing",
+            "browser:browser-tab-scroll-same-path-watcher-refresh",
+            "browser:browser-tab-scroll-restart-seeded",
+            "browser:browser-tab-scroll-clamps-after-resize",
+            "browser:browser-tab-scroll-home-switch"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-windows",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify separate windows, app/window restoration, minimize-to-tray, native menu, and actual window controls on every supported host."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 15,
+        "settings": 0,
+        "actions": 0,
+        "paletteCommands": 1,
+        "shortcuts": 6,
+        "nativeRegistrations": 7,
+        "rendererInvocations": 7
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "file-operations",
+      "name": "Context actions, creation, rename, delete, and external open actions",
+      "expectedOutcome": "File/folder actions target the captured selection, give clear confirmation/results, preserve existing data on refusal, expose partial errors, and recover safely from cancellation or failure.",
+      "v3EntryPoints": [
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        },
+        {
+          "path": "src/rendererContextMenu.ts",
+          "symbols": [
+            "createContextMenuController"
+          ]
+        },
+        {
+          "path": "src/renderer.ts",
+          "area": "application controller wiring and action dispatch"
+        },
+        {
+          "path": "src/rendererContextMenu.ts",
+          "symbols": [
+            "createContextMenuController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_actions.rs",
+          "crates/iyeris-app/src/shell_properties.rs",
+          "crates/iyeris-core/src/file_operations.rs",
+          "crates/iyeris-app/src/shell_delete.rs",
+          "crates/iyeris-app/src/shell_item_actions.rs",
+          "crates/iyeris-app/src/shell_open_with.rs"
+        ],
+        "note": "The native UI handles Trash and permanent deletion from either pane. Fixtures cover confirmation, failed-item retries, permission fallback consent, and replacement-file protection. Real system Trash and elevation require host verification. Fixtures cover duplicate, copy path, link creation, the folder picker, conflict resolution, undo and recent destinations. Desktop-menu fixtures cover Open With, package contents, terminal and platform Share routing. Live native clipboard, app launch, terminal and file manager integration still require host checks."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "File/folder/background context menu, toolbar and command actions"
+        },
+        {
+          "kind": "pointer",
+          "name": "Primary and secondary click, double click, drag to action target"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Menu key, Shift+F10, Enter, Escape, Delete, text entry"
+        },
+        {
+          "kind": "platform",
+          "name": "Open With, package contents, trash/recycle, file properties, native dialogs"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:operations-and-modals"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:file-context-menu",
+            "browser:file-context-keyboard",
+            "browser:folder-context-actions",
+            "browser:folder-context-menu",
+            "browser:file-actions",
+            "browser:file-conflict",
+            "browser:browser-delete-trash-confirm-open",
+            "browser:browser-delete-trash-accept",
+            "browser:browser-delete-trash-cancel-button",
+            "browser:browser-delete-trash-cancel-escape",
+            "browser:browser-delete-trash-confirmation-preference-off",
+            "browser:browser-delete-permanent-shortcut-confirms",
+            "browser:browser-delete-permanent-shortcut-accepts",
+            "browser:browser-delete-permanent-dialog-800-500",
+            "browser:browser-delete-permanent-dialog-1200-800",
+            "browser:browser-delete-empty-selection-noop",
+            "browser:browser-delete-multi-item-accept",
+            "browser:browser-delete-partial-fallback-confirm-open",
+            "browser:browser-delete-partial-fallback-decline",
+            "browser:browser-delete-partial-retry-failed-consent",
+            "browser:browser-delete-fallback-replacement-before-confirm",
+            "browser:browser-delete-retry-replacement-before-retry",
+            "browser:browser-delete-left-pane-selection",
+            "browser:browser-delete-right-pane-selection",
+            "browser:browser-delete-keyboard-delete",
+            "browser:browser-delete-context-menu-delete",
+            "browser:browser-delete-command-palette-delete",
+            "browser:browser-delete-symlink-target-preserved",
+            "browser:browser-file-menu-items-left",
+            "browser:browser-file-menu-items-right",
+            "browser:browser-file-menu-duplicate-unique",
+            "browser:browser-file-menu-duplicate-undo-redo",
+            "browser:browser-file-menu-duplicate-right-pane",
+            "browser:browser-file-menu-duplicate-folder",
+            "browser:browser-file-menu-create-file-link",
+            "browser:browser-file-menu-create-folder-link",
+            "browser:browser-file-menu-create-unicode-link-near-limit",
+            "browser:browser-file-menu-duplicate-symlink",
+            "browser:browser-file-menu-copy-path-fixture-clipboard",
+            "browser:browser-file-menu-copy-path-right-pane",
+            "browser:browser-file-menu-copy-path-keeps-file-clipboard",
+            "browser:browser-file-menu-copy-to-keeps-file-clipboard",
+            "browser:browser-file-menu-picker-layout-800",
+            "browser:browser-file-menu-picker-layout-1200",
+            "browser:browser-file-menu-copy-to-right-project",
+            "browser:browser-file-menu-copy-to-cancel",
+            "browser:browser-file-menu-copy-to-escape-cancel",
+            "browser:browser-file-menu-copy-to-clear",
+            "browser:browser-file-menu-move-to-undo",
+            "browser:browser-file-menu-move-to-right-pane-undo",
+            "browser:browser-file-menu-conflict-cancel",
+            "browser:browser-file-menu-conflict-keep-both",
+            "browser:browser-file-menu-conflict-replace-undo",
+            "browser:browser-file-menu-copy-recent-visible",
+            "browser:browser-file-menu-copy-recent-reuse",
+            "browser:browser-file-menu-move-recent-reuse",
+            "browser:browser-file-menu-copy-recent-restart",
+            "browser:browser-file-menu-keyboard-recent-scroll-800",
+            "browser:browser-desktop-menu-file-availability",
+            "browser:browser-desktop-menu-directory-availability",
+            "browser:browser-desktop-menu-bundle-availability",
+            "browser:browser-desktop-menu-terminal-directory-left",
+            "browser:browser-desktop-menu-terminal-directory-right",
+            "browser:browser-desktop-menu-terminal-background-right",
+            "browser:browser-desktop-menu-background-menu-right",
+            "browser:browser-desktop-menu-terminal-background-left",
+            "browser:browser-desktop-menu-terminal-error-feedback",
+            "browser:browser-desktop-menu-share-clicked-item",
+            "browser:browser-desktop-menu-share-right-pane-item",
+            "browser:browser-desktop-menu-share-error-feedback",
+            "browser:browser-desktop-menu-package-contents",
+            "browser:browser-desktop-menu-right-pane-package-contents",
+            "browser:browser-desktop-menu-bundle-ordinary-open",
+            "browser:browser-desktop-menu-bundle-open-error-feedback",
+            "browser:browser-desktop-menu-open-with-choice",
+            "browser:browser-desktop-menu-context-menu-keyboard-focus",
+            "browser:browser-desktop-menu-open-with-keyboard-activation",
+            "browser:browser-desktop-menu-open-with-loading-narrow",
+            "browser:browser-desktop-menu-open-with-error",
+            "browser:browser-desktop-menu-open-with-empty",
+            "browser:browser-desktop-menu-open-with-stale-completion"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:create-folder-projects",
+            "step:create-file-draft",
+            "step:rename-item",
+            "step:delete-item",
+            "step:typed-transfer-errors"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-file-actions",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify trash/recycle, explicit permanent deletion, Open With, package contents, terminal, share, path copy, symlink and native error dialogs per host."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 9,
+        "settings": 0,
+        "actions": 7,
+        "paletteCommands": 4,
+        "shortcuts": 2,
+        "nativeRegistrations": 20,
+        "rendererInvocations": 12
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "clipboard-drag-drop-queue",
+      "name": "Clipboard, drag/drop, transfers, queue, progress, and elevated operations",
+      "expectedOutcome": "Copy/cut/paste, internal/external drag/drop, cross-pane transfers, queue retry/cancel, and elevated operations preserve selected bytes and destinations, surface progress, and leave recoverable state after cancellation.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererClipboard.ts",
+          "symbols": [
+            "createClipboardController"
+          ]
+        },
+        {
+          "path": "src/rendererDragDrop.ts",
+          "symbols": [
+            "createDragDropController"
+          ]
+        },
+        {
+          "path": "src/rendererFileGridEvents.ts",
+          "symbols": [
+            "createFileGridEventsController"
+          ]
+        },
+        {
+          "path": "src/rendererOperationQueue.ts",
+          "symbols": [
+            "createOperationQueueController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_transfer.rs",
+          "crates/iyeris-core/src/file_operations.rs",
+          "crates/iyeris-core/src/recovery.rs"
+        ],
+        "note": "In-app transfers, conflicts, cancellation, undo/redo and progress have fixtures. Paste can import system file paths when the local clipboard is empty. Fixtures cover cut, copy, local precedence, disabled and empty states, conflict cancellation and stale reads. File-drop fixtures exercise directory and pane targets, spring loading, outbound offers, conflicts and undo. Live desktop handoff, Linux drag support, retry and native elevation remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Copy/Cut/Paste, operation panel, cancel/retry, cross-pane transfer"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Primary+C/X/V and queue keyboard access"
+        },
+        {
+          "kind": "pointer",
+          "name": "Internal/external drag, drop, folder spring-loading, context paste"
+        },
+        {
+          "kind": "platform",
+          "name": "System clipboard formats, file URLs, permission prompts, elevated file operations"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:dual-pane",
+            "suite:operations-and-modals",
+            "suite:operation-queue-lifetime"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-inbound-clipboard-copy",
+            "browser:browser-inbound-clipboard-cut",
+            "browser:browser-inbound-clipboard-local-precedence",
+            "browser:browser-inbound-clipboard-disabled",
+            "browser:browser-inbound-clipboard-empty",
+            "browser:browser-inbound-clipboard-fixture-no-payload",
+            "browser:browser-inbound-clipboard-conflict-cancel",
+            "browser:browser-inbound-clipboard-stale-navigation",
+            "browser:browser-file-drop-move-folder",
+            "browser:browser-file-drop-copy-pane-background",
+            "browser:browser-file-drop-right-pane-folder-move",
+            "browser:browser-file-drop-right-pane-background-copy",
+            "browser:browser-file-drop-grid-folder-copy",
+            "browser:browser-file-drop-column-folder-copy",
+            "browser:browser-file-drop-move-undo",
+            "browser:browser-file-drop-copy-folder-tree",
+            "browser:browser-file-drop-conflict-decline",
+            "browser:browser-file-drop-invalid-file-target",
+            "browser:browser-file-drop-missing-source",
+            "browser:browser-file-drop-self-target",
+            "browser:browser-file-drop-same-parent",
+            "browser:browser-file-drop-spring-load",
+            "browser:browser-file-drop-spring-exit-cancels",
+            "browser:browser-file-drop-outbound-unselected-source",
+            "browser:browser-file-drop-outbound-selected-multi",
+            "browser:multi-select-copy-paste",
+            "browser:multi-select-cut-paste",
+            "browser:transfer-progress-copy",
+            "browser:transfer-progress-cancel"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:copy-items",
+            "step:move-items",
+            "step:cancellation",
+            "step:copy-move-undo-redo",
+            "step:copy-move-cancellation-rollback"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-clipboard-dnd",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Use OS file manager and clipboard to verify system clipboard, internal/external drag, spring loading, retries, and elevated permission flow."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 14,
+        "settings": 0,
+        "actions": 8,
+        "paletteCommands": 4,
+        "shortcuts": 4,
+        "nativeRegistrations": 16,
+        "rendererInvocations": 14
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "search-index",
+      "name": "Search, filters, history, and indexing",
+      "expectedOutcome": "Filename/content, regex, type/date/size filters, hidden scope, cancellation, saved/history queries, indexed scope/rebuild/progress, and empty/error recovery return correct results for the current path and settings.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererSearch.ts",
+          "symbols": [
+            "createSearchController"
+          ]
+        },
+        {
+          "path": "src/rendererIndexer.ts",
+          "symbols": [
+            "createIndexerController"
+          ]
+        },
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_search.rs",
+          "crates/iyeris-core/src/search.rs",
+          "crates/iyeris-core/src/indexer.rs"
+        ],
+        "note": "Global filename searches use the configured index. Global content searches scan Home when enabled. Fixtures cover both scopes, hidden entries, cancellation, disabled indexing and result navigation. Local and global search support all seven v3 type choices, independent byte-size bounds and inclusive modification dates. Fixtures exercise regex and content queries, validation, Clear Filters and narrow layout. Saved local and global searches restore their query, scope, regex and applied filters. History supports recall, limits, disabling and confirmed clearing. Fixtures cover v3 import, restart and inaccessible scopes. Settings can enable, disable and rebuild the index. Fixtures cover live traversal counts, cache removal, restart and write failure. Large and protected filesystem checks remain open on native hosts."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Search bar, filters, regex, content scope, saved query/history, index settings"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Find shortcut, query editing, result activation, Escape and cancellation"
+        },
+        {
+          "kind": "pointer",
+          "name": "Filter menus, result selection, clear/close"
+        },
+        {
+          "kind": "platform",
+          "name": "Filesystem traversal, protected paths, hidden files, watcher/index availability"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:search"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:search-recursive-results",
+            "browser:search-contents-match",
+            "browser:search-contents-switch-back",
+            "browser:search-contents-hidden-off",
+            "browser:search-contents-hidden-on",
+            "browser:search-regex-name",
+            "browser:search-regex-content",
+            "browser:search-regex-invalid",
+            "browser:search-regex-recover",
+            "browser:search-folder-activation",
+            "browser:search-empty",
+            "browser:search-hidden-filter",
+            "browser:search-empty-query-error",
+            "browser:search-clear",
+            "browser:search-close",
+            "browser:search-navigation-cancel",
+            "browser:global-search-local-boundary",
+            "browser:global-search-global-boundary",
+            "browser:global-search-default-root-boundary",
+            "browser:global-search-open-parent",
+            "browser:global-search-content-disabled",
+            "browser:global-search-content-setting-toggle",
+            "browser:global-search-content-clear-focus",
+            "browser:global-search-content-hidden-off",
+            "browser:global-search-content-hidden-on",
+            "browser:global-search-indexer-disabled",
+            "browser:global-search-hidden-off",
+            "browser:global-search-hidden-on",
+            "browser:global-search-stale-query",
+            "browser:global-search-home-default-shortcut",
+            "browser:global-search-home-toolbar",
+            "browser:global-search-home-remap",
+            "browser:global-search-home-palette-visible",
+            "browser:global-search-home-palette-activate",
+            "browser:global-search-narrow",
+            "browser:search-filter-local-name-image",
+            "browser:search-filter-local-name-folder",
+            "browser:search-filter-local-name-video",
+            "browser:search-filter-local-name-audio",
+            "browser:search-filter-local-name-size-date",
+            "browser:search-filter-local-content-regex",
+            "browser:search-filter-local-content-hidden",
+            "browser:search-filter-local-content-folders-empty",
+            "browser:search-filter-local-draft-reopen",
+            "browser:search-filter-local-invalid-size",
+            "browser:search-filter-local-invalid-retains-applied",
+            "browser:search-filter-local-invalid-size-range",
+            "browser:search-filter-local-invalid-date",
+            "browser:search-filter-local-invalid-date-range",
+            "browser:search-filter-local-empty",
+            "browser:global-search-filter-name-archive",
+            "browser:global-search-filter-content-document",
+            "browser:global-search-filter-name-folder",
+            "browser:global-search-filter-content-hidden",
+            "browser:global-search-filter-content-stale",
+            "browser:global-search-filter-clear",
+            "browser:saved-search-persistence",
+            "browser:saved-search-import-v3",
+            "browser:saved-search-local-scope",
+            "browser:saved-search-missing-scope",
+            "browser:saved-search-overwrite",
+            "browser:saved-search-use",
+            "browser:saved-search-fractional-filters",
+            "browser:saved-search-delete",
+            "browser:search-history-mru-max",
+            "browser:search-history-disabled",
+            "browser:search-history-settings-controls",
+            "browser:search-history-settings-clear",
+            "browser:search-history-indexer-error",
+            "browser:search-history-invalid-regex",
+            "browser:search-history-empty-query",
+            "browser:search-history-clear-cancel",
+            "browser:search-history-clear-accept",
+            "browser:search-history-keyboard",
+            "browser:search-history-escape",
+            "browser:search-history-narrow",
+            "browser:indexer-unbuilt-status",
+            "browser:indexer-rebuild-stale-cache",
+            "browser:indexer-progress-and-duplicate-rebuild",
+            "browser:indexer-disable-cancels-build",
+            "browser:indexer-live-disable-and-persist",
+            "browser:indexer-live-enable-and-persist",
+            "browser:indexer-last-success-and-failure",
+            "browser:indexer-compact-keyboard-scroll",
+            "browser:indexer-large-text-short-window"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:search"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "filter-index-parity",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Compare type/date/size filters, saved searches, history, index scope/rebuild/progress and large/protected trees on native filesystems."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 21,
+        "settings": 0,
+        "actions": 1,
+        "paletteCommands": 1,
+        "shortcuts": 2,
+        "nativeRegistrations": 7,
+        "rendererInvocations": 3
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "duplicates-batch-rename",
+      "name": "Duplicate finder and batch rename",
+      "expectedOutcome": "Duplicate groups are based on verified content, can be selected/exported/deleted safely with reclaimable-size reporting, and batch rename previews exact validated results, handles conflicts/cancel, and supports undo.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererDuplicateFinder.ts",
+          "symbols": [
+            "createDuplicateFinderController"
+          ]
+        },
+        {
+          "path": "src/rendererBatchRename.ts",
+          "symbols": [
+            "createBatchRenameController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_duplicates.rs",
+          "crates/iyeris-app/src/shell_batch_rename.rs",
+          "crates/iyeris-core/src/search.rs"
+        ],
+        "note": "Batch rename fixtures exercise literal and regex replacements, numbered names, extensions, manual overrides, conflicts and undo against fixture files. Duplicate results support group selection, reclaim estimates, clipboard reports and confirmed Trash with keeper validation. Each scan accepts a minimum size in MB and an independent hidden-file setting. Opening the finder starts a scan with the last applied settings for that window, initially 1 MiB with hidden files excluded. Elevated retry, operation-queue integration, live desktop checks and JavaScript regex compatibility remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Duplicate finder scope/scan/group selection/export/delete and batch rename modes"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Select groups, edit patterns, submit/cancel, undo"
+        },
+        {
+          "kind": "pointer",
+          "name": "Select duplicate group/rows and batch controls"
+        },
+        {
+          "kind": "platform",
+          "name": "Filesystem identity, hard links, case sensitivity, collision behavior"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:operations-and-modals"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:duplicate-finder-results",
+            "browser:duplicate-finder-hidden-scope",
+            "browser:duplicate-finder-navigation",
+            "browser:browser-duplicate-finder-selection-report",
+            "browser:browser-duplicate-finder-trash-confirm",
+            "browser:browser-duplicate-finder-trash-cancel",
+            "browser:browser-duplicate-finder-stale-keeper",
+            "browser:browser-duplicate-finder-default-scope",
+            "browser:browser-duplicate-finder-fractional-inclusive",
+            "browser:browser-duplicate-finder-hidden-global-on",
+            "browser:browser-duplicate-finder-invalid-input",
+            "browser:browser-duplicate-finder-reopen-applied-scope",
+            "browser:browser-duplicate-finder-narrow-scope",
+            "browser:batch-rename-preview",
+            "browser:batch-rename-success",
+            "browser:batch-rename-undo",
+            "browser:batch-rename-cancel",
+            "browser:batch-rename-empty",
+            "browser:batch-rename-duplicate",
+            "browser:batch-rename-collision",
+            "browser:batch-rename-mode-literal",
+            "browser:batch-rename-mode-regex",
+            "browser:batch-rename-mode-regex-preview",
+            "browser:batch-rename-mode-sequential",
+            "browser:batch-rename-mode-sequential-preview",
+            "browser:batch-rename-mode-extension",
+            "browser:batch-rename-mode-extension-preview",
+            "browser:batch-rename-mode-preserves-manual-edit",
+            "browser:batch-rename-mode-preserves-manual-edit-preview",
+            "browser:batch-rename-mode-invalid-regex",
+            "browser:batch-rename-mode-collision-no-partial",
+            "browser:batch-rename-mode-undo",
+            "browser:batch-rename-mode-unsupported-lookahead"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:find-duplicates",
+            "step:batch-rename",
+            "step:undo-batch-rename"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "duplicate-management",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify group selection, hash-based membership, report export, safe deletion, reclaimable bytes, regex/number/extension patterns and undo on host filesystems."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 20,
+        "settings": 0,
+        "actions": 2,
+        "paletteCommands": 1,
+        "shortcuts": 0,
+        "nativeRegistrations": 2,
+        "rendererInvocations": 0
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "archives",
+      "name": "Archive creation, listing, extraction, passwords, and cancellation",
+      "expectedOutcome": "Supported archive choices honor compression/encryption/options; listing reflects actual bytes; extraction refuses unsafe or existing destinations without data loss and reports progress, cancellation and errors.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererCompressExtract.ts",
+          "symbols": [
+            "createCompressExtractController"
+          ]
+        },
+        {
+          "path": "src/rendererArchiveOperations.ts",
+          "symbols": [
+            "createArchiveOperationsController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_archive.rs",
+          "crates/iyeris-core/src/archive.rs"
+        ],
+        "note": "Supports multi-source ZIP, 7z and tar.gz, encrypted ZIP/7z, password-aware 7z listing and extraction to a fresh folder. Fixtures check extracted bytes, collisions and password handling. ZIP LZMA creation, active-job native cancellation and additional extraction controls remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Compress/extract dialogs, format/options/password fields, browse and confirm/cancel"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Dialog navigation, password entry, submission and cancellation"
+        },
+        {
+          "kind": "pointer",
+          "name": "Context menu archive actions and destination selection"
+        },
+        {
+          "kind": "platform",
+          "name": "File picker, filesystem no-replace behavior and archive backend availability"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:archive-whitespace-password"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-archive-zip-options-visible",
+            "browser:browser-archive-multisource-zip-options",
+            "browser:browser-archive-tar-gz-options-visible",
+            "browser:browser-archive-multisource-tar-gz",
+            "browser:browser-archive-tar-gz-output-collision",
+            "browser:browser-archive-encrypted-7z-header-list-extract",
+            "browser:browser-archive-zip-password-missing",
+            "browser:browser-archive-zip-password-wrong",
+            "browser:browser-archive-zip-password-correct",
+            "browser:browser-archive-7z-options-visible",
+            "browser:browser-archive-7z-copy-options-visible",
+            "browser:browser-archive-7z-copy-roundtrip",
+            "browser:browser-archive-create-cancel",
+            "browser:archive-create-list-extract",
+            "browser:archive-existing-output",
+            "browser:archive-file-create-list-extract",
+            "browser:archive-existing-extract-destination"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:archive-compress",
+            "step:archive-extract",
+            "step:archive-no-replace",
+            "step:archive-cancellation"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "archive-options",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify advanced formats/settings, password and encryption choices, output file contents, native picker behavior and cancellation on each host."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 24,
+        "settings": 0,
+        "actions": 5,
+        "paletteCommands": 0,
+        "shortcuts": 0,
+        "nativeRegistrations": 4,
+        "rendererInvocations": 3
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "properties-utility",
+      "name": "Properties, utility drawer, permissions, signatures, checksums, and copy actions",
+      "expectedOutcome": "Properties report the captured item metadata and platform fields; signature inspection has explicit unavailable/error states; all checksum algorithms return correct values; copy path/name/URI/checksum and permission edits target the same item.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererPropertiesDialog.ts",
+          "symbols": [
+            "createPropertiesDialogController"
+          ]
+        },
+        {
+          "path": "src/rendererUtilityDrawer.ts",
+          "symbols": [
+            "createUtilityDrawerController"
+          ]
+        },
+        {
+          "path": "src/rendererUtilityDrawer.ts",
+          "symbols": [
+            "createUtilityDrawerController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_utility.rs",
+          "crates/iyeris-app/src/shell_view_utility.rs",
+          "crates/iyeris-app/src/shell_properties.rs",
+          "crates/iyeris-app/src/shell_properties_controls.rs",
+          "crates/iyeris-core/src/code_signature.rs",
+          "crates/iyeris-core/src/copy_metadata.rs"
+        ],
+        "note": "The opt-in Utility Dashboard provides Quick Info, five recent operations, volume usage and navigable favorites. Collapse and widget layout persist. Metadata, signatures, five cancellable checksum choices and Copy are implemented. Settings exposes all five defaults. A per-file algorithm change preserves that preference. Properties copies the displayed full path. The Inspector copies the path, name or file URI for one selected item in the active pane. The Inspector can hash a single selected regular file automatically when the window is focused and the Inspector is open. Automatic hashing is off by default and applies below 10 MiB. Manual hashing also covers larger files. Both the Inspector and Full Properties can edit owner, group and other permissions by checkbox or octal value. Windows builds provide Read-only, Hidden and System controls; native Windows verification remains open. Live clipboard checks remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Properties tabs, Apply/Cancel, utility drawer, checksum algorithm and copy controls"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Tab/arrow navigation in property tabs and checksum actions"
+        },
+        {
+          "kind": "pointer",
+          "name": "Open properties, change permissions/attributes, copy values"
+        },
+        {
+          "kind": "platform",
+          "name": "POSIX permission bits, Windows attributes, code signing and clipboard"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:full-app-310-redesign",
+            "suite:visual-uplift"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-utility-dashboard-default-off",
+            "browser:browser-utility-dashboard-toggle-reopen-restart",
+            "browser:browser-utility-dashboard-widget-add-remove-reorder",
+            "browser:browser-utility-dashboard-real-operation-evidence",
+            "browser:browser-utility-dashboard-favorites-navigation",
+            "browser:browser-utility-dashboard-active-pane-storage",
+            "browser:browser-utility-dashboard-narrow-keyboard",
+            "browser:browser-file-menu-inspector-copy-path-exact",
+            "browser:browser-file-menu-inspector-copy-name-exact",
+            "browser:browser-file-menu-inspector-copy-file-uri-exact",
+            "browser:browser-file-menu-inspector-copy-empty-disabled",
+            "browser:browser-file-menu-inspector-copy-bulk-disabled",
+            "browser:browser-file-menu-inspector-copy-right-pane-after-switch",
+            "browser:browser-file-menu-inspector-copy-follows-new-selection",
+            "browser:browser-file-menu-inspector-copy-stale-completion",
+            "browser:browser-file-menu-inspector-copy-narrow-800",
+            "browser:browser-file-menu-inspector-copy-preserves-file-clipboard",
+            "browser:browser-file-menu-properties-full-path-symlink",
+            "browser:browser-file-menu-inspector-copy-path-symlink-display-name",
+            "browser:browser-file-menu-properties-full-path-symlink-narrow-800",
+            "browser:checksum-choice-copy-result-narrow-800",
+            "browser:browser-checksum-auto-settings-default-off",
+            "browser:browser-checksum-auto-settings-opt-in-restart",
+            "browser:browser-checksum-auto-under-10-mib-minus-one-byte",
+            "browser:browser-checksum-auto-exact-10-mib-manual-copy",
+            "browser:browser-checksum-auto-narrow-inspector-manual-copy",
+            "browser:browser-checksum-auto-inspector-closed",
+            "browser:browser-checksum-auto-window-background",
+            "browser:browser-checksum-auto-empty-selection",
+            "browser:browser-checksum-auto-multiple-selection",
+            "browser:browser-checksum-auto-active-pane-stale-completion",
+            "browser:browser-checksum-auto-cancel",
+            "browser:browser-checksum-auto-same-path-invalidation",
+            "browser:properties-file-checksum",
+            "browser:properties-folder",
+            "browser:properties-navigation-close",
+            "browser:checksum-choice-sha256",
+            "browser:checksum-choice-md5",
+            "browser:checksum-choice-blake3",
+            "browser:checksum-choice-sha512",
+            "browser:checksum-choice-crc32",
+            "browser:checksum-choice-copy-result",
+            "browser:checksum-choice-imported-default",
+            "browser:checksum-choice-change-clears-result",
+            "browser:checksum-settings-default-and-properties",
+            "browser:checksum-settings-per-file-override",
+            "browser:checksum-settings-narrow-discoverability"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-permission-edit-posix-inspector-collapsed-no-fetch",
+            "browser:browser-permission-edit-posix-inspector-selection-resets-security",
+            "browser:browser-permission-edit-posix-properties-security-collapsed",
+            "browser:browser-permission-edit-posix-inspector-active-pane-narrow",
+            "browser:browser-permission-edit-posix-properties-file-narrow",
+            "browser:browser-permission-edit-posix-properties-draft",
+            "browser:browser-permission-edit-posix-properties-keyboard-reveals-controls",
+            "browser:browser-permission-edit-posix-inspector-restore-zero-mode",
+            "browser:browser-permission-edit-posix-properties-directory-only",
+            "browser:browser-permission-edit-posix-inspector-invalid",
+            "browser:browser-permission-edit-posix-properties-invalid",
+            "browser:browser-permission-edit-posix-inspector-cancel",
+            "browser:browser-permission-edit-posix-properties-cancel",
+            "browser:browser-permission-edit-posix-symlink",
+            "browser:browser-permission-edit-posix-replacement-before-apply"
+          ],
+          "requiredHosts": [
+            "macos",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-permission-edit-windows-inspector-attributes",
+            "browser:browser-permission-edit-windows-properties-attributes"
+          ],
+          "requiredHosts": [
+            "windows"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:checksum-calculate"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-properties",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify native file metadata, permissions/attributes, signing availability/errors and OS clipboard values for real files."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 34,
+        "settings": 0,
+        "actions": 7,
+        "paletteCommands": 0,
+        "shortcuts": 1,
+        "nativeRegistrations": 6,
+        "rendererInvocations": 3
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "preview",
+      "name": "Preview, Markdown, syntax highlighting, PDF, media, Quick Look, hover, and thumbnails",
+      "expectedOutcome": "Supported files preview in a bounded, safe, accessible viewer with fallback for unsupported/large/invalid content; switching files or closing cancels stale work and leaves source bytes unchanged.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererPreviews.ts",
+          "symbols": [
+            "createPreviewController"
+          ]
+        },
+        {
+          "path": "src/rendererMarkdown.ts",
+          "symbols": [
+            "sanitizeMarkdownHtml"
+          ]
+        },
+        {
+          "path": "src/rendererHighlight.ts",
+          "symbols": [
+            "loadHighlightJs"
+          ]
+        },
+        {
+          "path": "src/rendererPdfViewer.ts",
+          "symbols": [
+            "createPdfViewer"
+          ]
+        },
+        {
+          "path": "src/rendererQuicklook.ts",
+          "symbols": [
+            "createQuicklookController"
+          ]
+        },
+        {
+          "path": "src/rendererHoverCard.ts",
+          "symbols": [
+            "createHoverCardController"
+          ]
+        },
+        {
+          "path": "src/rendererThumbnails.ts",
+          "symbols": [
+            "createThumbnailController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_preview.rs",
+          "crates/iyeris-core/src/thumbnails.rs",
+          "crates/iyeris-app/src/shell_preview/markdown.rs",
+          "crates/iyeris-app/src/shell_preview/image.rs"
+        ],
+        "note": "Read-only archive Preview lists up to 100 member paths with totals and remaining count. Native Markdown has rendered and source modes and a 100 KiB read limit. Image fixtures verify actual decoded colors, aspect fit, errors and watcher replacement. Raw HTML rendering, additional image formats, syntax highlighting, PDF/media, Quick Look, hover and native thumbnail integration remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Preview panel, open/close, PDF controls, Quick Look, hover cards"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Preview activation, navigation, Escape, screen-reader reading order"
+        },
+        {
+          "kind": "pointer",
+          "name": "Hover, file selection changes, PDF page/zoom controls"
+        },
+        {
+          "kind": "platform",
+          "name": "Native Quick Look/thumbnail providers, media codecs and file permissions"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:previews-and-markdown",
+            "suite:thumbnails-fingerprint-and-inflight"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-archive-preview-basic",
+            "browser:browser-archive-preview-empty",
+            "browser:browser-archive-preview-many",
+            "browser:browser-archive-preview-corrupt",
+            "browser:browser-archive-preview-recognized-unsupported",
+            "browser:browser-archive-preview-compound-tar-gz",
+            "browser:browser-archive-preview-switch",
+            "browser:browser-archive-preview-selection-change",
+            "browser:browser-archive-preview-escape-dismiss",
+            "browser:browser-archive-preview-keyboard-narrow",
+            "browser:preview-text",
+            "browser:preview-dismiss",
+            "browser:preview-selection-change",
+            "browser:preview-unsupported",
+            "browser:preview-markdown-truncated",
+            "browser:preview-read-error",
+            "browser:preview-markdown-truncated-rendered",
+            "browser:preview-markdown-rendered",
+            "browser:preview-markdown-scroll-links",
+            "browser:preview-markdown-source",
+            "browser:preview-markdown-stale-selection",
+            "browser:preview-markdown-dismiss",
+            "browser:preview-markdown-link-pointer",
+            "browser:preview-markdown-link-keyboard",
+            "browser:preview-markdown-unsafe-links",
+            "browser:preview-image-800",
+            "browser:preview-image-1200",
+            "browser:preview-image-malformed",
+            "browser:preview-image-oversized",
+            "browser:preview-image-stale-selection",
+            "browser:preview-image-dismiss",
+            "browser:watcher-image-replacement"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-archive-preview-watcher-refresh",
+            "browser:watcher-nonregular-preview",
+            "browser:watcher-nonregular-preview-dismiss"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-preview-providers",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify PDF/page/zoom, formatted Markdown, syntax highlighting, image/audio/video, Quick Look, hover, native thumbnails, accessibility and large files."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 11,
+        "settings": 0,
+        "actions": 1,
+        "paletteCommands": 1,
+        "shortcuts": 1,
+        "nativeRegistrations": 5,
+        "rendererInvocations": 5
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "settings-appearance-accessibility",
+      "name": "Appearance, themes, icons, personalization, and accessibility",
+      "expectedOutcome": "Appearance and accessibility preferences can be changed, previewed, reset, and persisted without overwriting unrelated settings; system theme/text scale, contrast, motion and scaling remain usable.",
+      "v3EntryPoints": [
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        },
+        {
+          "path": "src/rendererSettingsUi.ts",
+          "symbols": [
+            "createSettingsUiController"
+          ]
+        },
+        {
+          "path": "src/rendererThemeEditor.ts",
+          "symbols": [
+            "createThemeEditorController"
+          ]
+        },
+        {
+          "path": "src/rendererFolderIconPicker.ts",
+          "symbols": [
+            "createFolderIconPickerController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_settings.rs",
+          "crates/iyeris-core/src/settings_v4_types.rs",
+          "crates/iyeris-core/src/settings_v4_sanitize.rs"
+        ],
+        "note": "Native controls cover selected appearance/view preferences. Imported custom themes currently resolve to defaults; theme editing and folder icons are not equivalent. Accessibility host behavior requires direct testing."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Appearance/Accessibility tabs, theme, icon, custom theme and accessibility options"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Settings navigation, visible focus, keyboard theme selection"
+        },
+        {
+          "kind": "pointer",
+          "name": "Theme editor controls, color picker, folder icon picker"
+        },
+        {
+          "kind": "platform",
+          "name": "System appearance, system text scale, high contrast, reduced motion, scaling and transparency"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:visual-uplift",
+            "suite:full-app-310-redesign"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:appearance-theme",
+            "browser:appearance-system-theme",
+            "browser:settings-panel-controls",
+            "browser:compact-toolbar-theme"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:settings-roundtrip",
+            "step:settings-v4-import"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "assistive-tech",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify screen reader, high contrast, reduced motion, text scaling, focus order and native system appearance on each supported OS."
+        },
+        {
+          "id": "theme-editor",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify custom theme creation/reset/restart and folder icon editing; imported custom theme behavior remains an explicit gap."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 32,
+        "settings": 11,
+        "actions": 0,
+        "paletteCommands": 0,
+        "shortcuts": 0,
+        "nativeRegistrations": 0,
+        "rendererInvocations": 2
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "settings-view-navigation",
+      "name": "View, navigation, and shell settings",
+      "expectedOutcome": "Each v3 view/navigation setting has a v4 equivalent that changes the intended shell behavior, survives restart, can reset its section, and does not alter unrelated values.",
+      "v3EntryPoints": [
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        },
+        {
+          "path": "src/rendererSettingsUi.ts",
+          "symbols": [
+            "createSettingsUiController"
+          ]
+        },
+        {
+          "path": "src/rendererSettingsMappings.ts",
+          "symbols": [
+            "TOGGLE_MAPPINGS"
+          ]
+        },
+        {
+          "path": "src/homeSettings.ts",
+          "symbols": [
+            "sanitizeHomeSettings"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/shell_home.rs",
+          "crates/iyeris-app/src/shell_settings.rs",
+          "crates/iyeris-core/src/settings_v4.rs",
+          "crates/iyeris-core/src/settings_v4_home.rs",
+          "crates/iyeris-core/src/settings_v4_types.rs",
+          "crates/iyeris-app/scripts/home-dashboard-cases.mjs",
+          "scripts/check-app-headless.mjs"
+        ],
+        "note": "The Home customization fixture checks saved section visibility/order, Quick Access visibility/order, legacy v3 file preservation, and a restarted fixture process. browser:home-settings-persistence is required with the Home dashboard cases. Exact-candidate evidence is pending; compare the full mapped View/navigation field matrix, section reset behavior, and persistence in an actual native app relaunch."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "View settings tab, home settings section toggles, reset/save"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Tab/arrow navigation and restart persistence"
+        },
+        {
+          "kind": "pointer",
+          "name": "Reorder/toggle view and Home sections"
+        },
+        {
+          "kind": "platform",
+          "name": "Window size/scale and per-host filesystem path settings"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:full-app-310-redesign",
+            "suite:selection-and-sort"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:settings-panel-controls",
+            "browser:settings-primary-shortcut",
+            "browser:home-settings-persistence",
+            "browser:compact-toolbar-640",
+            "browser:compact-toolbar-520",
+            "browser:checksum-settings-default-and-properties",
+            "browser:checksum-settings-per-file-override",
+            "browser:checksum-settings-narrow-discoverability"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:settings-roundtrip",
+            "step:settings-v4-import"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "settings-field-matrix",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Compare each inventoried View/navigation setting one at a time, including reset and restart persistence, tab state, Home sections, density and widths."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 29,
+        "settings": 28,
+        "actions": 0,
+        "paletteCommands": 1,
+        "shortcuts": 1,
+        "nativeRegistrations": 4,
+        "rendererInvocations": 6
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "settings-startup-data-indexing",
+      "name": "Startup, data, search history, indexing, and updates settings",
+      "expectedOutcome": "Startup destination, autostart, update preferences, data export/import/clear, index scope/rebuild, clipboard/history limits, and recent behavior are available or explicitly unsupported per platform and persist safely.",
+      "v3EntryPoints": [
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        },
+        {
+          "path": "src/rendererSettingsUi.ts",
+          "symbols": [
+            "createSettingsUiController"
+          ]
+        },
+        {
+          "path": "src/rendererSettingsMappings.ts",
+          "symbols": [
+            "TOGGLE_MAPPINGS"
+          ]
+        },
+        {
+          "path": "src/rendererIndexer.ts",
+          "symbols": [
+            "createIndexerController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_settings.rs",
+          "crates/iyeris-core/src/settings_v4_types.rs",
+          "crates/iyeris-core/src/indexer.rs",
+          "crates/iyeris-core/src/lifecycle.rs"
+        ],
+        "note": "The v4 settings model stores imported preferences; functional autostart, index management, export/import/clear and update workflow equivalence need proof."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Startup/Data/Indexing tabs, update channel, export/import/clear, rebuild index"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Path entry, file dialog and confirmation flow"
+        },
+        {
+          "kind": "pointer",
+          "name": "Browse startup path, data actions and index controls"
+        },
+        {
+          "kind": "platform",
+          "name": "OS autostart registration, update/relaunch, profile and data file behavior"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:tabs-and-navigation",
+            "suite:search"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:settings-panel-controls",
+            "browser:search-recursive-results",
+            "browser:search-contents-match",
+            "browser:search-history-disabled",
+            "browser:search-history-settings-controls",
+            "browser:search-history-settings-clear",
+            "browser:search-history-clear-cancel",
+            "browser:search-history-clear-accept",
+            "browser:indexer-unbuilt-status",
+            "browser:indexer-rebuild-stale-cache",
+            "browser:indexer-progress-and-duplicate-rebuild",
+            "browser:indexer-disable-cancels-build",
+            "browser:indexer-live-disable-and-persist",
+            "browser:indexer-live-enable-and-persist",
+            "browser:indexer-last-success-and-failure",
+            "browser:indexer-compact-keyboard-scroll",
+            "browser:indexer-large-text-short-window"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:lifecycle-startup",
+            "step:settings-roundtrip",
+            "step:search"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-startup-data",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify autostart, update/relaunch, import/export/clear and indexing scope/progress using isolated profiles on every supported OS."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 8,
+        "settings": 11,
+        "actions": 0,
+        "paletteCommands": 0,
+        "shortcuts": 0,
+        "nativeRegistrations": 0,
+        "rendererInvocations": 0
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "settings-advanced-about",
+      "name": "Advanced settings, support, diagnostics, and About",
+      "expectedOutcome": "Advanced and About actions expose accurate app/build information, licenses, logs, diagnostics, update state and platform availability; dangerous operations require explicit informed confirmation.",
+      "v3EntryPoints": [
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        },
+        {
+          "path": "src/rendererSettingsUi.ts",
+          "symbols": [
+            "createSettingsUiController"
+          ]
+        },
+        {
+          "path": "src/rendererUpdateActions.ts",
+          "symbols": [
+            "createUpdateActionsController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_settings.rs",
+          "crates/iyeris-app/src/main.rs",
+          "crates/iyeris-core/src/system.rs"
+        ],
+        "note": "Many imported preference fields exist; native integration, logs/diagnostics, update execution and high-risk settings have not been verified as reachable/equivalent."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Advanced/About settings, links, logs, diagnostics, license, update and reset actions"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Settings focus order and confirmation dismissal"
+        },
+        {
+          "kind": "pointer",
+          "name": "Open logs/help/support/license and invoke update"
+        },
+        {
+          "kind": "platform",
+          "name": "Full disk access, elevated/admin request, hardware acceleration and native integration"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:full-app-310-redesign"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:settings-panel-controls"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-diagnostics-admin",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify logs/diagnostics export, update/relaunch, full-disk access, native integration, admin prompts and truthful unsupported states per host."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 27,
+        "settings": 2,
+        "actions": 0,
+        "paletteCommands": 0,
+        "shortcuts": 0,
+        "nativeRegistrations": 12,
+        "rendererInvocations": 15
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "commands-keyboard",
+      "name": "Command palette, shortcut remapping, fixed bindings, and text-edit precedence",
+      "expectedOutcome": "Every command can be discovered by name/keyword and invoked; configurable bindings are validated and persisted, fixed platform chords remain available, and editing fields never loses normal text input.",
+      "v3EntryPoints": [
+        {
+          "path": "src/shortcuts.ts",
+          "symbols": [
+            "SHORTCUT_DEFINITIONS"
+          ]
+        },
+        {
+          "path": "src/rendererShortcutsEngine.ts",
+          "symbols": [
+            "createShortcutEngineController"
+          ]
+        },
+        {
+          "path": "src/rendererCommandPalette.ts",
+          "symbols": [
+            "createCommandPaletteController"
+          ]
+        },
+        {
+          "path": "src/rendererShortcutsUi.ts",
+          "symbols": [
+            "createShortcutsUiController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_command_palette.rs",
+          "crates/iyeris-app/src/shell_shortcuts.rs",
+          "crates/iyeris-app/src/shell_shortcuts/editor.rs"
+        ],
+        "note": "Native fixtures cover the shortcuts editor, sidebar, whole-window zoom and Global Search from Home. Palette inventory maps all 23 v3 commands. New Window dispatches from its remappable shortcut and the palette. Native input and host checks remain open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Palette button/search and shortcut settings editor"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Palette activation, fixed/configurable shortcuts, conflict and text-edit precedence"
+        },
+        {
+          "kind": "pointer",
+          "name": "Palette filtering, selected command, invoke/cancel"
+        },
+        {
+          "kind": "platform",
+          "name": "Primary modifier differences and native menu accelerators"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:command-palette-and-bookmarks"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:command-palette-actions",
+            "browser:command-palette-button",
+            "browser:command-palette-filter",
+            "browser:command-palette-enter",
+            "browser:command-palette-escape",
+            "browser:command-palette-navigation",
+            "browser:command-palette-navigation-scrolled",
+            "browser:command-palette-roving-navigation",
+            "browser:command-palette-tab-trap",
+            "browser:command-palette-focused-enter",
+            "browser:shortcuts-navigation-defaults",
+            "browser:shortcuts-tab-cycle",
+            "browser:shortcuts-search-override",
+            "browser:shortcuts-settings-override",
+            "browser:shortcuts-navigation-override",
+            "browser:shortcuts-invalid-duplicate",
+            "browser:shortcuts-text-edit-precedence",
+            "browser:browser-shortcut-editor-settings-entry",
+            "browser:browser-shortcut-editor-native-settings",
+            "browser:browser-shortcut-editor-default-shortcut",
+            "browser:browser-shortcut-editor-validation",
+            "browser:browser-shortcut-editor-conflict",
+            "browser:browser-shortcut-editor-reset-default",
+            "browser:browser-shortcut-editor-command-palette",
+            "browser:browser-shortcut-editor-restart-persistence",
+            "browser:browser-zoom-baseline-1200",
+            "browser:browser-zoom-baseline-800",
+            "browser:browser-zoom-large-text-baseline",
+            "browser:browser-zoom-scale-1200",
+            "browser:browser-zoom-scale-800",
+            "browser:browser-zoom-large-text-scale",
+            "browser:browser-zoom-popup-visible",
+            "browser:browser-zoom-popup-expired",
+            "browser:browser-zoom-reset-shortcut",
+            "browser:browser-zoom-limits-min",
+            "browser:browser-zoom-limits-max",
+            "browser:browser-zoom-pointer-keyboard",
+            "browser:browser-zoom-scroll",
+            "browser:browser-zoom-focus-address",
+            "browser:browser-zoom-text-editor-precedence",
+            "browser:browser-zoom-resize-150",
+            "browser:browser-zoom-custom-shortcut",
+            "browser:browser-zoom-default-shortcut-disabled",
+            "browser:browser-zoom-sidebar-shortcut",
+            "browser:browser-zoom-sidebar-palette-result",
+            "browser:browser-zoom-sidebar-palette",
+            "browser:browser-zoom-home-toggle",
+            "browser:browser-zoom-home-palette",
+            "browser:browser-zoom-right-pane",
+            "browser:global-search-home-default-shortcut",
+            "browser:global-search-home-remap",
+            "browser:global-search-home-palette-visible",
+            "browser:global-search-home-palette-activate"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-shortcuts",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify all inventoried shortcut IDs, renamed equivalents, fixed bindings, palette reachability and text editing on native hosts."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 4,
+        "settings": 0,
+        "actions": 0,
+        "paletteCommands": 1,
+        "shortcuts": 2,
+        "nativeRegistrations": 0,
+        "rendererInvocations": 0
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "feedback-desktop-integration",
+      "name": "Feedback, tours, notifications, desktop integration, and OS dialogs",
+      "expectedOutcome": "Toasts and modals announce actionable results and restore focus; tour/support/update actions, shell integration, autostart and native dialogs work when supported and clearly explain unavailability otherwise.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererToasts.ts",
+          "symbols": [
+            "createToastManager"
+          ]
+        },
+        {
+          "path": "src/rendererModals.ts",
+          "symbols": [
+            "activateModal"
+          ]
+        },
+        {
+          "path": "src/rendererGitStatus.ts",
+          "symbols": [
+            "createGitStatusController"
+          ]
+        },
+        {
+          "path": "src/rendererZoom.ts",
+          "symbols": [
+            "createZoomController"
+          ]
+        },
+        {
+          "path": "src/tour.ts",
+          "symbols": [
+            "createTourController"
+          ]
+        },
+        {
+          "path": "src/rendererUpdateActions.ts",
+          "symbols": [
+            "createUpdateActionsController"
+          ]
+        }
+      ],
+      "v4Equivalent": {
+        "status": "unverified",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/main.rs",
+          "crates/iyeris-core/src/system.rs"
+        ],
+        "note": "Static registrations or core operations do not prove native shell integration, notification/focus behavior, tour, update, autostart or dialogs."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Toast action buttons, modal confirm/cancel, tour/support/update controls"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Focus return, Escape, screen-reader announcements"
+        },
+        {
+          "kind": "pointer",
+          "name": "Native dialogs, notifications and system integration controls"
+        },
+        {
+          "kind": "platform",
+          "name": "Autostart, native menus, terminal, share, update install/relaunch, window/chrome"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:full-app-310-redesign",
+            "suite:visual-uplift"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:shell-appearance",
+            "browser:browser-zoom-baseline-1200",
+            "browser:browser-zoom-baseline-800",
+            "browser:browser-zoom-large-text-baseline",
+            "browser:browser-zoom-scale-1200",
+            "browser:browser-zoom-scale-800",
+            "browser:browser-zoom-large-text-scale",
+            "browser:browser-zoom-popup-visible",
+            "browser:browser-zoom-popup-expired",
+            "browser:browser-zoom-reset-shortcut",
+            "browser:browser-zoom-limits-min",
+            "browser:browser-zoom-limits-max",
+            "browser:browser-zoom-pointer-keyboard",
+            "browser:browser-zoom-scroll",
+            "browser:browser-zoom-focus-address",
+            "browser:browser-zoom-text-editor-precedence",
+            "browser:browser-zoom-resize-150",
+            "browser:browser-zoom-custom-shortcut",
+            "browser:browser-zoom-default-shortcut-disabled",
+            "browser:browser-zoom-sidebar-shortcut",
+            "browser:browser-zoom-sidebar-palette-result",
+            "browser:browser-zoom-sidebar-palette",
+            "browser:browser-zoom-home-toggle",
+            "browser:browser-zoom-home-palette",
+            "browser:browser-zoom-right-pane"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "native-desktop-integration",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Exercise real OS dialogs, shell integration, share/open-with/terminal, autostart, native menus, notifications, update/relaunch, focus return and assistive technology."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 4,
+        "settings": 0,
+        "actions": 3,
+        "paletteCommands": 0,
+        "shortcuts": 3,
+        "nativeRegistrations": 10,
+        "rendererInvocations": 14
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "recovery-cancellation-undo",
+      "name": "Recovery, cancellation, errors, operation progress, undo, and redo",
+      "expectedOutcome": "Every operation exposes progress and a meaningful terminal state; cancellation leaves data recoverable; startup recovery shows and preserves staged data until explicit review; undo/redo restore exact bytes and state.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererOperationQueue.ts",
+          "symbols": [
+            "createOperationQueueController"
+          ]
+        },
+        {
+          "path": "src/rendererModals.ts",
+          "symbols": [
+            "activateModal"
+          ]
+        },
+        {
+          "path": "src/renderer.ts",
+          "area": "application controller wiring and action dispatch"
+        }
+      ],
+      "v4Equivalent": {
+        "status": "partial",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_recovery.rs",
+          "crates/iyeris-app/src/shell_transfer.rs",
+          "crates/iyeris-core/src/recovery.rs",
+          "crates/iyeris-core/src/undo.rs"
+        ],
+        "note": "Recovery review, operation progress, cancellation, undo/redo and rollback have fixtures; native power-loss/restart and partial failure states still need host validation."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Progress panel, cancel/retry, recovery review/acknowledge, undo/redo"
+        },
+        {
+          "kind": "keyboard",
+          "name": "Cancel, undo/redo and recovery dialog navigation"
+        },
+        {
+          "kind": "pointer",
+          "name": "Progress cancel, recovery record review and action status"
+        },
+        {
+          "kind": "platform",
+          "name": "Process interruption, permission denial, disk-full and restart recovery"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:operations-and-modals",
+            "suite:operation-queue-lifetime"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:recovery-review",
+            "browser:transfer-progress-copy",
+            "browser:transfer-progress-cancel",
+            "browser:file-conflict",
+            "browser:batch-rename-undo"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v4-core",
+          "scenarios": [
+            "step:v3-recovery-journal",
+            "step:archive-cancellation",
+            "step:cancellation",
+            "step:copy-move-cancellation-rollback",
+            "step:typed-transfer-errors",
+            "step:undo-copy",
+            "step:redo-copy"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "restart-recovery",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Verify interruption/restart recovery and actual permission/disk failures with safe fixture files on each native OS."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 7,
+        "settings": 0,
+        "actions": 0,
+        "paletteCommands": 0,
+        "shortcuts": 2,
+        "nativeRegistrations": 7,
+        "rendererInvocations": 5
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    },
+    {
+      "id": "git-status-integration",
+      "name": "Git badges and repository status integration",
+      "expectedOutcome": "Repository badges reflect the chosen tracked/untracked settings, refresh when repository state changes, and never report another tab or path.",
+      "v3EntryPoints": [
+        {
+          "path": "src/rendererGitStatus.ts",
+          "symbols": [
+            "createGitStatusController"
+          ]
+        },
+        {
+          "path": "src/index.html",
+          "area": "static markup controls and setting tabs"
+        }
+      ],
+      "v4Equivalent": {
+        "status": "implemented-unverified",
+        "entryPoints": [
+          "crates/iyeris-app/src/shell_git_status.rs",
+          "crates/iyeris-app/src/shell_view.rs",
+          "crates/iyeris-core/src/platform.rs",
+          "crates/iyeris-core/src/settings_v4_types.rs"
+        ],
+        "note": "Git status is opt-in. The browser displays file status badges and the current branch, with independent settings for untracked files and branch visibility. Fixtures cover repository navigation, refresh, and recovery when Git is unavailable. Native host verification remains open."
+      },
+      "inputMethods": [
+        {
+          "kind": "control",
+          "name": "Git status badges and include-untracked setting"
+        },
+        {
+          "kind": "pointer",
+          "name": "Select/open repository items and inspect status"
+        },
+        {
+          "kind": "platform",
+          "name": "Repository discovery, file watcher and Git executable/permissions"
+        }
+      ],
+      "evidence": [
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-git-status-settings-controls-narrow",
+            "browser:browser-git-status-list",
+            "browser:browser-git-status-grid-narrow",
+            "browser:browser-git-status-nested-untracked",
+            "browser:browser-git-status-settings-untracked-branch-persistence",
+            "browser:browser-git-status-disabled-persistence",
+            "browser:browser-git-status-missing-executable-recovery",
+            "browser:browser-git-status-refresh-external-change",
+            "browser:browser-git-status-stale-navigation",
+            "browser:browser-git-status-watcher-external-change"
+          ],
+          "requiredHosts": [
+            "macos",
+            "windows",
+            "linux"
+          ]
+        },
+        {
+          "runner": "v3-reference",
+          "scenarios": [
+            "suite:full-app-310-redesign"
+          ],
+          "requiredHosts": [
+            "macos"
+          ]
+        }
+      ],
+      "manualGates": [
+        {
+          "id": "git-fixture",
+          "hosts": [
+            "macos",
+            "windows",
+            "linux"
+          ],
+          "reason": "Use a local repository fixture to verify status refresh, tracked/untracked configuration, path isolation, missing Git and permission errors."
+        }
+      ],
+      "inventoryCoverage": {
+        "controls": 3,
+        "settings": 2,
+        "actions": 0,
+        "paletteCommands": 0,
+        "shortcuts": 0,
+        "nativeRegistrations": 2,
+        "rendererInvocations": 1
+      },
+      "status": "open",
+      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "platformApplicability": {
+        "macos": {
+          "status": "required",
+          "note": "Native macOS behavior, file operations and accessibility."
+        },
+        "windows": {
+          "status": "required",
+          "note": "Native Windows behavior, file operations and accessibility."
+        },
+        "linux": {
+          "status": "required",
+          "note": "Native Linux behavior, file operations and accessibility."
+        }
+      }
+    }
+  ],
+  "inventoryMappings": {
+    "controls": {
+      "toolbar|button|new-tab-btn|": "tabs-windows",
+      "toolbar|button|minimize-btn|": "tabs-windows",
+      "toolbar|button|maximize-btn|": "tabs-windows",
+      "toolbar|button|close-btn|": "tabs-windows",
+      "other|button|bookmark-add-btn|": "navigation-sidebar-bookmarks",
+      "toolbar|button|sidebar-toggle|": "navigation-sidebar-bookmarks",
+      "toolbar|button|back-btn|": "navigation-sidebar-bookmarks",
+      "toolbar|button|forward-btn|": "navigation-sidebar-bookmarks",
+      "toolbar|button|up-btn|": "navigation-sidebar-bookmarks",
+      "toolbar|button|select-all-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|deselect-all-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|selection-overflow-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|selection-copy-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|selection-cut-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|selection-move-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|selection-rename-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|selection-delete-btn|": "clipboard-drag-drop-queue",
+      "toolbar|input|address-input|text": "navigation-sidebar-bookmarks",
+      "toolbar|input|search-input|text": "search-index",
+      "toolbar|button|search-filter-toggle|": "search-index",
+      "toolbar|button|search-regex-toggle|": "search-index",
+      "toolbar|button|search-scope-toggle|": "search-index",
+      "toolbar|button|search-close|": "search-index",
+      "toolbar|select|search-filter-type|": "search-index",
+      "toolbar|input|search-filter-min-size|number": "search-index",
+      "toolbar|select|search-filter-size-unit-min|": "search-index",
+      "toolbar|input|search-filter-max-size|number": "search-index",
+      "toolbar|select|search-filter-size-unit-max|": "search-index",
+      "toolbar|input|search-filter-date-from|date": "search-index",
+      "toolbar|input|search-filter-date-to|date": "search-index",
+      "toolbar|input|search-in-contents-toggle|checkbox": "search-index",
+      "toolbar|button|search-save-btn|": "search-index",
+      "toolbar|button|search-filter-clear|": "search-index",
+      "toolbar|button|search-filter-apply|": "search-index",
+      "toolbar|button|search-btn|": "search-index",
+      "toolbar|button|sort-btn|": "settings-view-navigation",
+      "toolbar|button|refresh-btn|": "views-selection-layout",
+      "toolbar|button|new-file-btn|": "file-operations",
+      "toolbar|button|new-folder-btn|": "file-operations",
+      "toolbar|button|more-actions-btn|": "views-selection-layout",
+      "toolbar|button|copy-to-other-pane-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|move-to-other-pane-btn|": "clipboard-drag-drop-queue",
+      "toolbar|button|view-toggle-btn|": "settings-view-navigation",
+      "toolbar|button|preview-toggle-btn|": "preview",
+      "toolbar|button|settings-btn|": "settings-view-navigation",
+      "other|button|empty-new-folder-btn|": "file-operations",
+      "other|button|empty-new-file-btn|": "file-operations",
+      "other|button|fileview-error-retry|": "settings-view-navigation",
+      "other|button|fileview-error-terminal|": "settings-view-navigation",
+      "other|button|fileview-error-fda|": "settings-view-navigation",
+      "other|button|home-customize-btn|": "home-quick-access-drives",
+      "toolbar|button|dual-pane-secondary-open-here-btn|": "file-operations",
+      "toolbar|button|dual-pane-secondary-browse-btn|": "file-operations",
+      "toolbar|button|dual-pane-secondary-sync-btn|": "views-selection-layout",
+      "other|button|preview-close|": "preview",
+      "utility|button|utility-customize-btn|": "properties-utility",
+      "utility|button|utility-drawer-toggle-btn|": "properties-utility",
+      "utility|button|utility-copy-path-btn|": "properties-utility",
+      "utility|button|utility-copy-name-btn|": "properties-utility",
+      "utility|button|utility-copy-uri-btn|": "properties-utility",
+      "utility|input|perm-ur|checkbox": "properties-utility",
+      "utility|input|perm-uw|checkbox": "properties-utility",
+      "utility|input|perm-ux|checkbox": "properties-utility",
+      "utility|input|perm-gr|checkbox": "properties-utility",
+      "utility|input|perm-gw|checkbox": "properties-utility",
+      "utility|input|perm-gx|checkbox": "properties-utility",
+      "utility|input|perm-or|checkbox": "properties-utility",
+      "utility|input|perm-ow|checkbox": "properties-utility",
+      "utility|input|perm-ox|checkbox": "properties-utility",
+      "utility|input|posix-octal-input|text": "navigation-sidebar-bookmarks",
+      "utility|button|utility-apply-posix-btn|": "properties-utility",
+      "utility|input|attr-readonly|checkbox": "properties-utility",
+      "utility|input|attr-hidden|checkbox": "properties-utility",
+      "utility|input|attr-system|checkbox": "properties-utility",
+      "utility|button|utility-apply-win-btn|": "properties-utility",
+      "utility|select|utility-checksum-algo|": "properties-utility",
+      "utility|button|utility-calc-checksum-btn|": "properties-utility",
+      "utility|textarea|utility-checksum-value|": "properties-utility",
+      "utility|button|utility-copy-checksum-btn|": "properties-utility",
+      "other|button|open-in-new-tab-item|": "tabs-windows",
+      "other|button|show-package-contents-item|": "feedback-desktop-integration",
+      "other|button|open-with-submenu|": "feedback-desktop-integration",
+      "other|button|preview-pdf-item|": "preview",
+      "other|button|paste-into-item|": "clipboard-drag-drop-queue",
+      "other|button|copy-path-item|": "clipboard-drag-drop-queue",
+      "other|button|duplicate-item|": "file-operations",
+      "other|button|batch-rename-item|": "duplicates-batch-rename",
+      "other|button|extract-item|": "archives",
+      "other|button|add-to-bookmarks-item|": "navigation-sidebar-bookmarks",
+      "other|button|change-folder-icon-item|": "settings-view-navigation",
+      "other|button|open-terminal-item|": "feedback-desktop-integration",
+      "other|button|share-item|": "feedback-desktop-integration",
+      "dialog|button|properties-close|": "properties-utility",
+      "dialog|button|properties-tab-general|": "properties-utility",
+      "dialog|button|properties-tab-signatures|": "properties-utility",
+      "dialog|button|properties-tab-details|": "properties-utility",
+      "dialog|button|properties-tab-security|": "properties-utility",
+      "dialog|button|properties-ok|": "properties-utility",
+      "dialog|button|properties-cancel|": "properties-utility",
+      "dialog|button|properties-apply|": "properties-utility",
+      "dialog|button|duplicate-finder-close|": "duplicates-batch-rename",
+      "settings|input|duplicate-finder-min-size|number": "duplicates-batch-rename",
+      "dialog|input|duplicate-finder-include-hidden|checkbox": "duplicates-batch-rename",
+      "dialog|button|duplicate-finder-scan-btn|": "duplicates-batch-rename",
+      "dialog|button|duplicate-finder-select-all|": "duplicates-batch-rename",
+      "dialog|button|duplicate-finder-select-none|": "duplicates-batch-rename",
+      "dialog|button|duplicate-finder-cancel|": "duplicates-batch-rename",
+      "dialog|button|duplicate-finder-export-btn|": "duplicates-batch-rename",
+      "dialog|button|duplicate-finder-delete-btn|": "duplicates-batch-rename",
+      "dialog|button|dialog-cancel|": "file-operations",
+      "dialog|button|dialog-ok|": "file-operations",
+      "dialog|button|compress-options-close|": "archives",
+      "settings|input|compress-archive-name|text": "archives",
+      "settings|select|compress-format|": "archives",
+      "settings|select|compress-level|": "archives",
+      "settings|select|compress-method|": "archives",
+      "settings|select|compress-dictionary|": "archives",
+      "settings|select|compress-solid|": "archives",
+      "settings|select|compress-threads|": "archives",
+      "settings|input|compress-password|password": "archives",
+      "dialog|button|compress-password-toggle|": "archives",
+      "settings|input|compress-password-confirm|password": "archives",
+      "settings|select|compress-encryption-method|": "archives",
+      "dialog|input|compress-encrypt-names|checkbox": "archives",
+      "settings|select|compress-split|": "archives",
+      "dialog|button|compress-options-cancel|": "archives",
+      "dialog|button|compress-options-confirm|": "archives",
+      "dialog|button|extract-close|": "archives",
+      "settings|input|extract-destination-input|text": "archives",
+      "dialog|button|extract-browse-btn|": "archives",
+      "settings|input|extract-password|password": "archives",
+      "dialog|button|extract-password-toggle|": "archives",
+      "dialog|button|extract-cancel|": "archives",
+      "dialog|button|extract-confirm|": "archives",
+      "dialog|button|batch-rename-close|": "duplicates-batch-rename",
+      "settings|select|batch-rename-mode|": "duplicates-batch-rename",
+      "settings|input|batch-rename-find|text": "duplicates-batch-rename",
+      "settings|input|batch-rename-replace|text": "duplicates-batch-rename",
+      "dialog|input|batch-rename-use-regex|checkbox": "duplicates-batch-rename",
+      "settings|input|batch-rename-prefix|text": "duplicates-batch-rename",
+      "settings|input|batch-rename-start|number": "duplicates-batch-rename",
+      "settings|input|batch-rename-new-ext|text": "duplicates-batch-rename",
+      "dialog|button|batch-rename-cancel|": "duplicates-batch-rename",
+      "dialog|button|batch-rename-apply|": "duplicates-batch-rename",
+      "settings|input|settings-search|text": "settings-view-navigation",
+      "settings|button|settings-search-count|": "settings-view-navigation",
+      "settings|button|settings-search-clear|": "settings-view-navigation",
+      "settings|button|settings-close|": "settings-view-navigation",
+      "settings|button|settings-tab-appearance|": "tabs-windows",
+      "settings|button|settings-tab-view|": "tabs-windows",
+      "settings|button|settings-tab-accessibility|": "tabs-windows",
+      "settings|button|settings-tab-startup|": "tabs-windows",
+      "settings|button|settings-tab-data|": "tabs-windows",
+      "settings|button|settings-tab-indexing|": "tabs-windows",
+      "settings|button|settings-tab-advanced|": "tabs-windows",
+      "settings|button|settings-tab-about|": "tabs-windows",
+      "settings|details|settings-quick-actions|": "settings-view-navigation",
+      "settings|input|quick-system-theme-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|quick-hidden-files-toggle|checkbox": "settings-view-navigation",
+      "settings|input|quick-indexer-toggle|checkbox": "settings-startup-data-indexing",
+      "settings|input|liquid-glass-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|system-theme-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|select|theme-select|": "settings-appearance-accessibility",
+      "settings|select|folder-icon-style-select|": "settings-view-navigation",
+      "settings|button|open-theme-editor-btn|": "settings-appearance-accessibility",
+      "settings|input|themed-icons-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|minimize-to-tray-toggle|checkbox": "tabs-windows",
+      "settings|input|show-hidden-files-toggle|checkbox": "settings-view-navigation",
+      "settings|input|enable-git-status-toggle|checkbox": "git-status-integration",
+      "settings|input|git-include-untracked-toggle|checkbox": "git-status-integration",
+      "settings|input|show-file-hover-card-toggle|checkbox": "preview",
+      "settings|input|show-file-checkboxes-toggle|checkbox": "settings-view-navigation",
+      "settings|select|sort-by-select|": "settings-view-navigation",
+      "settings|select|sort-order-select|": "settings-view-navigation",
+      "settings|input|show-utility-dashboard-toggle|checkbox": "properties-utility",
+      "settings|input|enable-auto-checksum-toggle|checkbox": "properties-utility",
+      "settings|select|default-checksum-algo-select|": "properties-utility",
+      "settings|input|enable-search-history-toggle|checkbox": "search-index",
+      "settings|input|max-search-history-input|number": "search-index",
+      "settings|input|max-directory-history-input|number": "settings-startup-data-indexing",
+      "settings|input|show-recent-files-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|show-folder-tree-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|legacy-tree-spacing-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|enable-tabs-toggle|checkbox": "tabs-windows",
+      "settings|input|dual-pane-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|native-menu-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|operation-panel-collapsed-toggle|checkbox": "recovery-cancellation-undo",
+      "settings|input|enable-syntax-highlighting-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|auto-play-videos-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|select|preview-panel-position-select|": "preview",
+      "settings|input|max-preview-size-input|number": "preview",
+      "settings|select|grid-columns-select|": "settings-view-navigation",
+      "settings|input|icon-size-slider|range": "navigation-sidebar-bookmarks",
+      "settings|input|nav-transition-duration-slider|range": "navigation-sidebar-bookmarks",
+      "settings|input|operation-animation-slider|range": "recovery-cancellation-undo",
+      "settings|input|compact-file-info-toggle|checkbox": "settings-view-navigation",
+      "settings|input|show-file-extensions-toggle|checkbox": "settings-view-navigation",
+      "settings|input|confirm-file-operations-toggle|checkbox": "recovery-cancellation-undo",
+      "settings|select|file-conflict-behavior-select|": "recovery-cancellation-undo",
+      "settings|input|max-thumbnail-size-input|number": "preview",
+      "settings|select|thumbnail-quality-select|": "preview",
+      "settings|input|start-on-login-toggle|checkbox": "settings-startup-data-indexing",
+      "settings|input|startup-path-input|text": "navigation-sidebar-bookmarks",
+      "settings|button|browse-startup-path-btn|": "navigation-sidebar-bookmarks",
+      "settings|input|reduce-motion-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|high-contrast-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|use-system-font-size-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|large-text-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|select|ui-density-select|": "settings-appearance-accessibility",
+      "settings|input|bold-text-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|input|reduce-transparency-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|input|visible-focus-toggle|checkbox": "settings-appearance-accessibility",
+      "settings|button|open-settings-folder-btn|": "settings-view-navigation",
+      "settings|button|export-settings-btn|": "settings-view-navigation",
+      "settings|button|import-settings-btn|": "settings-view-navigation",
+      "settings|button|clear-search-history-btn|": "search-index",
+      "settings|button|clear-bookmarks-btn|": "navigation-sidebar-bookmarks",
+      "settings|input|enable-indexer-toggle|checkbox": "settings-startup-data-indexing",
+      "settings|button|rebuild-index-btn|": "settings-startup-data-indexing",
+      "settings|input|global-content-search-toggle|checkbox": "search-index",
+      "settings|input|global-clipboard-toggle|checkbox": "clipboard-drag-drop-queue",
+      "settings|input|auto-check-updates-toggle|checkbox": "settings-startup-data-indexing",
+      "settings|select|update-channel-select|": "settings-startup-data-indexing",
+      "settings|button|native-integration-install-btn|": "settings-advanced-about",
+      "settings|button|native-integration-uninstall-btn|": "settings-advanced-about",
+      "settings|input|disable-hw-accel-toggle|checkbox": "navigation-sidebar-bookmarks",
+      "settings|button|clear-thumbnail-cache-btn|": "preview",
+      "settings|button|open-logs-btn|": "settings-advanced-about",
+      "settings|button|export-diagnostics-btn|": "settings-startup-data-indexing",
+      "settings|input|dangerous-options-toggle|checkbox": "settings-advanced-about",
+      "settings|button|restart-admin-btn|": "settings-advanced-about",
+      "settings|a|about-rosie-link|": "settings-advanced-about",
+      "settings|a|about-lucide-link|": "settings-advanced-about",
+      "settings|a|about-7zip-link|": "settings-advanced-about",
+      "settings|button|about-github-btn|": "git-status-integration",
+      "settings|button|about-help-btn|": "settings-advanced-about",
+      "settings|button|about-licenses-btn|": "settings-advanced-about",
+      "settings|button|about-support-btn|": "settings-advanced-about",
+      "settings|button|about-shortcuts-btn|": "commands-keyboard",
+      "settings|button|start-tour-btn|": "settings-advanced-about",
+      "settings|button|check-updates-btn|": "settings-advanced-about",
+      "settings|button|toggle-update-status-btn|": "settings-advanced-about",
+      "settings|button|reset-settings-btn|": "settings-view-navigation",
+      "settings|button|save-settings-btn|": "settings-view-navigation",
+      "dialog|button|licenses-close|": "settings-advanced-about",
+      "dialog|button|copy-licenses-btn|": "clipboard-drag-drop-queue",
+      "dialog|button|close-licenses-btn|": "settings-advanced-about",
+      "dialog|button|shortcuts-close|": "commands-keyboard",
+      "dialog|button|close-shortcuts-btn|": "commands-keyboard",
+      "other|button|heart-button|": "navigation-sidebar-bookmarks",
+      "dialog|button|quicklook-close|": "preview",
+      "dialog|button|quicklook-open|": "preview",
+      "other|button|more-undo-btn|": "recovery-cancellation-undo",
+      "other|button|more-redo-btn|": "recovery-cancellation-undo",
+      "other|button|zoom-out-btn|": "navigation-sidebar-bookmarks",
+      "other|button|zoom-in-btn|": "navigation-sidebar-bookmarks",
+      "other|button|zoom-reset-btn|": "navigation-sidebar-bookmarks",
+      "dialog|button|theme-editor-close|": "settings-appearance-accessibility",
+      "dialog|input|theme-name-input|text": "settings-appearance-accessibility",
+      "dialog|input|theme-accent-color|color": "settings-appearance-accessibility",
+      "dialog|input|theme-accent-color-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-bg-primary|color": "settings-appearance-accessibility",
+      "dialog|input|theme-bg-primary-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-bg-secondary|color": "settings-appearance-accessibility",
+      "dialog|input|theme-bg-secondary-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-text-primary|color": "settings-appearance-accessibility",
+      "dialog|input|theme-text-primary-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-text-secondary|color": "settings-appearance-accessibility",
+      "dialog|input|theme-text-secondary-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-glass-bg|color": "settings-appearance-accessibility",
+      "dialog|input|theme-glass-bg-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-glass-border|color": "settings-appearance-accessibility",
+      "dialog|input|theme-glass-border-text|text": "settings-appearance-accessibility",
+      "dialog|input|theme-icon-hue|color": "settings-appearance-accessibility",
+      "dialog|input|theme-icon-hue-text|text": "settings-appearance-accessibility",
+      "dialog|button|theme-editor-cancel|": "settings-appearance-accessibility",
+      "dialog|button|theme-editor-save|": "settings-appearance-accessibility",
+      "dialog|button|home-settings-close|": "home-quick-access-drives",
+      "settings|input|home-toggle-quick-access|checkbox": "home-quick-access-drives",
+      "settings|input|home-toggle-recents|checkbox": "home-quick-access-drives",
+      "settings|input|home-toggle-bookmarks|checkbox": "home-quick-access-drives",
+      "settings|input|home-toggle-drives|checkbox": "home-quick-access-drives",
+      "settings|input|home-toggle-disk-usage|checkbox": "home-quick-access-drives",
+      "settings|input|home-toggle-compact|checkbox": "home-quick-access-drives",
+      "dialog|button|home-settings-reset|": "home-quick-access-drives",
+      "dialog|button|home-settings-cancel|": "home-quick-access-drives",
+      "dialog|button|home-settings-save|": "home-quick-access-drives",
+      "dialog|button|folder-icon-close|": "settings-view-navigation",
+      "dialog|button|folder-icon-reset|": "settings-view-navigation",
+      "dialog|button|folder-icon-cancel|": "settings-view-navigation",
+      "dialog|button|support-popup-dismiss|": "settings-advanced-about",
+      "dialog|button|support-popup-yes|": "settings-advanced-about",
+      "dialog|button|tour-prompt-skip|": "settings-advanced-about",
+      "dialog|button|tour-prompt-yes|": "settings-advanced-about",
+      "dialog|button|fda-prompt-never|": "settings-advanced-about",
+      "dialog|button|fda-prompt-later|": "settings-advanced-about",
+      "dialog|button|fda-prompt-open|": "settings-advanced-about",
+      "dialog|button|tour-close|": "settings-advanced-about",
+      "dialog|button|tour-back|": "settings-advanced-about",
+      "dialog|button|tour-skip|": "settings-advanced-about",
+      "dialog|button|tour-next|": "settings-advanced-about",
+      "dialog|input|command-palette-input|text": "commands-keyboard",
+      "other|button|progress-panel-close|": "recovery-cancellation-undo"
+    },
+    "settings": {
+      "system-theme-toggle|useSystemTheme": "settings-appearance-accessibility",
+      "show-hidden-files-toggle|showHiddenFiles": "settings-view-navigation",
+      "enable-git-status-toggle|enableGitStatus": "git-status-integration",
+      "git-include-untracked-toggle|gitIncludeUntracked": "git-status-integration",
+      "show-file-hover-card-toggle|showFileHoverCard": "settings-view-navigation",
+      "show-file-checkboxes-toggle|showFileCheckboxes": "settings-view-navigation",
+      "show-utility-dashboard-toggle|showUtilityDashboard": "settings-view-navigation",
+      "minimize-to-tray-toggle|minimizeToTray": "settings-startup-data-indexing",
+      "start-on-login-toggle|startOnLogin": "settings-startup-data-indexing",
+      "auto-check-updates-toggle|autoCheckUpdates": "settings-startup-data-indexing",
+      "enable-search-history-toggle|enableSearchHistory": "settings-startup-data-indexing",
+      "enable-indexer-toggle|enableIndexer": "settings-startup-data-indexing",
+      "show-recent-files-toggle|showRecentFiles": "settings-startup-data-indexing",
+      "show-folder-tree-toggle|showFolderTree": "settings-view-navigation",
+      "legacy-tree-spacing-toggle|useLegacyTreeSpacing": "settings-view-navigation",
+      "enable-tabs-toggle|enableTabs": "settings-view-navigation",
+      "global-content-search-toggle|globalContentSearch": "settings-startup-data-indexing",
+      "global-clipboard-toggle|globalClipboard": "settings-startup-data-indexing",
+      "enable-syntax-highlighting-toggle|enableSyntaxHighlighting": "settings-view-navigation",
+      "reduce-motion-toggle|reduceMotion": "settings-appearance-accessibility",
+      "high-contrast-toggle|highContrast": "settings-appearance-accessibility",
+      "large-text-toggle|largeText": "settings-view-navigation",
+      "use-system-font-size-toggle|useSystemFontSize": "settings-appearance-accessibility",
+      "bold-text-toggle|boldText": "settings-view-navigation",
+      "visible-focus-toggle|visibleFocus": "settings-appearance-accessibility",
+      "reduce-transparency-toggle|reduceTransparency": "settings-appearance-accessibility",
+      "liquid-glass-toggle|liquidGlassMode": "settings-appearance-accessibility",
+      "themed-icons-toggle|themedIcons": "settings-appearance-accessibility",
+      "disable-hw-accel-toggle|disableHardwareAcceleration": "settings-advanced-about",
+      "confirm-file-operations-toggle|confirmFileOperations": "settings-view-navigation",
+      "auto-play-videos-toggle|autoPlayVideos": "settings-view-navigation",
+      "compact-file-info-toggle|compactFileInfo": "settings-view-navigation",
+      "show-file-extensions-toggle|showFileExtensions": "settings-view-navigation",
+      "dual-pane-toggle|dualPaneEnabled": "settings-view-navigation",
+      "native-menu-toggle|nativeMenuEnabled": "settings-advanced-about",
+      "operation-panel-collapsed-toggle|operationPanelCollapsed": "settings-view-navigation",
+      "enable-auto-checksum-toggle|enableAutoChecksum": "settings-view-navigation",
+      "theme-select|theme": "settings-appearance-accessibility",
+      "sort-by-select|sortBy": "settings-view-navigation",
+      "sort-order-select|sortOrder": "settings-view-navigation",
+      "update-channel-select|updateChannel": "settings-startup-data-indexing",
+      "ui-density-select|uiDensity": "settings-appearance-accessibility",
+      "file-conflict-behavior-select|fileConflictBehavior": "settings-view-navigation",
+      "thumbnail-quality-select|thumbnailQuality": "settings-view-navigation",
+      "preview-panel-position-select|previewPanelPosition": "settings-view-navigation",
+      "grid-columns-select|gridColumns": "settings-view-navigation",
+      "default-checksum-algo-select|defaultChecksumAlgorithm": "settings-view-navigation",
+      "folder-icon-style-select|folderIconStyle": "settings-appearance-accessibility",
+      "max-thumbnail-size-input|maxThumbnailSizeMB": "settings-view-navigation",
+      "max-preview-size-input|maxPreviewSizeMB": "settings-view-navigation",
+      "max-search-history-input|maxSearchHistoryItems": "settings-startup-data-indexing",
+      "max-directory-history-input|maxDirectoryHistoryItems": "settings-startup-data-indexing",
+      "nav-transition-duration-slider|navTransitionDuration": "settings-view-navigation",
+      "operation-animation-slider|operationAnimationDuration": "settings-view-navigation"
+    },
+    "actions": {
+      "open|context-menu|src/index.html:1235:7": "file-operations",
+      "open-in-new-tab|context-menu|src/index.html:1245:7": "file-operations",
+      "show-package-contents|context-menu|src/index.html:1257:7": "file-operations",
+      "preview-pdf|context-menu|src/index.html:1291:7": "preview",
+      "cut|context-menu|src/index.html:1305:7": "clipboard-drag-drop-queue",
+      "copy|context-menu|src/index.html:1316:7": "clipboard-drag-drop-queue",
+      "paste-into|context-menu|src/index.html:1326:7": "clipboard-drag-drop-queue",
+      "copy-path|context-menu|src/index.html:1338:7": "clipboard-drag-drop-queue",
+      "duplicate|context-menu|src/index.html:1349:7": "duplicates-batch-rename",
+      "move-to|context-menu|src/index.html:1372:11": "clipboard-drag-drop-queue",
+      "copy-to|context-menu|src/index.html:1382:11": "clipboard-drag-drop-queue",
+      "batch-rename|context-menu|src/index.html:1401:7": "duplicates-batch-rename",
+      "create-symlink|context-menu|src/index.html:1425:11": "file-operations",
+      "compress|context-menu|src/index.html:1451:11": "archives",
+      "compress|context-menu|src/index.html:1462:11": "archives",
+      "compress|context-menu|src/index.html:1473:11": "archives",
+      "compress-advanced|context-menu|src/index.html:1485:11": "archives",
+      "extract|context-menu|src/index.html:1497:7": "archives",
+      "rename|context-menu|src/index.html:1511:7": "file-operations",
+      "refresh|context-menu|src/index.html:1521:7": "views-selection-layout",
+      "delete|context-menu|src/index.html:1531:7": "file-operations",
+      "add-to-bookmarks|context-menu|src/index.html:1544:7": "navigation-sidebar-bookmarks",
+      "change-folder-icon|context-menu|src/index.html:1556:7": "views-selection-layout",
+      "open-terminal|context-menu|src/index.html:1568:7": "feedback-desktop-integration",
+      "share|context-menu|src/index.html:1579:7": "feedback-desktop-integration",
+      "properties|context-menu|src/index.html:1591:7": "properties-utility",
+      "new-folder|context-menu|src/index.html:1610:7": "views-selection-layout",
+      "new-file|context-menu|src/index.html:1620:7": "views-selection-layout",
+      "paste|context-menu|src/index.html:1631:7": "clipboard-drag-drop-queue",
+      "refresh|context-menu|src/index.html:1642:7": "views-selection-layout",
+      "open-terminal|context-menu|src/index.html:1653:7": "feedback-desktop-integration",
+      "move-to-recent|other|src/rendererContextMenu.ts:560:undefined": "navigation-sidebar-bookmarks",
+      "copy-to-recent|other|src/rendererContextMenu.ts:576:undefined": "navigation-sidebar-bookmarks",
+      "clear-directory|other|src/rendererNavigation.ts:863:12": "file-operations",
+      "copy-signer-field|properties-dialog|src/rendererPropertiesDialog.ts:205:97": "properties-utility",
+      "cancel-folder-size|properties-dialog|src/rendererPropertiesDialog.ts:332:12": "properties-utility",
+      "calc-folder-size|properties-dialog|src/rendererPropertiesDialog.ts:333:12": "properties-utility",
+      "cancel-checksum|properties-dialog|src/rendererPropertiesDialog.ts:420:9": "properties-utility",
+      "calc-checksum|properties-dialog|src/rendererPropertiesDialog.ts:421:12": "properties-utility",
+      "copy-checksum|properties-dialog|src/rendererPropertiesDialog.ts:430:9": "properties-utility",
+      "copy-path|properties-dialog|src/rendererPropertiesDialog.ts:445:103": "clipboard-drag-drop-queue",
+      "clear-search|other|src/rendererSearch.ts:719:14": "search-index",
+      "home|sidebar|src/rendererSidebar.ts:36:undefined": "home-quick-access-drives"
+    },
+    "paletteCommands": {
+      "new-folder": "file-operations",
+      "new-file": "file-operations",
+      "search": "search-index",
+      "refresh": "navigation-sidebar-bookmarks",
+      "go-back": "navigation-sidebar-bookmarks",
+      "go-forward": "navigation-sidebar-bookmarks",
+      "go-up": "navigation-sidebar-bookmarks",
+      "go-home": "navigation-sidebar-bookmarks",
+      "find-duplicates": "duplicates-batch-rename",
+      "settings": "settings-view-navigation",
+      "shortcuts": "commands-keyboard",
+      "select-all": "clipboard-drag-drop-queue",
+      "copy": "clipboard-drag-drop-queue",
+      "cut": "clipboard-drag-drop-queue",
+      "paste": "clipboard-drag-drop-queue",
+      "delete": "file-operations",
+      "rename": "file-operations",
+      "grid-view": "views-selection-layout",
+      "list-view": "views-selection-layout",
+      "column-view": "views-selection-layout",
+      "toggle-preview": "preview",
+      "toggle-sidebar": "navigation-sidebar-bookmarks",
+      "new-tab": "tabs-windows"
+    },
+    "shortcuts": {
+      "command-palette": "commands-keyboard",
+      "settings": "settings-view-navigation",
+      "shortcuts": "commands-keyboard",
+      "search": "search-index",
+      "global-search": "search-index",
+      "toggle-sidebar": "navigation-sidebar-bookmarks",
+      "go-back": "navigation-sidebar-bookmarks",
+      "go-forward": "navigation-sidebar-bookmarks",
+      "go-up": "navigation-sidebar-bookmarks",
+      "go-home": "navigation-sidebar-bookmarks",
+      "new-tab": "tabs-windows",
+      "close-tab": "tabs-windows",
+      "next-tab": "tabs-windows",
+      "prev-tab": "tabs-windows",
+      "new-window": "tabs-windows",
+      "new-folder": "file-operations",
+      "new-file": "file-operations",
+      "copy": "clipboard-drag-drop-queue",
+      "cut": "clipboard-drag-drop-queue",
+      "paste": "clipboard-drag-drop-queue",
+      "select-all": "clipboard-drag-drop-queue",
+      "undo": "recovery-cancellation-undo",
+      "redo": "recovery-cancellation-undo",
+      "zoom-in": "feedback-desktop-integration",
+      "zoom-out": "feedback-desktop-integration",
+      "zoom-reset": "feedback-desktop-integration",
+      "toggle-hidden-files": "views-selection-layout",
+      "properties": "properties-utility",
+      "restore-closed-tab": "tabs-windows",
+      "focus-address-bar": "navigation-sidebar-bookmarks",
+      "toggle-preview-panel": "preview"
+    },
+    "nativeRegistrations": {
+      "directory|get_directory_contents": "navigation-sidebar-bookmarks",
+      "directory|cancel_directory_contents": "navigation-sidebar-bookmarks",
+      "directory|get_drives": "home-quick-access-drives",
+      "directory|get_drive_info": "home-quick-access-drives",
+      "directory|get_home_directory": "home-quick-access-drives",
+      "directory|get_special_directory": "home-quick-access-drives",
+      "directory|get_disk_space": "home-quick-access-drives",
+      "directory|calculate_folder_size": "navigation-sidebar-bookmarks",
+      "directory|cancel_folder_size_calculation": "navigation-sidebar-bookmarks",
+      "file_operations|open_file": "file-operations",
+      "file_operations|create_folder": "file-operations",
+      "file_operations|create_file": "file-operations",
+      "file_operations|delete_item": "file-operations",
+      "file_operations|trash_item": "file-operations",
+      "file_operations|open_trash": "file-operations",
+      "file_operations|rename_item": "file-operations",
+      "file_operations|copy_items": "file-operations",
+      "file_operations|move_items": "file-operations",
+      "file_operations|cancel_file_operation": "file-operations",
+      "recovery|list_transfer_recovery": "recovery-cancellation-undo",
+      "recovery|acknowledge_transfer_recovery": "recovery-cancellation-undo",
+      "file_operations|get_item_properties": "properties-utility",
+      "code_signature|get_code_signature": "properties-utility",
+      "file_operations|set_permissions": "properties-utility",
+      "file_operations|set_attributes": "properties-utility",
+      "file_operations|read_file_content": "file-operations",
+      "file_operations|get_file_data_url": "file-operations",
+      "file_operations|batch_rename": "duplicates-batch-rename",
+      "file_operations|create_symlink": "file-operations",
+      "file_operations|resolve_shortcut": "file-operations",
+      "file_operations|set_clipboard": "clipboard-drag-drop-queue",
+      "file_operations|get_clipboard": "clipboard-drag-drop-queue",
+      "file_operations|get_system_clipboard_data": "clipboard-drag-drop-queue",
+      "file_operations|get_system_clipboard_files": "clipboard-drag-drop-queue",
+      "file_operations|write_to_system_clipboard": "clipboard-drag-drop-queue",
+      "file_operations|set_drag_data": "clipboard-drag-drop-queue",
+      "file_operations|get_drag_data": "clipboard-drag-drop-queue",
+      "file_operations|clear_drag_data": "clipboard-drag-drop-queue",
+      "search|search_files": "search-index",
+      "search|search_files_content": "search-index",
+      "search|search_files_content_global": "search-index",
+      "search|cancel_search": "search-index",
+      "search|search_index": "search-index",
+      "search|rebuild_index": "search-index",
+      "search|get_index_status": "search-index",
+      "archive|compress_files": "archives",
+      "archive|extract_archive": "archives",
+      "archive|cancel_archive_operation": "archives",
+      "archive|list_archive_contents": "archives",
+      "archive|get_embedded_office_thumbnail": "preview",
+      "settings|get_settings": "settings-view-navigation",
+      "settings|save_settings": "settings-view-navigation",
+      "settings|reset_settings": "settings-view-navigation",
+      "settings|get_settings_path": "settings-view-navigation",
+      "settings|get_home_settings": "home-quick-access-drives",
+      "settings|save_home_settings": "home-quick-access-drives",
+      "settings|reset_home_settings": "home-quick-access-drives",
+      "settings|get_home_settings_path": "home-quick-access-drives",
+      "system|get_platform": "file-operations",
+      "system|get_system_accent_color": "file-operations",
+      "system|get_system_text_scale": "file-operations",
+      "system|is_dev_mode": "settings-advanced-about",
+      "system|is_mas": "settings-advanced-about",
+      "system|is_flatpak": "settings-advanced-about",
+      "system|is_snap": "settings-advanced-about",
+      "system|is_ms_store": "settings-advanced-about",
+      "system|is_msi": "file-operations",
+      "system|minimize_window": "tabs-windows",
+      "system|maximize_window": "tabs-windows",
+      "system|close_window": "tabs-windows",
+      "system|open_new_window": "tabs-windows",
+      "system|set_zoom_level": "tabs-windows",
+      "system|get_zoom_level": "tabs-windows",
+      "system|open_terminal": "feedback-desktop-integration",
+      "system|get_app_version": "settings-advanced-about",
+      "system|relaunch_app": "file-operations",
+      "system|get_licenses": "settings-advanced-about",
+      "system|get_logs_path": "settings-advanced-about",
+      "system|open_logs_folder": "settings-advanced-about",
+      "system|export_diagnostics": "settings-advanced-about",
+      "system|get_log_file_content": "file-operations",
+      "system|share_items": "feedback-desktop-integration",
+      "system|set_autostart": "settings-advanced-about",
+      "system|get_autostart": "settings-advanced-about",
+      "system|check_full_disk_access": "feedback-desktop-integration",
+      "system|request_full_disk_access": "feedback-desktop-integration",
+      "system|get_open_with_apps": "feedback-desktop-integration",
+      "system|open_file_with_app": "feedback-desktop-integration",
+      "system|launch_desktop_entry": "feedback-desktop-integration",
+      "system|get_native_integration_status": "feedback-desktop-integration",
+      "system|install_native_integration": "feedback-desktop-integration",
+      "system|uninstall_native_integration": "feedback-desktop-integration",
+      "elevated|elevated_copy": "clipboard-drag-drop-queue",
+      "elevated|elevated_move": "clipboard-drag-drop-queue",
+      "elevated|elevated_delete": "clipboard-drag-drop-queue",
+      "elevated|elevated_rename": "clipboard-drag-drop-queue",
+      "elevated|elevated_copy_batch": "clipboard-drag-drop-queue",
+      "elevated|elevated_move_batch": "clipboard-drag-drop-queue",
+      "elevated|elevated_delete_batch": "clipboard-drag-drop-queue",
+      "elevated|restart_as_admin": "clipboard-drag-drop-queue",
+      "thumbnails|get_cached_thumbnail": "preview",
+      "thumbnails|save_cached_thumbnail": "preview",
+      "thumbnails|clear_thumbnail_cache": "preview",
+      "thumbnails|get_thumbnail_cache_size": "preview",
+      "watcher|watch_directory": "recovery-cancellation-undo",
+      "watcher|unwatch_directory": "recovery-cancellation-undo",
+      "platform|get_git_status": "git-status-integration",
+      "platform|get_git_branch": "git-status-integration",
+      "file_operations|calculate_checksum": "properties-utility",
+      "file_operations|cancel_checksum_calculation": "properties-utility",
+      "file_operations|find_duplicate_files": "duplicates-batch-rename",
+      "undo|undo_action": "recovery-cancellation-undo",
+      "undo|redo_action": "recovery-cancellation-undo",
+      "undo|get_undo_redo_state": "recovery-cancellation-undo",
+      "window_snap|set_snap_overlay_bounds": "tabs-windows"
+    },
+    "rendererInvocations": {
+      "set_snap_overlay_bounds|src/rendererSnapLayout.ts:22": "tabs-windows",
+      "get_home_settings|src/tauri-api.ts:298": "home-quick-access-drives",
+      "save_home_settings|src/tauri-api.ts:328": "home-quick-access-drives",
+      "get_settings|src/tauri-api.ts:363": "settings-view-navigation",
+      "save_settings|src/tauri-api.ts:381": "settings-view-navigation",
+      "save_settings|src/tauri-api.ts:416": "settings-view-navigation",
+      "get_platform|src/tauri-api.ts:467": "feedback-desktop-integration",
+      "cancel_directory_contents|src/tauri-api.ts:725": "navigation-sidebar-bookmarks",
+      "get_home_directory|src/tauri-api.ts:755": "home-quick-access-drives",
+      "get_special_directory|src/tauri-api.ts:758": "home-quick-access-drives",
+      "open_file|src/tauri-api.ts:764": "file-operations",
+      "minimize_window|src/tauri-api.ts:775": "tabs-windows",
+      "maximize_window|src/tauri-api.ts:776": "tabs-windows",
+      "close_window|src/tauri-api.ts:777": "tabs-windows",
+      "open_new_window|src/tauri-api.ts:778": "tabs-windows",
+      "set_autostart|src/tauri-api.ts:779": "settings-advanced-about",
+      "get_autostart|src/tauri-api.ts:782": "settings-advanced-about",
+      "create_folder|src/tauri-api.ts:790": "file-operations",
+      "create_file|src/tauri-api.ts:798": "file-operations",
+      "delete_item|src/tauri-api.ts:804": "file-operations",
+      "trash_item|src/tauri-api.ts:805": "file-operations",
+      "open_trash|src/tauri-api.ts:806": "file-operations",
+      "rename_item|src/tauri-api.ts:809": "file-operations",
+      "set_permissions|src/tauri-api.ts:871": "properties-utility",
+      "set_attributes|src/tauri-api.ts:872": "properties-utility",
+      "get_settings|src/tauri-api.ts:875": "settings-view-navigation",
+      "reset_settings|src/tauri-api.ts:953": "settings-view-navigation",
+      "relaunch_app|src/tauri-api.ts:954": "feedback-desktop-integration",
+      "get_settings_path|src/tauri-api.ts:955": "settings-view-navigation",
+      "get_home_settings|src/tauri-api.ts:958": "home-quick-access-drives",
+      "reset_home_settings|src/tauri-api.ts:1048": "home-quick-access-drives",
+      "get_home_settings_path|src/tauri-api.ts:1049": "home-quick-access-drives",
+      "set_clipboard|src/tauri-api.ts:1051": "clipboard-drag-drop-queue",
+      "get_clipboard|src/tauri-api.ts:1055": "clipboard-drag-drop-queue",
+      "get_system_clipboard_data|src/tauri-api.ts:1065": "clipboard-drag-drop-queue",
+      "get_system_clipboard_files|src/tauri-api.ts:1080": "clipboard-drag-drop-queue",
+      "write_to_system_clipboard|src/tauri-api.ts:1087": "clipboard-drag-drop-queue",
+      "set_drag_data|src/tauri-api.ts:1102": "clipboard-drag-drop-queue",
+      "get_drag_data|src/tauri-api.ts:1105": "clipboard-drag-drop-queue",
+      "clear_drag_data|src/tauri-api.ts:1112": "clipboard-drag-drop-queue",
+      "open_terminal|src/tauri-api.ts:1250": "feedback-desktop-integration",
+      "restart_as_admin|src/tauri-api.ts:1251": "clipboard-drag-drop-queue",
+      "elevated_copy|src/tauri-api.ts:1253": "clipboard-drag-drop-queue",
+      "elevated_move|src/tauri-api.ts:1255": "clipboard-drag-drop-queue",
+      "elevated_delete|src/tauri-api.ts:1256": "clipboard-drag-drop-queue",
+      "elevated_rename|src/tauri-api.ts:1258": "clipboard-drag-drop-queue",
+      "elevated_delete_batch|src/tauri-api.ts:1279": "clipboard-drag-drop-queue",
+      "resolve_shortcut|src/tauri-api.ts:1282": "file-operations",
+      "read_file_content|src/tauri-api.ts:1290": "file-operations",
+      "get_file_data_url|src/tauri-api.ts:1305": "file-operations",
+      "get_licenses|src/tauri-api.ts:1316": "settings-advanced-about",
+      "get_platform|src/tauri-api.ts:1326": "feedback-desktop-integration",
+      "get_app_version|src/tauri-api.ts:1334": "settings-advanced-about",
+      "get_system_accent_color|src/tauri-api.ts:1335": "settings-appearance-accessibility",
+      "is_mas|src/tauri-api.ts:1336": "settings-advanced-about",
+      "is_flatpak|src/tauri-api.ts:1337": "settings-advanced-about",
+      "is_ms_store|src/tauri-api.ts:1338": "settings-advanced-about",
+      "is_dev_mode|src/tauri-api.ts:1339": "settings-advanced-about",
+      "get_system_text_scale|src/tauri-api.ts:1340": "settings-appearance-accessibility",
+      "check_full_disk_access|src/tauri-api.ts:1343": "feedback-desktop-integration",
+      "request_full_disk_access|src/tauri-api.ts:1349": "feedback-desktop-integration",
+      "get_app_version|src/tauri-api.ts:1358": "settings-advanced-about",
+      "is_flatpak|src/tauri-api.ts:1359": "settings-advanced-about",
+      "is_mas|src/tauri-api.ts:1360": "settings-advanced-about",
+      "is_ms_store|src/tauri-api.ts:1361": "settings-advanced-about",
+      "is_msi|src/tauri-api.ts:1362": "feedback-desktop-integration",
+      "undo_action|src/tauri-api.ts:1594": "recovery-cancellation-undo",
+      "redo_action|src/tauri-api.ts:1604": "recovery-cancellation-undo",
+      "get_undo_redo_state|src/tauri-api.ts:1614": "recovery-cancellation-undo",
+      "cancel_search|src/tauri-api.ts:1638": "search-index",
+      "rebuild_index|src/tauri-api.ts:1639": "search-index",
+      "get_index_status|src/tauri-api.ts:1642": "search-index",
+      "compress_files|src/tauri-api.ts:1667": "archives",
+      "extract_archive|src/tauri-api.ts:1677": "archives",
+      "cancel_archive_operation|src/tauri-api.ts:1685": "archives",
+      "cancel_file_operation|src/tauri-api.ts:1718": "file-operations",
+      "set_zoom_level|src/tauri-api.ts:1755": "tabs-windows",
+      "get_zoom_level|src/tauri-api.ts:1758": "tabs-windows",
+      "watch_directory|src/tauri-api.ts:1778": "recovery-cancellation-undo",
+      "unwatch_directory|src/tauri-api.ts:1797": "recovery-cancellation-undo",
+      "cancel_folder_size_calculation|src/tauri-api.ts:1822": "navigation-sidebar-bookmarks",
+      "cancel_checksum_calculation|src/tauri-api.ts:1896": "properties-utility",
+      "get_git_branch|src/tauri-api.ts:1928": "git-status-integration",
+      "get_embedded_office_thumbnail|src/tauri-api.ts:1961": "preview",
+      "get_cached_thumbnail|src/tauri-api.ts:1995": "preview",
+      "save_cached_thumbnail|src/tauri-api.ts:2008": "preview",
+      "clear_thumbnail_cache|src/tauri-api.ts:2016": "preview",
+      "get_thumbnail_cache_size|src/tauri-api.ts:2020": "preview",
+      "get_logs_path|src/tauri-api.ts:2028": "settings-advanced-about",
+      "open_logs_folder|src/tauri-api.ts:2029": "settings-advanced-about",
+      "export_diagnostics|src/tauri-api.ts:2032": "settings-advanced-about",
+      "get_log_file_content|src/tauri-api.ts:2043": "feedback-desktop-integration",
+      "get_open_with_apps|src/tauri-api.ts:2052": "feedback-desktop-integration",
+      "open_file_with_app|src/tauri-api.ts:2065": "feedback-desktop-integration",
+      "create_symlink|src/tauri-api.ts:2085": "file-operations",
+      "share_items|src/tauri-api.ts:2086": "feedback-desktop-integration",
+      "launch_desktop_entry|src/tauri-api.ts:2087": "feedback-desktop-integration",
+      "install_native_integration|src/tauri-api.ts:2101": "feedback-desktop-integration",
+      "uninstall_native_integration|src/tauri-api.ts:2102": "feedback-desktop-integration"
+    }
+  },
+  "evidenceCapture": {
+    "recordsPath": "target/e2e/v3-parity-candidate-evidence.json",
+    "allowedRunners": {
+      "v4-headless": "target/e2e/app-artifact.json",
+      "v4-core": "target/e2e/core-artifact.json"
+    },
+    "candidateBinding": "The capture command runs the approved runner and binds its passing scenario records to the exact current candidate source fingerprint, artifact digest, and actual host.",
+    "historicalArtifactsCount": false
+  },
+  "unresolvedInputs": {
+    "unkeyedControlCounts": {
+      "settings": 13,
+      "toolbar": 3,
+      "utility": 0,
+      "dialog": 6,
+      "other": 28
+    },
+    "dynamicDataActionOccurrences": [
+      {
+        "value": null,
+        "expression": "${item.action}",
+        "tag": "input",
+        "id": null,
+        "role": null,
+        "context": "other",
+        "syntax": "markup-attribute",
+        "source": {
+          "path": "src/home.ts",
+          "line": 936,
+          "column": 9
+        }
+      },
+      {
+        "value": null,
+        "expression": "item.action",
+        "tag": null,
+        "id": null,
+        "role": null,
+        "context": "sidebar",
+        "syntax": "dataset.action dynamic assignment",
+        "source": {
+          "path": "src/rendererSidebar.ts",
+          "line": 63
+        }
+      }
+    ],
+    "dynamicRendererInvocationCount": 1,
+    "note": "These entries cannot be assigned to an exact stable input key by the current static parser; each remains open until classified and exercised.",
+    "status": "open"
+  },
+  "candidateOnlyInputs": {
+    "shortcutIds": [],
+    "paletteIds": [
+      "close-tab",
+      "next-tab",
+      "prev-tab",
+      "restore-closed-tab",
+      "undo",
+      "redo",
+      "toggle-hidden-files",
+      "properties",
+      "focus-address-bar",
+      "toggle-preview-panel"
+    ],
+    "note": "New v4 inputs do not establish v3 parity by themselves; each requires explicit review/mapping and behavior evidence.",
+    "status": "open"
+  }
+}

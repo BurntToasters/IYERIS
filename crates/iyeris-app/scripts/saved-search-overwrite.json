@@ -1,0 +1,23 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.0, "type": "tap", "key": "search-history-toggle" },
+    { "t": 1.1, "type": "tap", "key": "search-regex" },
+    { "t": 1.4, "type": "tap", "key": "file-search-field" },
+    { "t": 1.5, "type": "type", "text": "^overwrite-new-.*[.]txt$", "every": 0.01 },
+    { "t": 2.1, "type": "tap", "key": "search-filter-open" },
+    { "t": 2.4, "type": "tap", "key": "search-filter-type-documents" },
+    { "t": 2.7, "type": "tap", "key": "search-filter-size-min" },
+    { "t": 2.8, "type": "type", "text": "1", "every": 0.02 },
+    { "t": 3.1, "type": "tap", "key": "search-filter-size-min-unit-kb" },
+    { "t": 3.4, "type": "tap", "key": "search-filter-apply" },
+    { "t": 3.8, "type": "key", "name": "Enter" },
+    { "t": 5.2, "type": "tap", "key": "search-save" },
+    { "t": 5.5, "type": "tap", "key": "saved-search-name" },
+    { "t": 5.6, "type": "key", "name": "a", "cmd": true },
+    { "t": 5.7, "type": "type", "text": "replaceable query", "every": 0.015 },
+    { "t": 6.2, "type": "tap", "key": "saved-search-name-save" },
+    { "t": 6.7, "type": "tap", "key": "search-filter-open" },
+    { "t": 8.5, "type": "mark", "name": "done" }
+  ]
+}

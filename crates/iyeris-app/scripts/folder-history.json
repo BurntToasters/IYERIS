@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "entry-Project" },
+    { "t": 1.1, "type": "tap", "key": "entry-Project" },
+    { "t": 1.5, "type": "tap", "key": "nav-up" },
+    { "t": 1.8, "type": "tap", "key": "nav-back" },
+    { "t": 2.1, "type": "tap", "key": "nav-forward" },
+    { "t": 2.5, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,7 +1,7 @@
 //! Fixture tree with known contents, plus the directory walk used for checks
 //! and for the artifact's `tree` section.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path};
 
@@ -68,6 +68,22 @@ pub fn expected_duplicate_groups() -> Vec<(u64, Vec<String>)> {
         .collect();
     groups.sort();
     groups
+}
+
+/// Expected sorted names of the direct children of the fixture `source` tree.
+pub fn source_children() -> Vec<String> {
+    let mut names = BTreeSet::new();
+    for (rel, _) in FILES {
+        if let Some(first) = rel.split('/').next() {
+            names.insert(first.to_string());
+        }
+    }
+    for dir in DIRS {
+        if let Some(first) = dir.split('/').next() {
+            names.insert(first.to_string());
+        }
+    }
+    names.into_iter().collect()
 }
 
 /// One fixture path in the artifact tree.

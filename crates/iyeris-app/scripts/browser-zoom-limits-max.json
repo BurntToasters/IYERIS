@@ -1,0 +1,15 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "=", "cmd": true },
+    { "t": 1.2, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 1.6, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 2.0, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 2.4, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 2.8, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 3.2, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 3.6, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 4.0, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 4.4, "type": "tap", "key": "zoom-in-btn" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

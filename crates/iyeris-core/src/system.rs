@@ -4,7 +4,16 @@
 //! glue (windows, tray, menus, dock, autostart and dialogs) is not ported.
 //! The host supplies directories through `PathProvider`, the log directory
 //! and bundled license lookups as parameters, and the app version explicitly.
+//!
+//! # Failure modes
+//!
+//! Public functions return `CoreError::Message` with the v3 text: path
+//! validation, a missing or failing helper (terminal, share sheet, `open`,
+//! `xdg-open`, desktop entries), unreadable logs or licenses, and registry or
+//! file errors while installing shell integration. Platforms without a
+//! feature return a "not supported on this platform" message.
 
+use crate::error::CoreError;
 #[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::fs;
@@ -420,7 +429,13 @@ pub fn get_platform() -> String {
     }
 }
 
-pub async fn get_system_accent_color() -> Result<serde_json::Value, String> {
+pub async fn get_system_accent_color() -> Result<serde_json::Value, CoreError> {
+    get_system_accent_color_str_err()
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_system_accent_color_str_err() -> Result<serde_json::Value, String> {
     tokio::task::spawn_blocking(get_system_accent_color_sync)
         .await
         .map_err(|error| error.to_string())?
@@ -669,7 +684,13 @@ pub fn is_msi() -> bool {
     }
 }
 
-pub async fn open_terminal(dir_path: String) -> Result<(), String> {
+pub async fn open_terminal(dir_path: String) -> Result<(), CoreError> {
+    open_terminal_str_err(dir_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn open_terminal_str_err(dir_path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || open_terminal_sync(dir_path))
         .await
         .map_err(|e| e.to_string())?
@@ -793,6 +814,15 @@ pub type BundledAssetLookup = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>
 pub async fn get_licenses(
     resource_dir: Option<PathBuf>,
     bundled_asset: BundledAssetLookup,
+) -> Result<String, CoreError> {
+    get_licenses_str_err(resource_dir, bundled_asset)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_licenses_str_err(
+    resource_dir: Option<PathBuf>,
+    bundled_asset: BundledAssetLookup,
 ) -> Result<String, String> {
     tokio::task::spawn_blocking(move || get_licenses_sync(resource_dir, bundled_asset))
         .await
@@ -895,11 +925,21 @@ fn get_licenses_sync(
         .map_err(|e| format!("Failed to encode merged licenses payload: {e}"))
 }
 
-pub fn get_logs_path(log_dir: &Path) -> Result<String, String> {
+pub fn get_logs_path(log_dir: &Path) -> Result<String, CoreError> {
+    get_logs_path_str_err(log_dir).map_err(CoreError::Message)
+}
+
+fn get_logs_path_str_err(log_dir: &Path) -> Result<String, String> {
     Ok(log_dir.to_string_lossy().to_string())
 }
 
-pub async fn open_logs_folder(log_dir: PathBuf) -> Result<(), String> {
+pub async fn open_logs_folder(log_dir: PathBuf) -> Result<(), CoreError> {
+    open_logs_folder_str_err(log_dir)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn open_logs_folder_str_err(log_dir: PathBuf) -> Result<(), String> {
     tokio::task::spawn_blocking(move || open_logs_folder_sync(log_dir))
         .await
         .map_err(|error| error.to_string())?
@@ -1029,7 +1069,11 @@ pub fn diagnostics_export_result(path: Option<PathBuf>) -> DiagnosticsExportResu
     }
 }
 
-pub fn write_diagnostics_file(path: &Path, content: &str) -> Result<(), String> {
+pub fn write_diagnostics_file(path: &Path, content: &str) -> Result<(), CoreError> {
+    write_diagnostics_file_str_err(path, content).map_err(CoreError::Message)
+}
+
+fn write_diagnostics_file_str_err(path: &Path, content: &str) -> Result<(), String> {
     if content.len() as u64 > MAX_DIAGNOSTICS_BYTES {
         return Err("Diagnostics file exceeds size limit".to_string());
     }
@@ -1079,6 +1123,13 @@ pub fn write_diagnostics_file(path: &Path, content: &str) -> Result<(), String> 
 pub fn export_diagnostics_content(
     paths: &dyn PathProvider,
     app_version: &str,
+) -> Result<String, CoreError> {
+    export_diagnostics_content_str_err(paths, app_version).map_err(CoreError::Message)
+}
+
+fn export_diagnostics_content_str_err(
+    paths: &dyn PathProvider,
+    app_version: &str,
 ) -> Result<String, String> {
     let settings_summary = match paths.app_data_dir() {
         Ok(dir) => {
@@ -1118,7 +1169,13 @@ pub fn export_diagnostics_content(
     Ok(content)
 }
 
-pub async fn get_log_file_content(log_dir: PathBuf) -> Result<String, String> {
+pub async fn get_log_file_content(log_dir: PathBuf) -> Result<String, CoreError> {
+    get_log_file_content_str_err(log_dir)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_log_file_content_str_err(log_dir: PathBuf) -> Result<String, String> {
     tokio::task::spawn_blocking(move || get_log_file_content_sync(log_dir))
         .await
         .map_err(|error| error.to_string())?
@@ -1157,7 +1214,13 @@ fn get_log_file_content_sync(log_dir: PathBuf) -> Result<String, String> {
     Ok(content)
 }
 
-pub async fn share_items(file_paths: Vec<String>) -> Result<(), String> {
+pub async fn share_items(file_paths: Vec<String>) -> Result<(), CoreError> {
+    share_items_str_err(file_paths)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn share_items_str_err(file_paths: Vec<String>) -> Result<(), String> {
     tokio::task::spawn_blocking(move || share_items_sync(file_paths))
         .await
         .map_err(|error| error.to_string())?
@@ -1211,7 +1274,13 @@ fn share_items_sync(file_paths: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn check_full_disk_access() -> Result<bool, String> {
+pub async fn check_full_disk_access() -> Result<bool, CoreError> {
+    check_full_disk_access_str_err()
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn check_full_disk_access_str_err() -> Result<bool, String> {
     tokio::task::spawn_blocking(check_full_disk_access_sync)
         .await
         .map_err(|error| error.to_string())?
@@ -1238,7 +1307,13 @@ fn check_full_disk_access_sync() -> Result<bool, String> {
     }
 }
 
-pub async fn request_full_disk_access() -> Result<(), String> {
+pub async fn request_full_disk_access() -> Result<(), CoreError> {
+    request_full_disk_access_str_err()
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn request_full_disk_access_str_err() -> Result<(), String> {
     tokio::task::spawn_blocking(request_full_disk_access_sync)
         .await
         .map_err(|error| error.to_string())?
@@ -1254,7 +1329,13 @@ fn request_full_disk_access_sync() -> Result<(), String> {
     Ok(())
 }
 
-pub async fn get_open_with_apps(file_path: String) -> Result<Vec<serde_json::Value>, String> {
+pub async fn get_open_with_apps(file_path: String) -> Result<Vec<serde_json::Value>, CoreError> {
+    get_open_with_apps_str_err(file_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_open_with_apps_str_err(file_path: String) -> Result<Vec<serde_json::Value>, String> {
     tokio::task::spawn_blocking(move || get_open_with_apps_sync(file_path))
         .await
         .map_err(|e| e.to_string())?
@@ -1300,7 +1381,13 @@ fn get_open_with_apps_sync(file_path: String) -> Result<Vec<serde_json::Value>, 
     }
 }
 
-pub async fn open_file_with_app(file_path: String, app_id: String) -> Result<(), String> {
+pub async fn open_file_with_app(file_path: String, app_id: String) -> Result<(), CoreError> {
+    open_file_with_app_str_err(file_path, app_id)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn open_file_with_app_str_err(file_path: String, app_id: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || open_file_with_app_sync(file_path, app_id))
         .await
         .map_err(|e| e.to_string())?
@@ -1412,7 +1499,13 @@ fn open_file_with_app_sync(file_path: String, app_id: String) -> Result<(), Stri
     }
 }
 
-pub async fn launch_desktop_entry(file_path: String) -> Result<(), String> {
+pub async fn launch_desktop_entry(file_path: String) -> Result<(), CoreError> {
+    launch_desktop_entry_str_err(file_path)
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn launch_desktop_entry_str_err(file_path: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || launch_desktop_entry_sync(file_path))
         .await
         .map_err(|e| e.to_string())?
@@ -1520,7 +1613,13 @@ fn validate_native_integration_exe_path(exe: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn get_native_integration_status() -> Result<serde_json::Value, String> {
+pub async fn get_native_integration_status() -> Result<serde_json::Value, CoreError> {
+    get_native_integration_status_str_err()
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn get_native_integration_status_str_err() -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
         let installed =
@@ -1577,7 +1676,13 @@ pub async fn get_native_integration_status() -> Result<serde_json::Value, String
     }))
 }
 
-pub async fn install_native_integration() -> Result<(), String> {
+pub async fn install_native_integration() -> Result<(), CoreError> {
+    install_native_integration_str_err()
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn install_native_integration_str_err() -> Result<(), String> {
     tokio::task::spawn_blocking(install_native_integration_sync)
         .await
         .map_err(|e| e.to_string())?
@@ -1668,7 +1773,13 @@ fn install_native_integration_sync() -> Result<(), String> {
     }
 }
 
-pub async fn uninstall_native_integration() -> Result<(), String> {
+pub async fn uninstall_native_integration() -> Result<(), CoreError> {
+    uninstall_native_integration_str_err()
+        .await
+        .map_err(CoreError::Message)
+}
+
+async fn uninstall_native_integration_str_err() -> Result<(), String> {
     tokio::task::spawn_blocking(uninstall_native_integration_sync)
         .await
         .map_err(|e| e.to_string())?

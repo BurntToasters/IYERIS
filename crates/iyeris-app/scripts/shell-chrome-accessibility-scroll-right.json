@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.6, "type": "scroll", "key": "file-list-viewport", "dx": -200, "dur": 0.4 },
+    { "t": 2.8, "type": "mark", "name": "done" }
+  ]
+}

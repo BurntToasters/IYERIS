@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.7, "type": "scroll", "key": "file-list-viewport", "dx": -1200, "dur": 0.4 },
+    { "t": 1.5, "type": "drag", "key": "resize-modified", "dx": -20, "dur": 0.25 },
+    { "t": 2.4, "type": "scroll", "key": "file-list-viewport", "dx": -1200, "dur": 0.4 },
+    { "t": 4.2, "type": "mark", "name": "done" }
+  ]
+}

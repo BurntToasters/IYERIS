@@ -1,10 +1,14 @@
 # IYERIS 4 Progress Tracker
 
 IYERIS 4 replaces the Tauri webview app with a native Rust application. The UI is built on
-[Rune](https://github.com/anomalyco/rune). The 3.2.x line on `main` is the last IYERIS 3 release
-series and receives fixes only. This file tracks progress on the `next-4.0.0` branch.
+[Rune](https://github.com/anomalyco/rune). The 3.2.x line is the last IYERIS 3 release series and
+receives fixes only, on a `3.2.x` branch cut from `main`. This file tracks v4 progress on the
+`next-4.0.0` branch.
 
 Status legend: `[ ]` not started, `[~]` in progress, `[x]` done, `[!]` blocked.
+
+The [v3 parity audit](docs/V3-PARITY.md) tracks differences in user-visible behavior across
+these milestones. The comparison currently uses the locally available v3.1.0 source.
 
 ## Decisions
 
@@ -46,7 +50,10 @@ src/, src-tauri/      3.x code, kept as reference until Phase 6
   README". No crates.io package needed an age override.
 - Bump command: same tool and flags with the new rev; the tool now accepts a manifest that gained
   dependencies (it falls back to the existing `Cargo.lock` as the baseline).
-- Toolchain: Rune pins Rust 1.99.1, edition 2024, resolver 3. This repo pins 1.99.1 as well.
+- Toolchain: Rune pins Rust 1.99.1, edition 2024, resolver 3. This repo pins 1.99.1 as well and
+  uses resolver 3 in the root `Cargo.toml`, but keeps `edition = "2021"` for the workspace members:
+  edition 2024 changes tail-expression temporary drop order, which could change lock-guard
+  lifetimes compared with the v3 reference code. Move to edition 2024 once the port is settled.
 - Docs to read at the pinned rev (in `~/.cargo/git/checkouts/rune-*`): `examples/hello`,
   `crates/rune/README.md` (`examples/README.md` does not exist at this rev),
   `crates/rune-kit/README.md`, `AGENTS.md`.
@@ -77,10 +84,9 @@ Milestone A (local, uses only crates already in `src-tauri/Cargo.lock`):
 
 Known issues carried over from 3.x:
 
-- [ ] Undo of a copy fails with "Recovery record was not found" once a later operation has
-      started. `begin_operation` in `recovery.rs` prunes completed records with no retained paths,
-      including the copy's record that undo still references. Repro: copy, move, undo move, undo copy.
-      The E2E harness currently undoes the copy before the move to stay green. Fix in 3.2.x and here.
+- [x] v4 copy undo survives subsequent transfers. The recovery journal retains records while undo
+      or redo can use them. The core E2E harness verifies copy, move, both undos, and redo against
+      fixture contents and recovery records. The corresponding 3.2.x fix is tracked separately.
 
 Milestone B (Rune spike; CI runs only on `main` and `beta`, so the first build was local):
 
@@ -123,77 +129,162 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
       `relaunch_app`, `has_other_visible_windows`, `set_autostart`/`get_autostart` (was
       tauri-plugin-autostart), `setup_tray`, and the save dialog in `export_diagnostics` (its
       content helpers are ported).
-- [ ] Release tooling (`scripts/release-session.js` fingerprint and allowed paths) covers the
+- [x] Release tooling (`scripts/release-session.js` fingerprint and allowed paths) covers the
       root `Cargo.toml` and `Cargo.lock`
 - [x] `PathProvider` and `EventSink` replace `AppHandle` paths and `emit`
-- [ ] `EventSink` carries a target window: v3 sent directory listing, folder size, watcher and
-      archive progress events to the calling window only; the sink is app-wide today
-- [ ] `PathProvider` gains a log directory (v3 used Tauri's `app_log_dir`)
-- [ ] Linux and Windows cross-checks of `iyeris-core` (need C cross compilers for bzip2-sys,
-      lzma-sys, zstd-sys and blake3; or CI on `beta`)
+- [~] The app routes watcher events by window, directory, and generation, and transfer progress
+  by operation ID. A same-folder external write refreshes the active listing without losing
+  selection. New Window uses independent window keys and operation IDs. Host checks for simultaneous watches and transfers remain open.
+- [x] `PathProvider` gains a log directory (v3 used Tauri's `app_log_dir`)
+- [ ] Linux and Windows cross-checks of `iyeris-core` (blocked locally: blake3's build script
+      rejects `/arch:AVX512` under a cross cc, and bzip2-sys, lzma-sys and zstd-sys need
+      `x86_64-linux-gnu-gcc`; the first real compile will be the first CI run on `beta`, or
+      `cargo-zigbuild`/`cargo-xwin` if adopted)
 - [ ] Typed errors replace `Result<_, String>`
-- [ ] Typed settings with `schemaVersion` (spec: `src/rendererSchemas.ts`, `src/settings.ts`)
-- [ ] Importer for 3.x `settings.json` and `home-settings.json`
+      Step 1 done: every public core function except the v3 `settings` module, the
+      `native_macos`/`native_windows` FFI helpers and `handle_transfer_helper` returns
+      `CoreError`, with the v3 text kept as `CoreError::Message` (Display unchanged, E2E artifact
+      hash unchanged). Step 2 now carries typed destination conflicts through normal and elevated
+      batch planning, and typed cancellation through copy, move, archive creation, and archive
+      extraction. The E2E harness checks the variants, v3 display text, and fixture integrity.
+      Convert other errors when callers need to act on them. The `cfg(windows)` and Linux-only
+      paths still need native CI (see the cross-check item above).
+- [x] Retire the v3 `settings` module from the v4 app path. The app uses `settings_v4`; when a
+      v4 settings file cannot load, startup disables indexing for that launch and preserves the
+      file and cached index. The core E2E harness verifies this behavior.
+- [x] Typed settings with `schemaVersion` (spec: `src/rendererSchemas.ts`, `src/settings.ts`)
+      crates/iyeris-core/src/settings_v4.rs; typed `Settings`/`HomeSettings` in `settings.v4.json`
+      and `home-settings.v4.json` with `schemaVersion` 1; v3 sanitize rules mirrored except edge
+      cases (hex/binary/octal numeric strings, UTF-16 surrogate splits at truncation limits, map
+      order past 2000 shortcut/folder-icon keys, out-of-f64-range numerals).
+- [x] Importer for 3.x `settings.json` and `home-settings.json`
+      `settings_v4::import_v3`; never modifies v3 files; skips when the v4 file exists; I/O errors
+      retry next launch; malformed v3 content imports defaults.
 - [ ] Move `iyeris-core` to edition 2024
+      A macOS trial surfaced Objective-C temporary-lifetime changes, 49 new Clippy findings,
+      and formatter changes across core. Keep edition 2021 until a dedicated migration can
+      verify those changes across native targets.
+
+## Dependency review
+
+- [x] Replace `chrono` (unmaintained, RUSTSEC-2026-0543, reached through core's archive module)
+      with `jiff` or `time`
+      replaced with `jiff` (already in the lock; no new packages); behavior kept except search date
+      filters now ignore U+2212 minus offsets, signed 5+-digit years and timestamps after
+      9999-12-30T22:00Z (chrono accepted them).
+- [ ] Revisit the transitive zbus stack: `zbus_names`, `zvariant` and `zvariant_derive` are
+      flagged unmaintained; re-evaluate when zbus or its dependents update
 
 ## Phase 2: app shell
 
-- [ ] Window and custom title bar
-- [ ] Theme tokens from `src/css/variables.css` and `src/css/themes.css`; 8 built-in themes
-- [ ] Address bar and navigation history
-- [ ] Sidebar and folder tree
-- [ ] Grid and list views
-- [ ] Tabs
-- [ ] Status bar
-- [ ] Selection and type-to-select
-- [ ] Context menus
-- [ ] Shortcut engine (32 actions from `src/shortcuts.ts`)
-- [ ] Toasts and modals
+- [x] Host lifecycle: launch runs core startup, close and quit run shutdown and exit hooks, and
+      `main` handles the elevated transfer helper before GUI setup. Rune requests minimization on
+      the first ready event for `--minimized`. Native-window event ordering remains a manual check.
+- [~] Rune's native title bar integrates file-browser chrome. Native controls, drag, and
+  Windows snap still need interactive verification.
+- [x] Eight built-in palettes from `src/css/variables.css` and `src/css/themes.css`, with an
+      appearance picker and system light/dark. Headless tests cover change and persistence.
+- [x] Address bar and navigation history
+- [x] Sidebar locations and lazy folder tree. Fixtures cover collapse, expansion, and child navigation.
+- [x] Grid and list views show real directories and the synthetic benchmark, with Rune vector
+      marks distinguishing files from folders. Selected text and disabled controls follow the
+      active theme, and the bookmark action fits within sidebar content.
+- [~] Tabs keep separate paths, histories and selections in v4 settings. The tab menu supports
+  duplicate, close, close others and close to the right, including background tabs. List, Grid and Home save and restore per-tab scroll positions.
+  Newly visited paths, duplicate tabs and reopened tabs start at the top. Refresh keeps the offset.
+- [x] Restore Closed Tab brings back the most recently closed tab with its path, history, and
+      selection.
+- [x] Status bar for directory, selection, and operation status
+- [x] Single and multiple selection in list and grid, type-to-select, keyboard ranges, and
+      per-tab selection persistence. Fixtures verify multi-file copy and cut.
+- [x] Pointer and keyboard context menus for connected file actions. Fixtures verify menu roles,
+      folder creation, and pasted bytes.
+- [x] List headers sort and resize Name, Kind, Size and Modified. Widths carry over from v3 and persist across restarts. Narrow windows support horizontal scrolling.
+- [~] The shortcut dispatcher uses v4 platform defaults and imported overrides for connected
+  browser actions. Fixtures verify remapping, duplicate chords, text editing, and file actions.
+  Actions whose features are still open remain unbound.
+- [~] Inline status and confirmation panels for connected file actions. Toasts and modal focus
+  behavior remain open.
 
 ## Phase 3: file-management parity
 
-- [ ] Operation queue with progress and cancel
-- [ ] Clipboard (cut, copy, paste)
-- [ ] Drag and drop (in, out, internal)
-- [ ] Undo and redo
+- [~] Active copy and move show per-item progress and can be cancelled. Fixture checks verify
+  rollback and preserve source and destination bytes. A multi-operation queue remains open.
+- [~] In-app cut, copy, paste, and conflict choices. Paste also accepts files from the system clipboard when enabled and the local clipboard is empty. Fixtures verify file bytes for copy, cut, conflicts and stale navigation. Live clipboard interoperability remains open.
+- [~] File drops move by default and copy with a modifier. Folders spring open on hover. macOS headless fixtures verify folder and pane destinations, conflicts, undo, multi-selection and outbound offers. Live Finder, Windows and Linux checks remain open. Rune lacks Linux outbound drags and Wayland file intake.
+- [x] Undo and redo for connected file actions, verified with fixture bytes in the headless app
+- [x] Basic New File creates a named empty file and reports existing destinations without
+      replacing them.
 - [ ] Elevated operations
-- [ ] Archives (create, extract, list)
-- [ ] Batch rename
-- [ ] Duplicate finder
-- [ ] Properties: permissions, checksums, code signatures
-- [ ] Search and indexer
-- [ ] Git status
-- [ ] Bookmarks and recent files
-- [ ] Column view and dual pane
-- [ ] Home view
-- [ ] Command palette
-- [ ] Utility drawer
-- [ ] Settings UI
-- [ ] Theme editor and shortcut editor
+- [~] Create ZIP, 7z and tar.gz from selected files or folders. Options include compression level,
+  ZIP method, 7z dictionary and password protection for ZIP and 7z. Fixtures check extracted bytes,
+  encrypted filenames, wrong passwords, output collisions and the 7z Store method. A headless UI
+  case cancels an active ZIP creation and checks that no partial archive was published. ZIP LZMA
+  creation, additional extraction controls and live desktop checks remain open.
+- [~] Batch rename for selected siblings has editable previews, validation, cancel, and undo.
+  Fixtures verify renamed bytes and preserve originals on cancellation or collision.
+  Literal and regex replacement, sequential numbering, and extension changes have fixtures.
+  Full v3 JavaScript regex compatibility remains open.
+- [~] Duplicate finder has cancellable scans, hidden-file filtering, grouped hashes and parent
+  navigation. Selected groups show reclaimable bytes, copy a report and support confirmed Trash while preserving each group’s first file. Each scan accepts a minimum size in MB and an independent hidden-file setting. Opening the finder starts a scan with the last applied settings for that window, initially 1 MiB with hidden files excluded. Elevated retry, operation-queue integration and native desktop checks remain open.
+- [~] Properties include metadata, supported code-signature status and all five v3 checksum
+  algorithms, with cancellation, result copy and a default editable in Settings. Per-file overrides keep the saved default. Properties copies the displayed full path. The Inspector copies the path, name or file URI for one selected item in the active pane. The Inspector can hash a single selected regular file automatically when the window is focused and the Inspector is open. Automatic hashing is off by default and applies below 10 MiB. Manual hashing also covers larger files. Both the Inspector and Full Properties can edit owner, group and other permissions by checkbox or octal value. Windows builds provide Read-only, Hidden and System controls; native Windows verification remains open.
+- [~] Search names or file contents recursively in the current directory. Both support literal
+  text, regular expressions, hidden-file filtering, and cancellation. Content results show the
+  matching line excerpt and parent folder. Global Search opens from Home or a folder using the toolbar, palette or remappable shortcut. Names use indexed locations and content scans Home when enabled. Native filters support category, min/max sizes with independent units and inclusive modification dates. Saved searches and history support keyboard recall, profile persistence and v3 import. Settings can enable, disable and rebuild the index. It shows real scan progress, the last successful build and errors. Fixtures verify search results before and after a rebuild, plus cache removal when indexing is disabled.
+- [~] Git status is opt-in. The browser displays file status badges and the current branch, with independent settings for untracked files and branch visibility. Fixtures cover repository navigation, refresh, and recovery when Git is unavailable. Native Windows and Linux verification remains open.
+- [x] Folder bookmarks and recent files use v4 settings. Headless fixtures verify persistence,
+      navigation, and missing paths. Recording a real OS-handler open remains a native check.
+- [~] Column View has narrow and wide fixtures for parent/child browsing and selection.
+  Dual pane supports independent selection and navigation, saved right-pane location, and cross-pane copy/move. Native host verification remains open.
+- [~] The native Home dashboard has a separate Home Folder destination, quick access,
+  recents, bookmarks and drive usage. The isolated Home scenarios exercise customization,
+  restart, navigation history and stale load results. The working shell is at visual review.
+- [~] Command palette supports keyword search, keyboard activation, rename, refresh, list/grid
+  and duplicate scanning. The palette also opens the shortcuts editor and Column View.
+  Delete is wired to Trash. Toggle Sidebar is available from the palette and its remappable shortcut.
+- [~] The opt-in Utility Dashboard shows Quick Info for the active pane, five recent operations, storage and favorites. Widget order, visibility and collapse persist. Live desktop and cross-platform verification remain open.
+- [~] Settings panel persists sort field and order, hidden entries, recent-file visibility, and
+  list/grid mode. Fixtures verify unrelated settings and v3 files stay intact. Other preference
+  sections remain open.
+- [~] The shortcuts editor saves bindings, handles conflicts, and restores defaults.
+  The theme editor remains open.
 - [ ] Folder icons
 - [ ] Tour
-- [ ] Zoom
-- [ ] Multiple windows, tray, native menu
+- [~] Native whole-window zoom supports 50–200%, reset and remapped shortcuts. The macOS fixture covers scaling, scrolling and focus. Windows and Linux remain open.
+- [~] Trash/Recycle Bin and permanent deletion support confirmation and partial failures.
+  Isolated fixtures verify file outcomes. System Trash and elevation still need native checks.
+- [~] Duplicate, Copy Path, symbolic links and transfers to chosen/recent destinations have UI fixtures.
+  Open With, terminal, platform Share and package browsing have isolated desktop-menu fixtures.
+  Live clipboard, external application launch and file-manager behavior still need native checks.
+- [~] Multiple windows. The native shortcut and palette open independent Rune windows. The macOS fixture exercises navigation, window focus, child windows and shared profile writes. Native input and full host close verification remain open.
+- [ ] Tray and native menu
 
 ## Phase 4: preview parity
 
-- [ ] Images, including HEIC, AVIF and JXL
-- [ ] Text with syntax highlighting
-- [ ] Markdown
+- [~] Native image previews display decoded pixels and natural dimensions; HEIC, AVIF, JXL, TIFF and other codecs remain open.
+- [~] Bounded read-only text and code preview, with truncation and unsupported-file states.
+  Syntax highlighting remains open.
+- [~] Native formatted Markdown and source views support 100 KiB documents, explicit safe link activation, and watcher refresh. Raw HTML parity and uncommon URL normalization remain open.
 - [ ] PDF viewer with text layer
 - [ ] Video and audio playback on Windows, macOS and Linux
 - [ ] Quick Look
 - [ ] Hover card
-- [ ] Archive listing
+- [~] Read-only archive Preview shows item counts, uncompressed size and up to 100 member paths. macOS fixtures verify contents, keyboard scrolling, refresh and preservation of source and destination bytes. Windows and Linux remain open.
 - [ ] Thumbnails generated in Rust (OS thumbnail providers where available)
 
 ## Phase 5: platform and distribution
 
+- [x] Manual Windows and Linux smoke workflow builds the same candidate commit on both hosted
+      runners and publishes unsigned binaries, SHA-256 checksums, and verification artifacts.
+      Publish the workflow on the default branch before dispatch. Native execution is pending.
 - [ ] Installers: NSIS, MSI, MSIX, universal dmg, zip, app.tar.gz, AppImage, deb, rpm, Flatpak
 - [ ] Code signing on every channel
 - [ ] In-app updater
 - [ ] Shell integration and autostart registration
-- [ ] Single instance
+- [x] The live v4 app holds an OS-backed profile lock from before startup writes through runtime
+      shutdown. A subprocess fixture verifies contention, independent profiles, and reacquisition.
+      Interactive native checks remain.
 - [ ] Accessibility audit
 - [ ] Internationalization
 - [ ] Release tooling pointed at the workspace
@@ -221,7 +312,10 @@ On first run, 4.x:
 
 - Imports `settings.json` and `home-settings.json` into 4.x files with a `schemaVersion`. The 3.x
   files stay untouched, so reinstalling 3.2.x still works.
-- Reads and drains `transfer-recovery/journal.json` (version 1).
+- Reads `transfer-recovery/journal.json` (version 1) and lists unfinished records in Transfer Recovery.
+  Users review the listed paths and move or recover staged data outside the app. Mark reviewed
+  completes the record after all recorded recovery paths are absent. Startup preserves the
+  journal and staged data. The core and app fixture checks cover preservation and manual review.
 - Discards and rebuilds `file-index.json` and the thumbnail cache.
 - Re-registers shell integration (Windows HKCU verbs, macOS Services workflow, KDE and Nautilus
   entries) and autostart, because they store the old executable path.

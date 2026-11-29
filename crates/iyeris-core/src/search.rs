@@ -1,4 +1,21 @@
-use chrono::{NaiveDate, TimeZone, Utc};
+//! Filename, content and index search.
+//!
+//! # Failure modes
+//!
+//! Every public function returns `CoreError::Message` with the v3 text:
+//! - query or filter payload rejected (empty, too long, bad regex, regex over
+//!   the byte limit), or the directory fails path validation;
+//! - the operation ID is too long;
+//! - "Search cancelled" after `cancel_search` (not `CoreError::Cancelled`,
+//!   whose Display text differs);
+//! - "Indexer is disabled" from `search_index`;
+//! - "Could not determine home directory" from the global content search;
+//! - a blocking-task join failure, as its Display text.
+//! - Unreadable files and walk errors are skipped, never returned.
+
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, Read};
@@ -7,6 +24,7 @@ use std::sync::Arc;
 use walkdir::WalkDir;
 
 use crate::cancellation::{is_cancelled, CancellationRegistry, CancellationToken};
+use crate::error::CoreError;
 use crate::indexer;
 use crate::PathProvider;
 
@@ -25,6 +43,25 @@ fn validate_query(query: &str) -> Result<(), String> {
             "Search query too long (max {} bytes)",
             MAX_QUERY_BYTES
         ));
+    }
+    Ok(())
+}
+
+/// Validates the parts of a search request that are independent of its
+/// filesystem scope or asynchronous backend execution.
+///
+/// Hosts can call this before recording a submitted query so malformed
+/// requests do not enter search history, while valid requests remain recorded
+/// even if their later backend operation fails or is cancelled.
+pub fn validate_search_request(
+    query: &str,
+    filters: Option<&serde_json::Value>,
+) -> Result<(), String> {
+    validate_query(query)?;
+    validate_filter_payload(filters)?;
+    let parsed_filters = parse_filters_checked(filters.cloned())?;
+    if parsed_filters.regex {
+        build_index_search_regex(query, &parsed_filters)?;
     }
     Ok(())
 }
@@ -83,57 +120,201 @@ struct RawSearchFilters {
     regex: Option<bool>,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct ParsedFilters {
     file_type: Option<String>,
     min_size: Option<u64>,
     max_size: Option<u64>,
     date_from_ms: Option<f64>,
     date_to_ms: Option<f64>,
+    date_to_exclusive: bool,
     regex: bool,
 }
 
-fn parse_date_to_ms(raw: &str, end_of_day: bool) -> Option<f64> {
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(raw) {
-        return Some(dt.timestamp_millis() as f64);
+// chrono -> jiff swap failure modes:
+// - jiff's RFC 3339 parser accepts shapes chrono rejected (`+0000`, `+00`,
+//   missing seconds, comma fractions, compact dates, `[tz]` annotations);
+//   `rfc3339_shaped` filters those out before parsing.
+// - chrono accepted a U+2212 MINUS SIGN offset; jiff does not, so that rare
+//   bound is rejected as an invalid filter.
+// - jiff rejects signed 5+-digit years and its timestamp range
+//   (-9999-01-02T01:59:59Z..=9999-12-30T22:00Z) is narrower than chrono's;
+//   those bounds are rejected as invalid filters.
+// - jiff keeps nanoseconds, so fractions past 9 digits are truncated exactly
+//   where chrono truncated them.
+// - jiff clamps a leap second (`:60`) to `:59`, so one second is added back.
+fn rfc3339_shaped(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 19 {
+        return false;
     }
-    if let Ok(date) = NaiveDate::parse_from_str(raw, "%Y-%m-%d") {
-        let datetime = if end_of_day {
-            date.and_hms_opt(23, 59, 59)?
-        } else {
-            date.and_hms_opt(0, 0, 0)?
-        };
-        return Some(Utc.from_utc_datetime(&datetime).timestamp_millis() as f64);
+    let fixed = bytes[..19]
+        .iter()
+        .enumerate()
+        .all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            10 => matches!(*byte, b'T' | b't' | b' '),
+            13 | 16 => *byte == b':',
+            _ => byte.is_ascii_digit(),
+        });
+    if !fixed {
+        return false;
     }
-    None
+    let mut end = 19;
+    if bytes.get(end) == Some(&b'.') {
+        end += 1;
+        let first_digit = end;
+        while bytes.get(end).is_some_and(|byte| byte.is_ascii_digit()) {
+            end += 1;
+        }
+        if end == first_digit {
+            return false;
+        }
+    }
+    match bytes.get(end) {
+        Some(b'Z' | b'z') => end + 1 == bytes.len(),
+        Some(b'+' | b'-') => {
+            let offset = &bytes[end + 1..];
+            offset.len() == 5
+                && offset[2] == b':'
+                && offset[..2].iter().all(|byte| byte.is_ascii_digit())
+                && offset[3..].iter().all(|byte| byte.is_ascii_digit())
+                && {
+                    let hours = (offset[0] - b'0') * 10 + (offset[1] - b'0');
+                    let minutes = (offset[3] - b'0') * 10 + (offset[4] - b'0');
+                    hours < 24 && minutes < 60
+                }
+        }
+        _ => false,
+    }
 }
 
-fn parse_filters(raw: Option<serde_json::Value>) -> ParsedFilters {
-    let raw_filters = match raw {
-        Some(serde_json::Value::String(value)) => {
-            serde_json::from_str::<RawSearchFilters>(&value).ok()
-        }
-        Some(value) => serde_json::from_value::<RawSearchFilters>(value).ok(),
-        None => None,
+fn truncate_fraction(raw: &str) -> std::borrow::Cow<'_, str> {
+    let bytes = raw.as_bytes();
+    let Some(dot) = bytes.iter().position(|byte| *byte == b'.') else {
+        return raw.into();
+    };
+    let digits = bytes[dot + 1..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    if digits <= 9 {
+        return raw.into();
     }
-    .unwrap_or_default();
+    let mut truncated = String::with_capacity(raw.len() - (digits - 9));
+    truncated.push_str(&raw[..dot + 10]);
+    truncated.push_str(&raw[dot + 1 + digits..]);
+    truncated.into()
+}
 
-    ParsedFilters {
-        file_type: raw_filters
-            .file_type
-            .map(|value| value.trim().to_ascii_lowercase()),
+fn parse_date_to_ms(raw: &str, end_of_day: bool) -> Option<f64> {
+    if rfc3339_shaped(raw) {
+        let timestamp: Timestamp = truncate_fraction(raw).parse().ok()?;
+        let leap_ms = if &raw.as_bytes()[17..19] == b"60" {
+            1000
+        } else {
+            0
+        };
+        return Some((timestamp.as_millisecond() + leap_ms) as f64);
+    }
+    if !date_only_shape(raw) || raw[..4].parse::<i32>().ok()? == 0 {
+        return None;
+    }
+    let date = Date::strptime("%Y-%m-%d", raw).ok()?;
+    let (hour, minute, second, nanosecond) = if end_of_day {
+        (23, 59, 59, 999_000_000)
+    } else {
+        (0, 0, 0, 0)
+    };
+    let datetime = DateTime::new(
+        date.year(),
+        date.month(),
+        date.day(),
+        hour,
+        minute,
+        second,
+        nanosecond,
+    )
+    .ok()?;
+    let timestamp = datetime.to_zoned_datetime(TimeZone::UTC).ok()?.timestamp();
+    Some(timestamp.as_millisecond() as f64 + if end_of_day { 1.0 } else { 0.0 })
+}
+
+fn date_only_shape(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..].iter().all(u8::is_ascii_digit)
+}
+
+/// Reports whether `raw` is a supported strict `YYYY-MM-DD` date filter.
+/// `end_of_day` checks representability of the inclusive end-date boundary.
+pub fn is_valid_search_date(raw: &str, end_of_day: bool) -> bool {
+    date_only_shape(raw) && parse_date_to_ms(raw, end_of_day).is_some()
+}
+
+fn parse_filters_checked(raw: Option<serde_json::Value>) -> Result<ParsedFilters, String> {
+    let raw_filters = match raw {
+        Some(serde_json::Value::String(value)) => serde_json::from_str::<RawSearchFilters>(&value)
+            .map_err(|_| "Invalid search filters".to_owned())?,
+        Some(value) => serde_json::from_value::<RawSearchFilters>(value)
+            .map_err(|_| "Invalid search filters".to_owned())?,
+        None => RawSearchFilters::default(),
+    };
+
+    if raw_filters
+        .min_size
+        .zip(raw_filters.max_size)
+        .is_some_and(|(min_size, max_size)| min_size > max_size)
+    {
+        return Err("Min size cannot be greater than max size".to_owned());
+    }
+
+    let date_from_ms = raw_filters
+        .date_from
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            parse_date_to_ms(value, false).ok_or_else(|| "Invalid start date filter".to_owned())
+        })
+        .transpose()?;
+    let date_to_ms = raw_filters
+        .date_to
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            parse_date_to_ms(value, true).ok_or_else(|| "Invalid end date filter".to_owned())
+        })
+        .transpose()?;
+    let date_to_exclusive = raw_filters.date_to.as_deref().is_some_and(date_only_shape);
+    let inverted_date_range = date_from_ms
+        .zip(date_to_ms)
+        .is_some_and(|(date_from, date_to)| {
+            if date_to_exclusive {
+                date_from >= date_to
+            } else {
+                date_from > date_to
+            }
+        });
+    if inverted_date_range {
+        return Err("Start date cannot be after end date".to_owned());
+    }
+
+    Ok(ParsedFilters {
+        file_type: raw_filters.file_type.and_then(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            (!value.is_empty()).then_some(value)
+        }),
         min_size: raw_filters.min_size,
         max_size: raw_filters.max_size,
-        date_from_ms: raw_filters
-            .date_from
-            .as_deref()
-            .and_then(|value| parse_date_to_ms(value, false)),
-        date_to_ms: raw_filters
-            .date_to
-            .as_deref()
-            .and_then(|value| parse_date_to_ms(value, true)),
+        date_from_ms,
+        date_to_ms,
+        date_to_exclusive,
         regex: raw_filters.regex.unwrap_or(false),
-    }
+    })
 }
 
 fn validate_filter_payload(raw: Option<&serde_json::Value>) -> Result<(), String> {
@@ -158,16 +339,17 @@ fn matches_filters(
     filters: &ParsedFilters,
 ) -> bool {
     if let Some(file_type) = &filters.file_type {
-        if meta.is_dir() {
-            return false;
-        }
         let ext = entry_path
             .extension()
             .and_then(|value| value.to_str())
             .unwrap_or_default()
-            .to_ascii_lowercase();
-        let normalized_filter = file_type.trim_start_matches('.').to_ascii_lowercase();
-        if ext != normalized_filter {
+            .to_owned();
+        if !crate::file_types::matches_search_file_type(
+            file_type,
+            meta.is_dir(),
+            meta.is_file(),
+            &ext,
+        ) {
             return false;
         }
     }
@@ -185,20 +367,27 @@ fn matches_filters(
     }
 
     if filters.date_from_ms.is_some() || filters.date_to_ms.is_some() {
-        let modified = meta
+        let Some(modified) = meta
             .modified()
             .ok()
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|duration| duration.as_secs_f64() * 1000.0);
+            .map(|duration| duration.as_secs_f64() * 1000.0)
+        else {
+            return false;
+        };
 
-        if let (Some(required), Some(actual)) = (filters.date_from_ms, modified) {
-            if actual < required {
+        if let Some(required) = filters.date_from_ms {
+            if modified < required {
                 return false;
             }
         }
 
-        if let (Some(required), Some(actual)) = (filters.date_to_ms, modified) {
-            if actual > required {
+        if let Some(required) = filters.date_to_ms {
+            if if filters.date_to_exclusive {
+                modified >= required
+            } else {
+                modified > required
+            } {
                 return false;
             }
         }
@@ -317,6 +506,7 @@ fn to_index_filters(
         max_size: parsed_filters.max_size,
         date_from_ms: parsed_filters.date_from_ms,
         date_to_ms: parsed_filters.date_to_ms,
+        date_to_exclusive: parsed_filters.date_to_exclusive,
     }
 }
 
@@ -421,7 +611,7 @@ pub async fn search_files(
     filters: Option<serde_json::Value>,
     operation_id: Option<String>,
     include_hidden: Option<bool>,
-) -> Result<Vec<SearchResult>, String> {
+) -> Result<Vec<SearchResult>, CoreError> {
     log::debug!("[Search] search_files: q={:?} in {}", query, dir_path);
     validate_query(&query)?;
     validate_filter_payload(filters.as_ref())?;
@@ -431,24 +621,30 @@ pub async fn search_files(
         Ok(path) => path,
         Err(error) => {
             ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-            return Err(error);
+            return Err(CoreError::Message(error));
         }
     };
-    let parsed_filters = parse_filters(filters);
+    let parsed_filters = match parse_filters_checked(filters) {
+        Ok(filters) => filters,
+        Err(error) => {
+            ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
+            return Err(CoreError::Message(error));
+        }
+    };
     let include_hidden = include_hidden.unwrap_or(false);
     let regex = if parsed_filters.regex {
         if query.len() > MAX_REGEX_QUERY_BYTES {
             ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-            return Err(format!(
+            return Err(CoreError::Message(format!(
                 "Regex pattern too long (max {} bytes)",
                 MAX_REGEX_QUERY_BYTES
-            ));
+            )));
         }
         match build_safe_regex(&query, false) {
             Ok(regex) => Some(regex),
             Err(error) => {
                 ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-                return Err(error);
+                return Err(CoreError::Message(error));
             }
         }
     } else {
@@ -470,7 +666,7 @@ pub async fn search_files(
 
     ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
 
-    result.map_err(|e| e.to_string())?
+    Ok(result.map_err(|e| e.to_string())??)
 }
 
 pub async fn search_files_content(
@@ -479,7 +675,7 @@ pub async fn search_files_content(
     filters: Option<serde_json::Value>,
     operation_id: Option<String>,
     include_hidden: Option<bool>,
-) -> Result<Vec<SearchResult>, String> {
+) -> Result<Vec<SearchResult>, CoreError> {
     log::debug!(
         "[Search] search_files_content: q={:?} in {}",
         query,
@@ -493,18 +689,24 @@ pub async fn search_files_content(
         Ok(path) => path,
         Err(error) => {
             ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-            return Err(error);
+            return Err(CoreError::Message(error));
         }
     };
-    let parsed_filters = parse_filters(filters);
+    let parsed_filters = match parse_filters_checked(filters) {
+        Ok(filters) => filters,
+        Err(error) => {
+            ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
+            return Err(CoreError::Message(error));
+        }
+    };
     let include_hidden = include_hidden.unwrap_or(false);
     let regex = if parsed_filters.regex {
         if query.len() > MAX_REGEX_QUERY_BYTES {
             ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-            return Err(format!(
+            return Err(CoreError::Message(format!(
                 "Regex pattern too long (max {} bytes)",
                 MAX_REGEX_QUERY_BYTES
-            ));
+            )));
         }
         // Route user-supplied regex through build_safe_regex so the same
         // size/dfa ReDoS caps apply here as in search_files and the literal
@@ -513,7 +715,7 @@ pub async fn search_files_content(
             Ok(regex) => Some(regex),
             Err(error) => {
                 ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-                return Err(error);
+                return Err(CoreError::Message(error));
             }
         }
     } else {
@@ -521,7 +723,7 @@ pub async fn search_files_content(
             Ok(regex) => Some(regex),
             Err(error) => {
                 ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
-                return Err(format!("Regex build error: {}", error));
+                return Err(CoreError::Message(format!("Regex build error: {}", error)));
             }
         }
     };
@@ -618,13 +820,13 @@ pub async fn search_files_content(
             }
         }
 
-        Ok(results)
+        Ok::<_, String>(results)
     })
     .await;
 
     ACTIVE_SEARCHES.finish(&op_id, cancellation.as_ref());
 
-    result.map_err(|e| e.to_string())?
+    Ok(result.map_err(|e| e.to_string())??)
 }
 
 pub async fn search_files_content_global(
@@ -632,7 +834,7 @@ pub async fn search_files_content_global(
     filters: Option<serde_json::Value>,
     operation_id: Option<String>,
     include_hidden: Option<bool>,
-) -> Result<Vec<SearchResult>, String> {
+) -> Result<Vec<SearchResult>, CoreError> {
     let home = directories::UserDirs::new()
         .map(|dirs| dirs.home_dir().to_string_lossy().to_string())
         .ok_or_else(|| "Could not determine home directory".to_string())?;
@@ -640,7 +842,7 @@ pub async fn search_files_content_global(
     search_files_content(home, query, filters, operation_id, include_hidden).await
 }
 
-pub async fn cancel_search(operation_id: String) -> Result<(), String> {
+pub async fn cancel_search(operation_id: String) -> Result<(), CoreError> {
     ACTIVE_SEARCHES.cancel(&operation_id);
     Ok(())
 }
@@ -651,18 +853,18 @@ pub async fn search_index(
     operation_id: Option<String>,
     filters: Option<serde_json::Value>,
     include_hidden: Option<bool>,
-) -> Result<Vec<SearchResult>, String> {
+) -> Result<Vec<SearchResult>, CoreError> {
     validate_query(&query)?;
     validate_filter_payload(filters.as_ref())?;
     let op_id = operation_id.unwrap_or_default();
     let search_operation = ActiveSearchGuard::register(&op_id)?;
     if !indexer::is_enabled() {
-        return Err("Indexer is disabled".to_string());
+        return Err(CoreError::Message("Indexer is disabled".to_string()));
     }
-    let parsed_filters = parse_filters(filters);
+    let parsed_filters = parse_filters_checked(filters).map_err(CoreError::Message)?;
     let regex = match build_index_search_regex(&query, &parsed_filters) {
         Ok(regex) => regex,
-        Err(error) => return Err(error),
+        Err(error) => return Err(CoreError::Message(error)),
     };
     let index_filters = to_index_filters(&parsed_filters, include_hidden.unwrap_or(false), regex);
     let scan_cancellation = search_operation.cancellation.clone();
@@ -703,21 +905,13 @@ pub async fn search_index(
         .collect())
 }
 
-pub async fn rebuild_index(paths: Arc<dyn PathProvider>) -> Result<(), String> {
-    indexer::trigger_rebuild(paths).await;
-    Ok(())
+pub async fn rebuild_index(paths: Arc<dyn PathProvider>) -> Result<(), CoreError> {
+    indexer::trigger_rebuild(paths).map_err(CoreError::Message)
 }
 
-pub async fn get_index_status() -> Result<serde_json::Value, String> {
-    let (is_building, entry_count, last_built, metadata) = indexer::get_status();
-    Ok(serde_json::json!({
-        "isBuilding": is_building,
-        "entryCount": entry_count,
-        "lastBuilt": last_built,
-        "truncated": metadata.truncated,
-        "truncationReasons": metadata.truncation_reasons,
-        "indexedRoots": metadata.indexed_roots,
-    }))
+pub async fn get_index_status() -> Result<serde_json::Value, CoreError> {
+    serde_json::to_value(indexer::status_snapshot())
+        .map_err(|error| CoreError::Message(format!("Could not serialize index status: {error}")))
 }
 
 #[cfg(test)]
@@ -933,14 +1127,15 @@ mod tests {
 
     #[test]
     fn parse_filters_reads_bounds_types_dates_and_regex() {
-        let parsed = parse_filters(Some(serde_json::json!({
+        let parsed = parse_filters_checked(Some(serde_json::json!({
             "fileType": " .PNG ",
             "minSize": 10,
             "maxSize": 2048,
             "dateFrom": "2024-01-02",
             "dateTo": "2024-01-03T04:05:06Z",
             "regex": true,
-        })));
+        })))
+        .expect("valid filters should parse");
 
         assert_eq!(parsed.file_type.as_deref(), Some(".png"));
         assert_eq!(parsed.min_size, Some(10));
@@ -948,43 +1143,67 @@ mod tests {
         assert_eq!(
             parsed.date_from_ms,
             Some(
-                Utc.with_ymd_and_hms(2024, 1, 2, 0, 0, 0)
+                Date::new(2024, 1, 2)
                     .unwrap()
-                    .timestamp_millis() as f64
+                    .at(0, 0, 0, 0)
+                    .to_zoned_datetime(TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()
+                    .as_millisecond() as f64
             )
         );
         assert_eq!(
             parsed.date_to_ms,
             Some(
-                Utc.with_ymd_and_hms(2024, 1, 3, 4, 5, 6)
+                Date::new(2024, 1, 3)
                     .unwrap()
-                    .timestamp_millis() as f64
+                    .at(4, 5, 6, 0)
+                    .to_zoned_datetime(TimeZone::UTC)
+                    .unwrap()
+                    .timestamp()
+                    .as_millisecond() as f64
             )
         );
         assert!(parsed.regex);
     }
 
     #[test]
-    fn parse_filters_ignores_invalid_dates_and_defaults_regex_off() {
-        let parsed = parse_filters(Some(serde_json::json!({
+    fn parse_filters_rejects_invalid_dates_and_exclusive_upper_bound_start() {
+        let invalid_date = parse_filters_checked(Some(serde_json::json!({
             "dateFrom": "not-a-date",
             "dateTo": "",
         })));
-        assert!(parsed.date_from_ms.is_none());
-        assert!(parsed.date_to_ms.is_none());
-        assert!(!parsed.regex);
-        assert_eq!(parse_filters(None).file_type, None);
+        assert!(matches!(
+            invalid_date,
+            Err(error) if error == "Invalid start date filter"
+        ));
+
+        let exclusive_upper_bound_start = parse_filters_checked(Some(serde_json::json!({
+            "dateFrom": "2024-01-02",
+            "dateTo": "2024-01-01",
+        })));
+        assert!(matches!(
+            exclusive_upper_bound_start,
+            Err(error) if error == "Start date cannot be after end date"
+        ));
+
+        let empty = parse_filters_checked(Some(serde_json::json!({ "dateTo": "" })))
+            .expect("empty date filters should be absent");
+        assert!(empty.date_to_ms.is_none());
+        assert!(!empty.regex);
+        assert_eq!(parse_filters_checked(None).unwrap().file_type, None);
     }
 
     #[test]
     fn index_filter_conversion_carries_all_parsed_fields() {
-        let parsed = parse_filters(Some(serde_json::json!({
+        let parsed = parse_filters_checked(Some(serde_json::json!({
             "fileType": "txt",
             "minSize": 5,
             "maxSize": 50,
             "dateFrom": "2024-01-02",
             "dateTo": "2024-01-03",
-        })));
+        })))
+        .expect("valid filters should parse");
         let regex = build_safe_regex(r"^notes", false).unwrap();
         let filters = to_index_filters(&parsed, true, Some(regex));
 
@@ -994,6 +1213,7 @@ mod tests {
         assert_eq!(filters.max_size, Some(50));
         assert_eq!(filters.date_from_ms, parsed.date_from_ms);
         assert_eq!(filters.date_to_ms, parsed.date_to_ms);
+        assert!(filters.date_to_exclusive);
         assert!(filters.regex.is_some());
     }
 

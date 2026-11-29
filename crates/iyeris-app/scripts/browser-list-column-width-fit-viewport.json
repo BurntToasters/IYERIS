@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "sidebar-toggle" },
+    { "t": 2.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "events": [
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "file-copy"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "location-downloads"
+    },
+    {
+      "t": 3.95,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 4.35,
+      "type": "tap",
+      "key": "file-paste"
+    },
+    {
+      "t": 5.65,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

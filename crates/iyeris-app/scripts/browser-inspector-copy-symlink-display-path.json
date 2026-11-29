@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-displayed link # 90% 東京.txt" },
+    { "t": 1.3, "type": "tap", "key": "inspector-toggle" },
+    { "t": 1.8, "type": "tap", "key": "inspector-copy-path" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

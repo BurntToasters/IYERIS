@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 1.0, "type": "secondary-click", "key": "entry-preview-image-race.png" },
+    { "t": 1.4, "type": "tap", "key": "context-preview" },
+    { "t": 1.5, "type": "tap", "key": "preview-close" },
+    { "t": 4.5, "type": "mark", "name": "done" }
+  ]
+}

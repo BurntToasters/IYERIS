@@ -1,5 +1,9 @@
 [workspace]
-resolver = "2"
+# Resolver 3 matches Rune (needs Rust >= 1.84; the pinned toolchain is 1.99.1).
+# Members stay on edition 2021 on purpose: edition 2024 changes tail-expression temporary drop
+# order, which could change lock-guard lifetimes compared with the v3 reference code. Move to
+# edition 2024 only after those call sites are verified against the port.
+resolver = "3"
 members = ["crates/*"]
 exclude = ["src-tauri"]
 

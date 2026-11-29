@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "sidebar-bookmark-0" },
+    { "t": 2.5, "type": "tap", "key": "sidebar-bookmark-remove-0" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

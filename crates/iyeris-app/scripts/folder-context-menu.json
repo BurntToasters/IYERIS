@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "t": 2.1,
+      "type": "tap",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 2.5,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 2.9,
+      "type": "tap",
+      "key": "file-copy"
+    },
+    {
+      "t": 3.3,
+      "type": "secondary-click",
+      "key": "entry-Project"
+    },
+    {
+      "t": 3.9,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

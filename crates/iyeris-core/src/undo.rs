@@ -1,3 +1,23 @@
+//! Undo and redo history for file operations.
+//!
+//! # Failure modes
+//!
+//! Public functions return `CoreError::Message` with the v3 text:
+//! - "Cannot undo: ..." / "Cannot redo: ..." when files moved, vanished or
+//!   would be overwritten since the action was recorded;
+//! - "Copy changed while recording undo" and "Copy tree exceeds undo depth
+//!   limit" while recording a copy;
+//! - terminal recovery records remain available while copy/move undo or redo
+//!   history refers to them, even when later operations prune older records;
+//! - Copy fingerprint cancellation returns `CoreError::Cancelled`, displayed
+//!   as the v3 "Operation cancelled" text; other fingerprint and I/O failures
+//!   retain their existing v3 messages.
+//! - Capping a stack while holding its mutex can deadlock: disposing a
+//!   `RetainedCopy` may start a recovery journal operation, whose pruning scan
+//!   snapshots that same stack. Drain under the mutex, then dispose after it is
+//!   released while temporarily protecting each discarded action's record ID.
+
+use crate::error::CoreError;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -10,10 +30,12 @@ const CREATED_TIME_TOLERANCE_MS: f64 = 2000.0;
 
 static UNDO_STACK: LazyLock<Mutex<Vec<UndoAction>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 static REDO_STACK: LazyLock<Mutex<Vec<UndoAction>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static ACTIVE_HISTORY_RECORDS: LazyLock<Mutex<HashMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[cfg(test)]
 // File-operation tests share undo history and the mutation lock with these tests.
-pub static TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+pub(crate) static TEST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -189,6 +211,82 @@ pub enum UndoAction {
     BatchRename(BatchRenameActionData),
 }
 
+fn recovery_record_id(action: &UndoAction) -> Option<&str> {
+    match action {
+        UndoAction::Copy(data) => data.recovery_record_id.as_deref(),
+        UndoAction::Move(data) => data.recovery_record_id.as_deref(),
+        _ => None,
+    }
+}
+
+struct ActiveHistoryRecordGuard(Option<String>);
+
+impl ActiveHistoryRecordGuard {
+    fn new(record_id: Option<String>) -> Self {
+        if let Some(id) = record_id.as_ref() {
+            *ACTIVE_HISTORY_RECORDS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(id.clone())
+                .or_default() += 1;
+        }
+        Self(record_id)
+    }
+}
+
+impl Drop for ActiveHistoryRecordGuard {
+    fn drop(&mut self) {
+        let Some(id) = self.0.as_ref() else { return };
+        let mut active = ACTIVE_HISTORY_RECORDS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(count) = active.get_mut(id) {
+            *count -= 1;
+            if *count == 0 {
+                active.remove(id);
+            }
+        }
+    }
+}
+
+/// Snapshot every recovery journal ID still referenced by undo/redo history
+/// or an action currently being applied. Stack locks are released before the
+/// journal is acquired by the caller.
+pub(crate) fn live_recovery_record_ids() -> HashSet<String> {
+    let mut ids = HashSet::new();
+    {
+        let undo = UNDO_STACK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        ids.extend(
+            undo.iter()
+                .filter_map(recovery_record_id)
+                .map(str::to_string),
+        );
+    }
+    {
+        let redo = REDO_STACK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        ids.extend(
+            redo.iter()
+                .filter_map(recovery_record_id)
+                .map(str::to_string),
+        );
+    }
+    {
+        let active = ACTIVE_HISTORY_RECORDS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        ids.extend(active.keys().cloned());
+    }
+    ids
+}
+
+pub(crate) fn history_references_recovery_record(id: &str) -> bool {
+    live_recovery_record_ids().contains(id)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoRedoState {
@@ -203,32 +301,54 @@ fn current_time_ms() -> Option<f64> {
         .map(|d| d.as_secs_f64() * 1000.0)
 }
 
-pub fn discard_history_on_exit() {
+pub(crate) fn discard_history_on_exit() {
     // Active operations hold their own action/Arc; clearing idle stacks cannot
     // delete a copy in use. A crash leaves private recovery workspaces intact.
-    if let Ok(mut undo) = UNDO_STACK.try_lock() {
+    let discarded_undo = if let Ok(mut undo) = UNDO_STACK.try_lock() {
         let discarded = std::mem::take(&mut *undo);
+        let discarded = protect_discarded_actions(discarded);
         drop(undo);
-        for action in discarded {
-            discard_action_safely(action);
-        }
-    }
-    if let Ok(mut redo) = REDO_STACK.try_lock() {
+        discarded
+    } else {
+        Vec::new()
+    };
+    discard_protected_actions(discarded_undo);
+
+    let discarded_redo = if let Ok(mut redo) = REDO_STACK.try_lock() {
         let discarded = std::mem::take(&mut *redo);
+        let discarded = protect_discarded_actions(discarded);
         drop(redo);
-        for action in discarded {
-            discard_action_safely(action);
-        }
+        discarded
+    } else {
+        Vec::new()
+    };
+    discard_protected_actions(discarded_redo);
+}
+
+type ProtectedDiscard = (UndoAction, ActiveHistoryRecordGuard);
+
+fn protect_discarded_action(action: UndoAction) -> ProtectedDiscard {
+    let guard = ActiveHistoryRecordGuard::new(recovery_record_id(&action).map(str::to_string));
+    (action, guard)
+}
+
+fn protect_discarded_actions(actions: Vec<UndoAction>) -> Vec<ProtectedDiscard> {
+    actions.into_iter().map(protect_discarded_action).collect()
+}
+
+fn discard_protected_actions(actions: Vec<ProtectedDiscard>) {
+    for (action, _history_guard) in actions {
+        discard_action_safely(action);
     }
 }
 
-fn cap_stack(stack: &mut Vec<UndoAction>) {
+fn cap_stack(stack: &mut Vec<UndoAction>) -> Vec<ProtectedDiscard> {
     if stack.len() > MAX_UNDO_STACK_SIZE {
         let overflow = stack.len() - MAX_UNDO_STACK_SIZE;
         let discarded = stack.drain(0..overflow).collect::<Vec<_>>();
-        for action in discarded {
-            discard_action_safely(action);
-        }
+        protect_discarded_actions(discarded)
+    } else {
+        Vec::new()
     }
 }
 
@@ -318,7 +438,7 @@ fn cleanup_owned_backup(backup: &OverwriteBackupEntry, recovery_record_id: Optio
             quarantine.display(),
             error
         );
-        crate::recovery::record_error(recovery_record_id, &error);
+        crate::recovery::record_error(recovery_record_id, &error.to_string());
         return;
     }
     if let Err(error) = crate::file_operations::remove_existing_path(&quarantine) {
@@ -364,19 +484,18 @@ fn discard_action_safely(action: UndoAction) {
 }
 
 fn push_undo_action(action: UndoAction, clear_redo: bool) -> Result<(), String> {
-    {
+    let capped = {
         let mut undo = UNDO_STACK.lock().map_err(|e| e.to_string())?;
         undo.push(action);
-        cap_stack(&mut undo);
-    }
+        cap_stack(&mut undo)
+    };
+    discard_protected_actions(capped);
     if clear_redo {
         let discarded = {
             let mut redo = REDO_STACK.lock().map_err(|e| e.to_string())?;
-            std::mem::take(&mut *redo)
+            protect_discarded_actions(std::mem::take(&mut *redo))
         };
-        for old_action in discarded {
-            discard_action_safely(old_action);
-        }
+        discard_protected_actions(discarded);
     }
     Ok(())
 }
@@ -384,18 +503,26 @@ fn push_undo_action(action: UndoAction, clear_redo: bool) -> Result<(), String> 
 fn push_redo_action(action: UndoAction) -> Result<(), String> {
     let mut redo = REDO_STACK.lock().map_err(|e| e.to_string())?;
     redo.push(action);
-    cap_stack(&mut redo);
+    let capped = cap_stack(&mut redo);
+    drop(redo);
+    discard_protected_actions(capped);
     Ok(())
 }
 
-fn pop_undo_action() -> Result<Option<UndoAction>, String> {
+fn pop_undo_action() -> Result<Option<(UndoAction, ActiveHistoryRecordGuard)>, String> {
     let mut undo = UNDO_STACK.lock().map_err(|e| e.to_string())?;
-    Ok(undo.pop())
+    Ok(undo.pop().map(|action| {
+        let guard = ActiveHistoryRecordGuard::new(recovery_record_id(&action).map(str::to_string));
+        (action, guard)
+    }))
 }
 
-fn pop_redo_action() -> Result<Option<UndoAction>, String> {
+fn pop_redo_action() -> Result<Option<(UndoAction, ActiveHistoryRecordGuard)>, String> {
     let mut redo = REDO_STACK.lock().map_err(|e| e.to_string())?;
-    Ok(redo.pop())
+    Ok(redo.pop().map(|action| {
+        let guard = ActiveHistoryRecordGuard::new(recovery_record_id(&action).map(str::to_string));
+        (action, guard)
+    }))
 }
 
 fn to_file_name(path: &str) -> String {
@@ -449,7 +576,7 @@ fn same_entry_identity(left: &fs::Metadata, right: &fs::Metadata) -> bool {
     metadata_identity(left) == metadata_identity(right)
 }
 
-pub fn path_identity(path: &Path) -> Result<String, String> {
+pub(crate) fn path_identity(path: &Path) -> Result<String, String> {
     let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
     Ok(blake3::hash(&metadata_identity(&metadata))
         .to_hex()
@@ -458,8 +585,11 @@ pub fn path_identity(path: &Path) -> Result<String, String> {
 
 /// Full content fingerprint retained for focused fingerprint tests.
 #[cfg(test)]
-pub fn copy_fingerprint(path: &Path, cancelled: &impl Fn() -> bool) -> Result<String, String> {
-    fingerprint_tree(path, cancelled, true, true)
+pub(crate) fn copy_fingerprint(
+    path: &Path,
+    cancelled: &impl Fn() -> bool,
+) -> Result<String, String> {
+    fingerprint_tree(path, cancelled, true, true).map_err(|error| error.to_string())
 }
 
 /// Metadata-only tree fingerprint used by undo/redo and transfer recovery.
@@ -472,7 +602,17 @@ pub fn copy_fingerprint(path: &Path, cancelled: &impl Fn() -> bool) -> Result<St
 /// Windows omits identity: its only identity here is the creation time, which
 /// NTFS file tunneling rewrites when a same-named file is recreated within
 /// seconds, so a rename round trip would otherwise change the fingerprint.
-pub fn path_fingerprint(path: &Path, cancelled: &impl Fn() -> bool) -> Result<String, String> {
+pub(crate) fn path_fingerprint(
+    path: &Path,
+    cancelled: &impl Fn() -> bool,
+) -> Result<String, String> {
+    path_fingerprint_typed(path, cancelled).map_err(|error| error.to_string())
+}
+
+pub(crate) fn path_fingerprint_typed(
+    path: &Path,
+    cancelled: &impl Fn() -> bool,
+) -> Result<String, CoreError> {
     fingerprint_tree(path, cancelled, !cfg!(windows), false)
 }
 
@@ -481,7 +621,7 @@ fn fingerprint_tree(
     cancelled: &impl Fn() -> bool,
     include_identity: bool,
     include_content: bool,
-) -> Result<String, String> {
+) -> Result<String, CoreError> {
     fn visit(
         path: &Path,
         hash: &mut blake3::Hasher,
@@ -489,12 +629,14 @@ fn fingerprint_tree(
         cancelled: &impl Fn() -> bool,
         include_identity: bool,
         include_content: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), CoreError> {
         if cancelled() {
-            return Err("Operation cancelled".to_string());
+            return Err(CoreError::Cancelled);
         }
         if depth > 256 {
-            return Err("Copy tree exceeds undo depth limit".to_string());
+            return Err(CoreError::Message(
+                "Copy tree exceeds undo depth limit".to_string(),
+            ));
         }
         let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
         let identity = metadata_identity(&metadata);
@@ -518,7 +660,9 @@ fn fingerprint_tree(
             hash.update(target.as_os_str().as_encoded_bytes());
             let after = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
             if !same_entry_identity(&metadata, &after) || metadata_modified(&after) != modified {
-                return Err("Copy changed while recording undo".to_string());
+                return Err(CoreError::Message(
+                    "Copy changed while recording undo".to_string(),
+                ));
             }
         } else if metadata.is_dir() {
             hash.update(b"directory");
@@ -544,7 +688,9 @@ fn fingerprint_tree(
             }
             let after = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
             if !same_entry_identity(&metadata, &after) || metadata_modified(&after) != modified {
-                return Err("Copy changed while recording undo".to_string());
+                return Err(CoreError::Message(
+                    "Copy changed while recording undo".to_string(),
+                ));
             }
         } else {
             hash.update(b"file");
@@ -556,14 +702,16 @@ fn fingerprint_tree(
                 let mut remaining = metadata.len();
                 loop {
                     if cancelled() {
-                        return Err("Operation cancelled".to_string());
+                        return Err(CoreError::Cancelled);
                     }
                     let limit = (buffer.len() as u64).min(remaining.saturating_add(1)) as usize;
                     let count = file
                         .read(&mut buffer[..limit])
                         .map_err(|error| error.to_string())?;
                     if count as u64 > remaining {
-                        return Err("Copy changed while recording undo".to_string());
+                        return Err(CoreError::Message(
+                            "Copy changed while recording undo".to_string(),
+                        ));
                     }
                     remaining -= count as u64;
                     if count == 0 {
@@ -577,14 +725,18 @@ fn fingerprint_tree(
                     || metadata_modified(&after) != modified
                     || !same_entry_identity(&metadata, &after)
                 {
-                    return Err("Copy changed while recording undo".to_string());
+                    return Err(CoreError::Message(
+                        "Copy changed while recording undo".to_string(),
+                    ));
                 }
             }
             let path_after = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
             if !same_entry_identity(&metadata, &path_after)
                 || metadata_modified(&path_after) != modified
             {
-                return Err("Copy changed while recording undo".to_string());
+                return Err(CoreError::Message(
+                    "Copy changed while recording undo".to_string(),
+                ));
             }
         }
         Ok(())
@@ -611,34 +763,45 @@ fn verify_moved_item(path: &Path, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn record_copy_entry(
+#[cfg(test)]
+pub(crate) fn record_copy_entry(
     source: &Path,
     destination: &Path,
     staged: &Path,
     cancelled: &impl Fn() -> bool,
 ) -> Result<CopyEntry, String> {
+    record_copy_entry_typed(source, destination, staged, cancelled)
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn record_copy_entry_typed(
+    source: &Path,
+    destination: &Path,
+    staged: &Path,
+    cancelled: &impl Fn() -> bool,
+) -> Result<CopyEntry, CoreError> {
     Ok(CopyEntry {
         source_path: source.to_string_lossy().to_string(),
         dest_path: destination.to_string_lossy().to_string(),
-        fingerprint: path_fingerprint(staged, cancelled)?,
+        fingerprint: path_fingerprint_typed(staged, cancelled)?,
         retained: None,
     })
 }
 
 #[cfg(test)]
-pub fn push_recorded_copy_action(entries: Vec<CopyEntry>) -> Result<(), String> {
+pub(crate) fn push_recorded_copy_action(entries: Vec<CopyEntry>) -> Result<(), String> {
     push_recorded_copy_action_with_backups(entries, Vec::new())
 }
 
 #[cfg(test)]
-pub fn push_recorded_copy_action_with_backups(
+pub(crate) fn push_recorded_copy_action_with_backups(
     entries: Vec<CopyEntry>,
     overwrite_backups: Vec<OverwriteBackupEntry>,
 ) -> Result<(), String> {
     push_recorded_copy_action_with_recovery(entries, overwrite_backups, None)
 }
 
-pub fn push_recorded_copy_action_with_recovery(
+pub(crate) fn push_recorded_copy_action_with_recovery(
     entries: Vec<CopyEntry>,
     overwrite_backups: Vec<OverwriteBackupEntry>,
     recovery_record_id: Option<String>,
@@ -654,7 +817,12 @@ pub fn push_recorded_copy_action_with_recovery(
 }
 
 #[cfg(test)]
-pub fn push_copy_action(paths: &[(PathBuf, PathBuf)]) -> Result<(), String> {
+pub fn push_copy_action(paths: &[(PathBuf, PathBuf)]) -> Result<(), CoreError> {
+    push_copy_action_str_err(paths).map_err(CoreError::Message)
+}
+
+#[cfg(test)]
+fn push_copy_action_str_err(paths: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     push_recorded_copy_action(
         paths
             .iter()
@@ -665,7 +833,7 @@ pub fn push_copy_action(paths: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     )
 }
 
-pub fn verify_copy(path: &Path, expected: &str) -> Result<(), String> {
+pub(crate) fn verify_copy(path: &Path, expected: &str) -> Result<(), String> {
     if path_fingerprint(path, &|| false)? != expected {
         return Err(format!(
             "Cannot undo/redo copy: item changed at {}",
@@ -950,7 +1118,11 @@ fn execute_copy_redo(data: &mut CopyActionData) -> Result<(), String> {
     Ok(())
 }
 
-pub fn push_create_action(path: &Path, is_directory: bool) -> Result<(), String> {
+pub fn push_create_action(path: &Path, is_directory: bool) -> Result<(), CoreError> {
+    push_create_action_str_err(path, is_directory).map_err(CoreError::Message)
+}
+
+fn push_create_action_str_err(path: &Path, is_directory: bool) -> Result<(), String> {
     push_undo_action(
         UndoAction::Create(CreateActionData {
             path: path.to_string_lossy().to_string(),
@@ -961,7 +1133,11 @@ pub fn push_create_action(path: &Path, is_directory: bool) -> Result<(), String>
     )
 }
 
-pub fn push_rename_action(old_path: &Path, new_path: &Path) -> Result<(), String> {
+pub fn push_rename_action(old_path: &Path, new_path: &Path) -> Result<(), CoreError> {
+    push_rename_action_str_err(old_path, new_path).map_err(CoreError::Message)
+}
+
+fn push_rename_action_str_err(old_path: &Path, new_path: &Path) -> Result<(), String> {
     let old_path = old_path.to_string_lossy().to_string();
     let new_path = new_path.to_string_lossy().to_string();
     // Record the entry identity after the rename. A missing fingerprint is
@@ -980,7 +1156,7 @@ pub fn push_rename_action(old_path: &Path, new_path: &Path) -> Result<(), String
     )
 }
 
-pub fn push_move_action_with_recovery(
+pub(crate) fn push_move_action_with_recovery(
     source_paths: Vec<String>,
     original_paths: Vec<String>,
     dest_path: String,
@@ -1014,7 +1190,11 @@ pub fn push_move_action_with_recovery(
     )
 }
 
-pub fn push_batch_rename_action(renames: Vec<(String, String)>) -> Result<(), String> {
+pub fn push_batch_rename_action(renames: Vec<(String, String)>) -> Result<(), CoreError> {
+    push_batch_rename_action_str_err(renames).map_err(CoreError::Message)
+}
+
+fn push_batch_rename_action_str_err(renames: Vec<(String, String)>) -> Result<(), String> {
     if renames.is_empty() {
         return Ok(());
     }
@@ -1093,8 +1273,12 @@ fn expand_related_paths(stack: &[UndoAction], paths_to_remove: &mut HashSet<Stri
     }
 }
 
-pub fn clear_undo_stack_for_path(item_path: &str) -> Result<(), String> {
-    let mut discarded = Vec::new();
+pub fn clear_undo_stack_for_path(item_path: &str) -> Result<(), CoreError> {
+    clear_undo_stack_for_path_str_err(item_path).map_err(CoreError::Message)
+}
+
+fn clear_undo_stack_for_path_str_err(item_path: &str) -> Result<(), String> {
+    let mut discarded: Vec<ProtectedDiscard> = Vec::new();
     {
         let mut undo = UNDO_STACK.lock().map_err(|e| e.to_string())?;
         let mut redo = REDO_STACK.lock().map_err(|e| e.to_string())?;
@@ -1108,7 +1292,7 @@ pub fn clear_undo_stack_for_path(item_path: &str) -> Result<(), String> {
         let old_undo = std::mem::take(&mut *undo);
         for action in old_undo {
             if action_contains_path(&action, &paths_to_remove) {
-                discarded.push(action);
+                discarded.push(protect_discarded_action(action));
             } else {
                 undo.push(action);
             }
@@ -1116,21 +1300,23 @@ pub fn clear_undo_stack_for_path(item_path: &str) -> Result<(), String> {
         let old_redo = std::mem::take(&mut *redo);
         for action in old_redo {
             if action_contains_path(&action, &paths_to_remove) {
-                discarded.push(action);
+                discarded.push(protect_discarded_action(action));
             } else {
                 redo.push(action);
             }
         }
     }
-    for action in discarded {
-        discard_action_safely(action);
-    }
+    discard_protected_actions(discarded);
 
     Ok(())
 }
 
-pub fn clear_undo_redo_for_path(item_path: &str) -> Result<(), String> {
-    clear_undo_stack_for_path(item_path)
+pub fn clear_undo_redo_for_path(item_path: &str) -> Result<(), CoreError> {
+    clear_undo_redo_for_path_str_err(item_path).map_err(CoreError::Message)
+}
+
+fn clear_undo_redo_for_path_str_err(item_path: &str) -> Result<(), String> {
+    clear_undo_stack_for_path_str_err(item_path)
 }
 
 fn get_state() -> Result<UndoRedoState, String> {
@@ -2200,7 +2386,11 @@ fn execute_create_undo(action: &CreateActionData) -> Result<(), CreateUndoFailur
     Ok(())
 }
 
-pub async fn undo_action() -> Result<UndoRedoState, String> {
+pub async fn undo_action() -> Result<UndoRedoState, CoreError> {
+    undo_action_str_err().await.map_err(CoreError::Message)
+}
+
+async fn undo_action_str_err() -> Result<UndoRedoState, String> {
     tokio::task::spawn_blocking(undo_action_sync)
         .await
         .map_err(|e| e.to_string())?
@@ -2210,7 +2400,7 @@ fn undo_action_sync() -> Result<UndoRedoState, String> {
     // Keep the undo stack and filesystem mutations in one ordering domain;
     // ordinary IPC mutations acquire this lock before pushing actions.
     let _mutation_lock = crate::file_operations::mutation_lock()?;
-    let action = pop_undo_action()?.ok_or("Nothing to undo")?;
+    let (action, _active_history_guard) = pop_undo_action()?.ok_or("Nothing to undo")?;
 
     match action {
         UndoAction::Copy(mut data) => {
@@ -2277,7 +2467,11 @@ fn undo_action_sync() -> Result<UndoRedoState, String> {
     get_state()
 }
 
-pub async fn redo_action() -> Result<UndoRedoState, String> {
+pub async fn redo_action() -> Result<UndoRedoState, CoreError> {
+    redo_action_str_err().await.map_err(CoreError::Message)
+}
+
+async fn redo_action_str_err() -> Result<UndoRedoState, String> {
     tokio::task::spawn_blocking(redo_action_sync)
         .await
         .map_err(|e| e.to_string())?
@@ -2285,7 +2479,7 @@ pub async fn redo_action() -> Result<UndoRedoState, String> {
 
 fn redo_action_sync() -> Result<UndoRedoState, String> {
     let _mutation_lock = crate::file_operations::mutation_lock()?;
-    let action = pop_redo_action()?.ok_or("Nothing to redo")?;
+    let (action, _active_history_guard) = pop_redo_action()?.ok_or("Nothing to redo")?;
 
     match action {
         UndoAction::Copy(mut data) => {
@@ -2386,7 +2580,11 @@ fn redo_action_sync() -> Result<UndoRedoState, String> {
     get_state()
 }
 
-pub fn get_undo_redo_state() -> Result<UndoRedoState, String> {
+pub fn get_undo_redo_state() -> Result<UndoRedoState, CoreError> {
+    get_undo_redo_state_str_err().map_err(CoreError::Message)
+}
+
+fn get_undo_redo_state_str_err() -> Result<UndoRedoState, String> {
     get_state()
 }
 

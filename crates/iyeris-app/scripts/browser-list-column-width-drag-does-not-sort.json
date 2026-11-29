@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.8, "type": "drag", "key": "resize-name", "dx": 35, "dur": 0.25 },
+    { "t": 2.5, "type": "mark", "name": "done" }
+  ]
+}

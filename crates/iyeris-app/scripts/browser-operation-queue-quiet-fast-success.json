@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "context-duplicate" },
+    { "t": 2.5, "type": "mark", "name": "done" }
+  ]
+}

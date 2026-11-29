@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.4, "type": "tap", "key": "settings-shortcuts-open" },
+    { "t": 2.0, "type": "tap", "key": "shortcuts-change-settings" },
+    { "t": 2.3, "type": "key", "name": "j", "ctrl": true, "shift": true },
+    { "t": 3.2, "type": "tap", "key": "shortcuts-editor-close" },
+    { "t": 4.1, "type": "mark", "name": "done" }
+  ]
+}

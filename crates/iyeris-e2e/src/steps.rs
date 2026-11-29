@@ -1,10 +1,10 @@
 //! The harness steps. Each one calls a real iyeris-core function, then checks
 //! the filesystem. Trash and elevated helpers are never called.
 //!
-//! Undo and redo are process-global, so steps run in one fixed order. The
-//! undo sequence is the reverse of the operations, and the redo sequence is
-//! the reverse of the undo sequence. The copy is undone and redone first,
-//! before later operations prune its recovery record.
+//! Lifecycle startup runs before any transfer so the global recovery journal
+//! points at the fixture. Undo and redo are process-global, so steps run in one
+//! fixed order. Extended steps live in `extended`; copy/move history is tested
+//! after the ordinary undo sequence so it uses an isolated pair of actions.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,12 +14,13 @@ use iyeris_core::file_operations::{
     batch_rename, calculate_checksum, copy_items, create_file, create_folder, find_duplicate_files,
     move_items, rename_item,
 };
-use iyeris_core::recovery::{initialize_app_data, list_transfer_recovery};
+use iyeris_core::recovery::list_transfer_recovery;
 use iyeris_core::undo::{redo_action, undo_action, UndoRedoState};
-use iyeris_core::{EventSink, FixedPathProvider, PathProvider, RecordingSink};
+use iyeris_core::{EventSink, RecordingSink};
 use serde_json::{json, Value};
 
 use crate::artifact::{normalize_events, Step};
+use crate::extended;
 use crate::fixture::{self, Entry};
 
 /// Paths for one run. Everything lives under `root`, which is a canonical
@@ -95,20 +96,6 @@ fn entries_json(entries: &[Entry]) -> Value {
 
 fn record(steps: &mut Vec<Step>, ctx: &Ctx, name: &'static str, result: Result<Value, String>) {
     steps.push(Step::new(name, result, &ctx.root));
-}
-
-pub fn initialize_recovery(ctx: &Ctx) -> Result<Value, String> {
-    let provider = FixedPathProvider {
-        data: ctx.root.join("app-data"),
-        cache: ctx.root.join("app-cache"),
-    };
-    let data = provider.app_data_dir().map_err(|e| e.to_string())?;
-    initialize_app_data(&data)?;
-    ensure(
-        data.join("transfer-recovery").is_dir(),
-        "transfer-recovery directory was not created",
-    )?;
-    Ok(json!({ "recoveryDirectory": "app-data/transfer-recovery" }))
 }
 
 pub fn build_fixture(ctx: &Ctx) -> Result<Value, String> {
@@ -310,7 +297,7 @@ async fn duplicates_step(ctx: &Ctx) -> Result<Value, String> {
 /// names expected in `projects` and `copies` afterwards.
 async fn history_step(
     ctx: &Ctx,
-    state: Result<UndoRedoState, String>,
+    state: Result<UndoRedoState, iyeris_core::CoreError>,
     projects: &[&str],
     copies: &[&str],
 ) -> Result<Value, String> {
@@ -365,8 +352,24 @@ async fn final_state_step(ctx: &Ctx) -> Result<Value, String> {
 pub async fn run_all(ctx: &Ctx, steps: &mut Vec<Step>) {
     let result = build_fixture(ctx);
     record(steps, ctx, "build-fixture", result);
-    let result = initialize_recovery(ctx);
-    record(steps, ctx, "initialize-recovery", result);
+    match extended::run_startup(ctx) {
+        Ok(startup) => {
+            let result = extended::lifecycle_startup(ctx, &startup);
+            record(steps, ctx, "lifecycle-startup", result);
+            let result = extended::settings_v4_import(&startup);
+            record(steps, ctx, "settings-v4-import", result);
+        }
+        Err(message) => {
+            record(steps, ctx, "lifecycle-startup", Err(message.clone()));
+            record(steps, ctx, "settings-v4-import", Err(message));
+        }
+    }
+    let result = extended::settings_v4_malformed_v3(ctx);
+    record(steps, ctx, "settings-v4-malformed-v3", result);
+    let result = extended::settings_v4_future_schema(ctx);
+    record(steps, ctx, "settings-v4-future-schema", result);
+    let result = extended::v3_recovery_journal(ctx);
+    record(steps, ctx, "v3-recovery-journal", result);
 
     let result = create_folder_step(ctx, "projects").await;
     record(steps, ctx, "create-folder-projects", result);
@@ -376,9 +379,8 @@ pub async fn run_all(ctx: &Ctx, steps: &mut Vec<Step>) {
     record(steps, ctx, "create-file-draft", result);
     let result = copy_step(ctx).await;
     record(steps, ctx, "copy-items", result);
-    // Undo and redo the copy before any later operation. Core prunes a completed
-    // operation's recovery record when the next operation begins, so a copy undo
-    // issued after a move fails with "Recovery record was not found".
+    // Keep the first copy's undo/redo adjacent; the separate regression below
+    // covers a copy history entry that survives a later move operation.
     let undo_copy = history_step(
         ctx,
         undo_action().await,
@@ -405,6 +407,28 @@ pub async fn run_all(ctx: &Ctx, steps: &mut Vec<Step>) {
     record(steps, ctx, "checksum-calculate", result);
     let result = duplicates_step(ctx).await;
     record(steps, ctx, "find-duplicates", result);
+    let result = extended::delete_item_step(ctx).await;
+    record(steps, ctx, "delete-item", result);
+    let result = extended::archive_compress_step(ctx).await;
+    record(steps, ctx, "archive-compress", result);
+    let result = extended::archive_extract_step(ctx).await;
+    record(steps, ctx, "archive-extract", result);
+    let result = extended::archive_no_replace_step(ctx).await;
+    record(steps, ctx, "archive-no-replace", result);
+    let result = extended::archive_cancellation_step(ctx).await;
+    record(steps, ctx, "archive-cancellation", result);
+    let result = extended::directory_listing_step(ctx).await;
+    record(steps, ctx, "directory-listing", result);
+    let result = extended::watcher_step(ctx).await;
+    record(steps, ctx, "watcher", result);
+    let result = extended::search_step(ctx).await;
+    record(steps, ctx, "search", result);
+    let result = extended::settings_roundtrip_step(ctx).await;
+    record(steps, ctx, "settings-roundtrip", result);
+    let result = extended::cancellation_step(ctx).await;
+    record(steps, ctx, "cancellation", result);
+    let result = extended::typed_transfer_errors_step(ctx).await;
+    record(steps, ctx, "typed-transfer-errors", result);
 
     let shared = ["photos", "unicode"];
     let undo_batch = history_step(
@@ -457,8 +481,12 @@ pub async fn run_all(ctx: &Ctx, steps: &mut Vec<Step>) {
     .await;
     record(steps, ctx, "redo-batch-rename", redo_batch);
 
+    let result = extended::copy_move_undo_redo_history(ctx).await;
+    record(steps, ctx, "copy-move-undo-redo", result);
     let result = recovery_step().await;
     record(steps, ctx, "recovery-journal-empty", result);
+    let result = extended::copy_move_cancellation_rollback_step(ctx).await;
+    record(steps, ctx, "copy-move-cancellation-rollback", result);
     let result = final_state_step(ctx).await;
     record(steps, ctx, "final-state", result);
 }

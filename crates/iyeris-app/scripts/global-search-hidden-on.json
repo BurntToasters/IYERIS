@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.5, "type": "tap", "key": "show-hidden" },
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.05, "type": "type", "text": "hidden-global-index-needle", "every": 0.015 },
+    { "t": 1.65, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 3.7, "type": "mark", "name": "done" }
+  ]
+}

@@ -37,12 +37,15 @@ xz2 = "0.1"
 bzip2 = "0.5"
 regex = "1"
 shell-words = "1"
-chrono = { version = "0.4", features = ["serde"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 fs2 = "0.4"
 
 [target.'cfg(not(any(target_os = "windows", target_os = "macos")))'.dependencies]
 open = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

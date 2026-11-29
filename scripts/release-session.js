@@ -62,6 +62,15 @@ function releaseWorkingTreeSha256(root) {
     .digest('hex');
 }
 
+// Failure inventory for the root workspace lock identity:
+// - a missing root Cargo.lock (v3 checkout) must hash to null, not throw;
+// - a root Cargo.lock rewritten by Cargo bootstrap/update invalidates the session;
+// - root Cargo.toml and crates/ remain source and must still invalidate the session;
+// - root Cargo.lock drift before proof is bootstrap noise and must stay acceptable.
+function sha256FileIfPresent(filePath) {
+  return fs.existsSync(filePath) ? sha256File(filePath) : null;
+}
+
 function currentReleaseIdentity(root = defaultRoot) {
   const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   return {
@@ -73,6 +82,7 @@ function currentReleaseIdentity(root = defaultRoot) {
     rustc: command('rustc', ['--version'], root),
     packageLockSha256: sha256File(path.join(root, 'package-lock.json')),
     cargoLockSha256: sha256File(path.join(root, 'src-tauri', 'Cargo.lock')),
+    rootCargoLockSha256: sha256FileIfPresent(path.join(root, 'Cargo.lock')),
     workingTreeSha256: releaseWorkingTreeSha256(root),
   };
 }
@@ -131,6 +141,7 @@ function validateQualityGate(
 }
 
 const RELEASE_BOOTSTRAP_PATHS = new Set([
+  'Cargo.lock',
   'run.rosie.iyeris.metainfo.xml',
   'src-tauri/tauri.conf.json',
   'src-tauri/Cargo.toml',

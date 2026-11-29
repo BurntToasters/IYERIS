@@ -1,0 +1,19 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-transfer-first.txt" },
+    { "t": 1.2, "type": "tap", "key": "file-more-actions" },
+    { "t": 1.6, "type": "tap", "key": "file-copy" },
+    { "t": 2.0, "type": "tap", "key": "location-downloads" },
+    { "t": 2.4, "type": "tap", "key": "file-more-actions" },
+    { "t": 2.8, "type": "tap", "key": "file-paste" },
+    { "t": 3.4, "type": "tap", "key": "location-documents" },
+    { "t": 3.8, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 4.2, "type": "tap", "key": "context-duplicate" },
+    { "t": 5.0, "type": "tap", "key": "file-cancel" },
+    { "t": 6.0, "type": "tap", "key": "file-more-actions" },
+    { "t": 6.4, "type": "tap", "key": "file-undo" },
+    { "t": 7.2, "type": "tap", "key": "file-more-actions" },
+    { "t": 7.6, "type": "tap", "key": "file-redo" },
+    { "t": 8.4, "type": "mark", "name": "done" }
+  ]
+}

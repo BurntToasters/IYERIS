@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "file-more-actions" },
+    { "t": 1.8, "type": "tap", "key": "file-paste" },
+    { "t": 3.0, "type": "tap", "key": "conflict-cancel" },
+    { "t": 3.8, "type": "tap", "key": "file-more-actions" },
+    { "t": 4.4, "type": "tap", "key": "file-paste" },
+    { "t": 6.0, "type": "mark", "name": "done" }
+  ]
+}

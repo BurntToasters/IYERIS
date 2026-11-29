@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.1, "type": "tap", "key": "file-search-field" },
+    { "t": 1.2, "type": "type", "text": "history-keyboard-target", "every": 0.02 },
+    { "t": 1.8, "type": "key", "name": "Enter" },
+    { "t": 3.5, "type": "tap", "key": "search-history-toggle" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

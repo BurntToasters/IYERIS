@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "utility-dashboard-customize" },
+    { "t": 1.3, "type": "scroll", "key": "utility-dashboard-widgets", "dx": -2000, "dur": 0.4 },
+    { "t": 2.2, "type": "tap", "key": "utility-widget-remove-favorites" },
+    { "t": 3.3, "type": "tap", "key": "utility-widget-add-favorites" },
+    { "t": 4.4, "type": "tap", "key": "utility-widget-move-left-favorites" },
+    { "t": 5.1, "type": "scroll", "key": "utility-dashboard-widgets", "dx": 2000, "dur": 0.4 },
+    { "t": 6.0, "type": "tap", "key": "utility-widget-move-right-quick-info" },
+    { "t": 7.1, "type": "tap", "key": "utility-dashboard-customize" },
+    { "t": 8.8, "type": "mark", "name": "done" }
+  ]
+}

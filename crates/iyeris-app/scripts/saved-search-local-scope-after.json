@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.2, "type": "tap", "key": "saved-search-6c6f63616c2073636f7065207175657279" },
+    { "t": 4.5, "type": "tap", "key": "search-filter-open" },
+    { "t": 6.5, "type": "mark", "name": "done" }
+  ]
+}

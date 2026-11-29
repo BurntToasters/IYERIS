@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "tab-1" },
+    { "t": 1.2, "type": "key", "name": "ContextMenu" },
+    { "t": 2.0, "type": "mark", "name": "done" }
+  ]
+}

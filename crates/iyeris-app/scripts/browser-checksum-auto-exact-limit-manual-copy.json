@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "inspector-toggle" },
+    { "t": 1.2, "type": "tap", "key": "entry-auto-at-limit.bin" },
+    { "t": 1.5, "type": "tap", "key": "inspector-checksum-algo-md5" },
+    { "t": 1.9, "type": "tap", "key": "inspector-checksum" },
+    { "t": 4.5, "type": "tap", "key": "inspector-checksum-copy" },
+    { "t": 6.5, "type": "mark", "name": "done" }
+  ]
+}

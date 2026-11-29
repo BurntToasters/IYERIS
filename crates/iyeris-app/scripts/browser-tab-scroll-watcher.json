@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.8, "type": "mark", "name": "watcher-ready" },
+    { "t": 2.5, "type": "scroll", "key": "file-list-viewport", "dy": -900, "dur": 0.5 },
+    { "t": 8.0, "type": "mark", "name": "done" }
+  ]
+}

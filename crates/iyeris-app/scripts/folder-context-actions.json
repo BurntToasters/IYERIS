@@ -1,0 +1,75 @@
+{
+  "events": [
+    {
+      "t": 2.1,
+      "type": "tap",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 2.5,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 2.9,
+      "type": "tap",
+      "key": "file-copy"
+    },
+    {
+      "t": 3.3,
+      "type": "secondary-click",
+      "key": "entry-Project"
+    },
+    {
+      "t": 3.7,
+      "type": "tap",
+      "key": "context-new-folder"
+    },
+    {
+      "t": 4.1,
+      "type": "tap",
+      "key": "file-action-name"
+    },
+    {
+      "t": 4.2,
+      "type": "type",
+      "text": "CreatedFromMenu",
+      "every": 0.02
+    },
+    {
+      "t": 5.1,
+      "type": "tap",
+      "key": "file-action-submit"
+    },
+    {
+      "t": 6.1,
+      "type": "secondary-click",
+      "key": "entry-Project"
+    },
+    {
+      "t": 6.5,
+      "type": "tap",
+      "key": "context-open"
+    },
+    {
+      "t": 7.4,
+      "type": "secondary-click",
+      "key": "entry-CreatedFromMenu"
+    },
+    {
+      "t": 7.8,
+      "type": "tap",
+      "key": "context-paste"
+    },
+    {
+      "t": 9.4,
+      "type": "double-click",
+      "key": "entry-CreatedFromMenu"
+    },
+    {
+      "t": 10.8,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

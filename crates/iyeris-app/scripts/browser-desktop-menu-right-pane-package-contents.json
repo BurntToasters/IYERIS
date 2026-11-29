@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 2.2, "type": "secondary-click", "key": "dual-pane-right-entry-Fixture.app" },
+    { "t": 2.7, "type": "tap", "key": "context-show-package-contents" },
+    { "t": 4.3, "type": "mark", "name": "done" }
+  ]
+}

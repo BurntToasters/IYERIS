@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.6, "type": "type", "text": "trash", "every": 0.03 },
+    { "t": 2.6, "type": "tap", "key": "command-result-delete" },
+    { "t": 3.8, "type": "tap", "key": "delete-confirm" },
+    { "t": 5.8, "type": "mark", "name": "done" }
+  ]
+}

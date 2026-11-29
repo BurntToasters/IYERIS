@@ -1,0 +1,18 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-batch-a.txt" },
+    { "t": 1, "hold": "cmd" },
+    { "t": 1.2, "type": "tap", "key": "entry-batch-b.txt" },
+    { "t": 1.4, "hold": "" },
+    { "t": 1.55, "type": "tap", "key": "file-more-actions" },
+    { "t": 1.8, "type": "tap", "key": "file-batch-rename" },
+    { "t": 2.2, "type": "tap", "key": "batch-rename-find" },
+    { "t": 2.3, "type": "type", "text": "batch-([ab])\\.txt", "every": 0.02 },
+    { "t": 3.2, "type": "tap", "key": "batch-rename-replace" },
+    { "t": 3.3, "type": "type", "text": "item-$1.data", "every": 0.02 },
+    { "t": 4.1, "type": "tap", "key": "batch-rename-regex" },
+    { "t": 4.4, "type": "tap", "key": "batch-rename-preview-rules" },
+    { "t": 5.2, "type": "tap", "key": "batch-rename-submit" },
+    { "t": 8.4, "type": "mark", "name": "done" }
+  ]
+}

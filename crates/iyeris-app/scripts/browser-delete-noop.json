@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "Delete" },
+    { "t": 1.2, "type": "tap", "key": "file-more-actions" },
+    { "t": 2.8, "type": "mark", "name": "done" }
+  ]
+}

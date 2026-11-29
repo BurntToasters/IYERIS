@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.0, "type": "secondary-click", "key": "entry-config.txt" },
+    { "t": 1.4, "type": "tap", "key": "context-preview" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

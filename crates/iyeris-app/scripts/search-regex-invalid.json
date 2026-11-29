@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "search-open" },
+    { "t": 0.95, "type": "tap", "key": "search-regex" },
+    { "t": 1.4, "type": "type", "text": "[", "every": 0.01 },
+    { "t": 1.85, "type": "key", "name": "Enter" },
+    { "t": 2.9, "type": "mark", "name": "done" }
+  ]
+}

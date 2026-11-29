@@ -1,11 +1,36 @@
+//! Directory listing, drive discovery, disk space, and folder sizes.
+//!
+//! # Failure modes
+//!
+//! Public fallible functions return `Result<_, CoreError>` and report every
+//! failure as `CoreError::Message`, so `Display` stays byte-identical to v3.
+//!
+//! - `get_directory_contents`: "Directory operation ID is too long", path
+//!   validation text from `validate_existing_path` ("Directory path ..."),
+//!   "Failed to read directory: {io}", and a panicked task's text. A cancel
+//!   observed mid-scan still returns the items collected so far.
+//! - `get_drives` / `get_drive_info`: only a panicked task fails; a drive
+//!   whose space cannot be queried reports zero space instead.
+//! - `get_home_directory` / `get_special_directory`: "Could not determine
+//!   home directory", "Could not determine user directories", "Unknown
+//!   special directory: {name}".
+//! - `get_disk_space`: "Drive path ..." validation text and the free-space
+//!   query's I/O text.
+//! - `calculate_folder_size`: "Folder-size operation ID is required and must
+//!   be at most 256 bytes", "Folder path ..." validation text, "Folder size
+//!   scan exceeds entry limit (2000000)", "Calculation cancelled", and a
+//!   panicked task's text.
+//! - `cancel_directory_contents` / `cancel_folder_size_calculation`: never
+//!   fail; no `Cancelled` variant is constructed, cancellation keeps v3 text.
+
+use crate::cancellation::{is_cancelled, CancellationRegistry, CancellationToken};
+use crate::error::CoreError;
+use crate::seams::EventSink;
 use serde::Serialize;
 use std::fs;
 use std::sync::Arc;
 use std::time::{Instant, UNIX_EPOCH};
 use walkdir::WalkDir;
-
-use crate::cancellation::{is_cancelled, CancellationRegistry, CancellationToken};
-use crate::seams::EventSink;
 
 static ACTIVE_FOLDER_CALCS: std::sync::LazyLock<CancellationRegistry> =
     std::sync::LazyLock::new(CancellationRegistry::default);
@@ -300,7 +325,7 @@ pub async fn get_directory_contents(
     include_hidden: Option<bool>,
     _stream_only: Option<bool>,
     sink: Arc<dyn EventSink>,
-) -> Result<Vec<FileItem>, String> {
+) -> Result<Vec<FileItem>, CoreError> {
     let started_at = Instant::now();
     log::debug!(
         "[Directory] get_directory_contents request: path={} op={:?} include_hidden={:?}",
@@ -314,7 +339,7 @@ pub async fn get_directory_contents(
         Ok(path) => path,
         Err(error) => {
             ACTIVE_DIRECTORY_LISTINGS.finish(&op_id, cancellation.as_ref());
-            return Err(error);
+            return Err(CoreError::Message(error));
         }
     };
     let show_hidden = include_hidden.unwrap_or(false);
@@ -323,7 +348,7 @@ pub async fn get_directory_contents(
     let listing_cancellation = cancellation.clone();
     let progress_path = dir_path.clone();
 
-    let result = tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || -> Result<Vec<FileItem>, CoreError> {
         let entries =
             fs::read_dir(&path).map_err(|e| format!("Failed to read directory: {}", e))?;
         let mut items = Vec::new();
@@ -439,7 +464,7 @@ pub async fn get_directory_contents(
     result
 }
 
-pub async fn cancel_directory_contents(operation_id: String) -> Result<(), String> {
+pub async fn cancel_directory_contents(operation_id: String) -> Result<(), CoreError> {
     log::debug!(
         "[Directory] cancel_directory_contents request: op={}",
         operation_id
@@ -448,10 +473,10 @@ pub async fn cancel_directory_contents(operation_id: String) -> Result<(), Strin
     Ok(())
 }
 
-pub async fn get_drives() -> Result<Vec<DriveInfo>, String> {
+pub async fn get_drives() -> Result<Vec<DriveInfo>, CoreError> {
     let started_at = Instant::now();
     log::debug!("[Directory] get_drives request");
-    tokio::task::spawn_blocking(|| {
+    tokio::task::spawn_blocking(|| -> Result<Vec<DriveInfo>, CoreError> {
         let mut drives = Vec::new();
 
         #[cfg(target_os = "windows")]
@@ -568,7 +593,7 @@ pub async fn get_drives() -> Result<Vec<DriveInfo>, String> {
     })?
 }
 
-pub async fn get_drive_info() -> Result<Vec<DriveInfo>, String> {
+pub async fn get_drive_info() -> Result<Vec<DriveInfo>, CoreError> {
     let drives = get_drives().await?;
     log::debug!(
         "[Directory] get_drive_info returning {} drives",
@@ -577,10 +602,11 @@ pub async fn get_drive_info() -> Result<Vec<DriveInfo>, String> {
     Ok(drives)
 }
 
-pub async fn get_home_directory() -> Result<String, String> {
+pub async fn get_home_directory() -> Result<String, CoreError> {
     tokio::task::spawn_blocking(get_home_directory_sync)
         .await
         .map_err(|error| error.to_string())?
+        .map_err(CoreError::Message)
 }
 
 fn get_home_directory_sync() -> Result<String, String> {
@@ -589,10 +615,11 @@ fn get_home_directory_sync() -> Result<String, String> {
         .ok_or_else(|| "Could not determine home directory".into())
 }
 
-pub async fn get_special_directory(directory: String) -> Result<String, String> {
+pub async fn get_special_directory(directory: String) -> Result<String, CoreError> {
     tokio::task::spawn_blocking(move || get_special_directory_sync(directory))
         .await
         .map_err(|error| error.to_string())?
+        .map_err(CoreError::Message)
 }
 
 fn get_special_directory_sync(directory: String) -> Result<String, String> {
@@ -614,12 +641,12 @@ fn get_special_directory_sync(directory: String) -> Result<String, String> {
         .ok_or_else(|| format!("Unknown special directory: {}", directory))
 }
 
-pub async fn get_disk_space(drive_path: String) -> Result<serde_json::Value, String> {
+pub async fn get_disk_space(drive_path: String) -> Result<serde_json::Value, CoreError> {
     let started_at = Instant::now();
     log::debug!("[Directory] get_disk_space request: {}", drive_path);
     let path = crate::validate_existing_path(&drive_path, "Drive")?;
     let path_display = path.to_string_lossy().to_string();
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || -> Result<serde_json::Value, CoreError> {
         let (total, free) = query_disk_space(&path)?;
         log::debug!(
             "[Directory] get_disk_space result: path={} total={} free={}",
@@ -651,7 +678,7 @@ pub async fn calculate_folder_size(
     folder_path: String,
     operation_id: String,
     sink: Arc<dyn EventSink>,
-) -> Result<FolderSizeResult, String> {
+) -> Result<FolderSizeResult, CoreError> {
     let cancellation = ACTIVE_FOLDER_CALCS
         .register(&operation_id)
         .ok_or_else(|| {
@@ -662,13 +689,13 @@ pub async fn calculate_folder_size(
         Ok(path) => path,
         Err(error) => {
             ACTIVE_FOLDER_CALCS.finish(&operation_id, cancellation.as_ref());
-            return Err(error);
+            return Err(CoreError::Message(error));
         }
     };
 
     let op_id = operation_id.clone();
     let scan_cancellation = cancellation.clone();
-    let result = tokio::task::spawn_blocking(move || {
+    let result = tokio::task::spawn_blocking(move || -> Result<FolderSizeResult, CoreError> {
         let mut total: u64 = 0;
         let mut file_count: u64 = 0;
         let mut folder_count: u64 = 0;
@@ -680,13 +707,13 @@ pub async fn calculate_folder_size(
         }) {
             scanned_entries = scanned_entries.saturating_add(1);
             if scanned_entries > MAX_FOLDER_SIZE_ENTRIES {
-                return Err(format!(
+                return Err(CoreError::Message(format!(
                     "Folder size scan exceeds entry limit ({})",
                     MAX_FOLDER_SIZE_ENTRIES
-                ));
+                )));
             }
             if is_cancelled(scan_cancellation.as_ref()) {
-                return Err("Calculation cancelled".to_string());
+                return Err(CoreError::Message("Calculation cancelled".to_string()));
             }
 
             // WalkDir does not descend into links, so inspect each entry with
@@ -729,7 +756,7 @@ pub async fn calculate_folder_size(
     result.map_err(|e| e.to_string())?
 }
 
-pub async fn cancel_folder_size_calculation(operation_id: String) -> Result<(), String> {
+pub async fn cancel_folder_size_calculation(operation_id: String) -> Result<(), CoreError> {
     ACTIVE_FOLDER_CALCS.cancel(&operation_id);
     Ok(())
 }

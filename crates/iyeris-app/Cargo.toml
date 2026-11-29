@@ -16,7 +16,15 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+base64 = "0.22"
+iyeris-core = { path = "../iyeris-core" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+jiff = { version = "1", default-features = false, features = ["std"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+regex = "1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "935d040ab509e16fa4d4396385ead51eb2d33d3d" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [features]
 # Rune's agent tooling (`--script`, `--tree`, `--trace`, `--snap`) in release builds. Off by default.

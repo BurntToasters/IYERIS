@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-links.md" },
+    { "t": 1.4, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 3.4, "type": "key", "name": "Down" },
+    { "t": 3.8, "type": "key", "name": "Enter" },
+    { "t": 5.5, "type": "mark", "name": "done" }
+  ]
+}

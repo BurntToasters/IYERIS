@@ -4,7 +4,10 @@
 //! `target/e2e/core-artifact.json` first, then exits 0 only if every step passed.
 
 mod artifact;
+mod extended;
 mod fixture;
+mod instance;
+mod lifecycle;
 mod steps;
 
 use artifact::Step;
@@ -36,6 +39,9 @@ async fn run(steps: &mut Vec<Step>) -> Vec<fixture::Entry> {
         }
     };
     let ctx = Ctx::new(root);
+    let instance_result = instance::instance_lock_step(&ctx);
+    steps.push(Step::new("v4-instance-lock", instance_result, &ctx.root));
+    lifecycle::run(&ctx, steps);
     steps::run_all(&ctx, steps).await;
     match steps::tree(&ctx) {
         Ok(entries) => entries,
@@ -48,6 +54,9 @@ async fn run(steps: &mut Vec<Step>) -> Vec<fixture::Entry> {
 
 #[tokio::main]
 async fn main() {
+    if let Some(exit_code) = instance::run_probe_from_args() {
+        std::process::exit(exit_code);
+    }
     let mut steps = Vec::new();
     let tree = run(&mut steps).await;
 

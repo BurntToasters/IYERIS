@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-space # 100% café.txt" },
+    { "t": 1.2, "type": "tap", "key": "inspector-toggle" },
+    { "t": 1.8, "type": "tap", "key": "inspector-copy-path" },
+    { "t": 2.05, "type": "tap", "key": "entry-later target # 3% Ω.txt" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

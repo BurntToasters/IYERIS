@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.2, "type": "tap", "key": "tab-2" },
+    { "t": 0.33, "type": "tap", "key": "tab-1" },
+    { "t": 0.46, "type": "tap", "key": "tab-2" },
+    { "t": 1.8, "type": "mark", "name": "done" }
+  ]
+}

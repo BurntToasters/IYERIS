@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "tap", "key": "context-duplicate" },
+    { "t": 4.0, "type": "tap", "key": "file-more-actions" },
+    { "t": 4.4, "type": "tap", "key": "file-undo" },
+    { "t": 6.8, "type": "tap", "key": "file-more-actions" },
+    { "t": 7.2, "type": "tap", "key": "file-redo" },
+    { "t": 10.0, "type": "mark", "name": "done" }
+  ]
+}

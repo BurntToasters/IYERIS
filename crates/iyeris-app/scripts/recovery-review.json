@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "t": 0.75,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 1,
+      "type": "tap",
+      "key": "recovery-open"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "recovery-refresh"
+    },
+    {
+      "t": 2.2,
+      "type": "tap",
+      "key": "recovery-complete-review-ready"
+    },
+    {
+      "t": 3.4,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

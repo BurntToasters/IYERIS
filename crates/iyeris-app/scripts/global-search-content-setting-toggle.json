@@ -1,0 +1,16 @@
+{
+  "events": [
+    { "t": 0.7, "type": "tap", "key": "settings-open" },
+    { "t": 1.1, "type": "tap", "key": "settings-global-content-search" },
+    { "t": 1.6, "type": "tap", "key": "settings-close" },
+    { "t": 2.2, "type": "tap", "key": "search-open" },
+    { "t": 2.4, "type": "type", "text": "VolumeBoundaryNeedleFolder", "every": 0.015 },
+    { "t": 3.1, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 4.1, "type": "tap", "key": "search-clear" },
+    { "t": 4.25, "type": "tap", "key": "file-search-field" },
+    { "t": 4.5, "type": "type", "text": "global content search marker", "every": 0.015 },
+    { "t": 5.2, "type": "tap", "key": "search-contents" },
+    { "t": 5.5, "type": "key", "name": "Enter" },
+    { "t": 7.4, "type": "mark", "name": "done" }
+  ]
+}

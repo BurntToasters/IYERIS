@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "utility-favorite-0" },
+    { "t": 2.8, "type": "tap", "key": "nav-back" },
+    { "t": 4.1, "type": "tap", "key": "nav-forward" },
+    { "t": 6.0, "type": "mark", "name": "done" }
+  ]
+}

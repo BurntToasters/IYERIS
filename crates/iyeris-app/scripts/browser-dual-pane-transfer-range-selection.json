@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.2, "type": "tap", "key": "entry-transfer-first.txt" },
+    { "t": 1.7, "type": "key", "name": "Down", "shift": true },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -3,16 +3,21 @@ use std::path::{Path, PathBuf};
 use windows::{
     core::{HSTRING, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{LocalFree, SetLastError, HLOCAL, HWND, WIN32_ERROR},
+        Foundation::{CloseHandle, LocalFree, SetLastError, HANDLE, HLOCAL, HWND, WIN32_ERROR},
         Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT},
         Security::{
             LookupAccountSidW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE,
         },
         Storage::FileSystem::{
-            GetCompressedFileSizeW, GetDiskFreeSpaceW, GetFileAttributesW, GetVolumePathNameW,
-            SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
-            FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_SYSTEM, FILE_FLAGS_AND_ATTRIBUTES,
-            INVALID_FILE_ATTRIBUTES,
+            CreateFileW, FileBasicInfo, GetCompressedFileSizeW, GetDiskFreeSpaceW,
+            GetFileAttributesW, GetFileInformationByHandle, GetFileInformationByHandleEx,
+            GetVolumePathNameW, SetFileAttributesW, SetFileInformationByHandle,
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN,
+            FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT,
+            FILE_ATTRIBUTE_SYSTEM, FILE_BASIC_INFO, FILE_FLAGS_AND_ATTRIBUTES,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+            FILE_SHARE_DELETE, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+            FILE_WRITE_ATTRIBUTES, INVALID_FILE_ATTRIBUTES, OPEN_EXISTING,
         },
         System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
         UI::Shell::{
@@ -252,6 +257,7 @@ pub fn update_file_attributes(
     }
 
     let mut attributes = current;
+    attributes &= !FILE_ATTRIBUTE_NORMAL.0;
     for (value, flag) in [
         (read_only, FILE_ATTRIBUTE_READONLY.0),
         (hidden, FILE_ATTRIBUTE_HIDDEN.0),
@@ -269,6 +275,181 @@ pub fn update_file_attributes(
 
     unsafe { SetFileAttributesW(PCWSTR(path.as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(attributes)) }
         .map_err(|error| format!("Failed to update Windows file attributes: {error}"))
+}
+
+struct PermissionHandle(HANDLE);
+
+#[derive(Clone)]
+pub struct PermissionAttributeSnapshot {
+    pub(crate) identity: crate::file_operations::MutationIdentity,
+    pub(crate) read_only: bool,
+    pub(crate) hidden: bool,
+    pub(crate) system: bool,
+}
+
+impl Drop for PermissionHandle {
+    fn drop(&mut self) {
+        // SAFETY: The handle is returned by CreateFileW and owned by this
+        // wrapper. It is closed exactly once when the wrapper is dropped.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn open_permission_handle(path: &Path, for_write: bool) -> Result<PermissionHandle, String> {
+    let path = wide_path(path);
+    let access = if for_write {
+        (FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES).0
+    } else {
+        FILE_READ_ATTRIBUTES.0
+    };
+    let handle = unsafe {
+        CreateFileW(
+            PCWSTR(path.as_ptr()),
+            access,
+            FILE_SHARE_MODE(FILE_SHARE_READ.0 | FILE_SHARE_WRITE.0 | FILE_SHARE_DELETE.0),
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(
+                FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0,
+            ),
+            HANDLE::default(),
+        )
+    }
+    .map_err(|error| format!("Could not open the selected item safely: {error}"))?;
+    Ok(PermissionHandle(handle))
+}
+
+fn file_information_for_handle(
+    handle: &PermissionHandle,
+) -> Result<BY_HANDLE_FILE_INFORMATION, String> {
+    let mut information = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: The handle remains live in `handle`. The output structure is a
+    // valid writable BY_HANDLE_FILE_INFORMATION allocation.
+    unsafe { GetFileInformationByHandle(handle.0, &mut information) }
+        .map_err(|error| format!("Could not verify the selected item: {error}"))?;
+    Ok(information)
+}
+
+fn identity_from_file_information(
+    information: &BY_HANDLE_FILE_INFORMATION,
+) -> Result<crate::file_operations::MutationIdentity, String> {
+    let attributes = information.dwFileAttributes;
+    let reparse_point = attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
+    let is_directory = !reparse_point && attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0;
+    let is_regular_file = !reparse_point && !is_directory;
+    let file_index =
+        (u64::from(information.nFileIndexHigh) << 32) | u64::from(information.nFileIndexLow);
+    if information.dwVolumeSerialNumber == 0 || file_index == 0 {
+        return Err("This filesystem does not expose a stable item identity".into());
+    }
+    Ok(
+        crate::file_operations::MutationIdentity::from_windows_handle(
+            information.dwVolumeSerialNumber,
+            file_index,
+            is_directory,
+            is_regular_file,
+        ),
+    )
+}
+
+/// Capture the same stable volume/file identity that the permission mutation
+/// path later verifies. This uses Win32 handle metadata rather than unstable
+/// standard-library `MetadataExt` identity accessors.
+pub fn capture_permission_snapshot(
+    path: &Path,
+    metadata: &std::fs::Metadata,
+) -> Result<PermissionAttributeSnapshot, String> {
+    let handle = open_permission_handle(path, false)?;
+    let information = file_information_for_handle(&handle)?;
+    let identity = identity_from_file_information(&information)?;
+    if identity.is_directory != metadata.is_dir() || identity.is_regular_file != metadata.is_file()
+    {
+        return Err("The selected item changed while its properties were read".into());
+    }
+    let attributes = information.dwFileAttributes;
+    Ok(PermissionAttributeSnapshot {
+        identity,
+        read_only: attributes & FILE_ATTRIBUTE_READONLY.0 != 0,
+        hidden: attributes & FILE_ATTRIBUTE_HIDDEN.0 != 0,
+        system: attributes & FILE_ATTRIBUTE_SYSTEM.0 != 0,
+    })
+}
+
+pub fn capture_mutation_identity(
+    path: &Path,
+    metadata: &std::fs::Metadata,
+) -> Result<crate::file_operations::MutationIdentity, String> {
+    capture_permission_snapshot(path, metadata).map(|snapshot| snapshot.identity)
+}
+
+/// Apply selected Windows attributes using the same opened handle that was
+/// checked against the displayed item identity. OPEN_REPARSE_POINT makes the
+/// handle refer to a link/reparse point itself so such items can be rejected
+/// without touching their targets.
+pub fn update_file_attributes_for_item(
+    path: &Path,
+    expected: &crate::file_operations::MutationIdentity,
+    read_only: Option<bool>,
+    hidden: Option<bool>,
+    system: Option<bool>,
+) -> Result<(), String> {
+    let handle = open_permission_handle(path, true)?;
+    let file_information = file_information_for_handle(&handle)?;
+    let attributes = file_information.dwFileAttributes;
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        return Err("Refusing to change attributes on a symlink or reparse point".into());
+    }
+
+    let current_identity = identity_from_file_information(&file_information)?;
+    if !expected.matches_windows_handle(
+        current_identity.volume_serial_number,
+        current_identity.file_index,
+        current_identity.is_directory,
+        current_identity.is_regular_file,
+    ) {
+        return Err("The selected item changed; reopen its permission editor and retry".into());
+    }
+
+    let mut basic_information = FILE_BASIC_INFO::default();
+    // SAFETY: The handle remains live. `basic_information` is correctly sized
+    // and writable for the FileBasicInfo query.
+    unsafe {
+        GetFileInformationByHandleEx(
+            handle.0,
+            FileBasicInfo,
+            &mut basic_information as *mut FILE_BASIC_INFO as *mut _,
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    }
+    .map_err(|error| format!("Could not read Windows file attributes: {error}"))?;
+
+    let mut updated = basic_information.FileAttributes & !FILE_ATTRIBUTE_NORMAL.0;
+    for (value, flag) in [
+        (read_only, FILE_ATTRIBUTE_READONLY.0),
+        (hidden, FILE_ATTRIBUTE_HIDDEN.0),
+        (system, FILE_ATTRIBUTE_SYSTEM.0),
+    ] {
+        match value {
+            Some(true) => updated |= flag,
+            Some(false) => updated &= !flag,
+            None => {}
+        }
+    }
+    if updated == 0 {
+        updated = FILE_ATTRIBUTE_NORMAL.0;
+    }
+    basic_information.FileAttributes = updated;
+    // SAFETY: The handle is the verified target and the input points to a
+    // correctly sized FILE_BASIC_INFO value retained for the duration of call.
+    unsafe {
+        SetFileInformationByHandle(
+            handle.0,
+            FileBasicInfo,
+            &basic_information as *const FILE_BASIC_INFO as *const _,
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    }
+    .map_err(|error| format!("Failed to update Windows file attributes: {error}"))
 }
 
 pub fn reveal_items(paths: &[PathBuf]) -> Result<(), String> {

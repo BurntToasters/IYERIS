@@ -1,0 +1,155 @@
+{
+  "events": [
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "entry-Project"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "archive-open"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "archive-format-7z"
+    },
+    {
+      "t": 3.8,
+      "type": "tap",
+      "key": "archive-name"
+    },
+    {
+      "t": 3.9,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 4,
+      "type": "type",
+      "text": "Protected-header.7z",
+      "every": 0.01
+    },
+    {
+      "t": 4.3,
+      "type": "scroll",
+      "key": "archive-create-controls",
+      "dy": -100,
+      "dur": 0.35
+    },
+    {
+      "t": 4.9,
+      "type": "tap",
+      "key": "archive-compression-level-9"
+    },
+    {
+      "t": 5.2,
+      "type": "tap",
+      "key": "archive-dictionary-size-16m"
+    },
+    {
+      "t": 5.4,
+      "type": "scroll",
+      "key": "archive-create-controls",
+      "dy": -70,
+      "dur": 0.35
+    },
+    {
+      "t": 5.7,
+      "type": "tap",
+      "key": "archive-password"
+    },
+    {
+      "t": 5.9,
+      "type": "type",
+      "text": "FixtureArchive-7z-83!Quartz",
+      "every": 0.01
+    },
+    {
+      "t": 6.1,
+      "type": "scroll",
+      "key": "archive-create-controls",
+      "dy": -1200,
+      "dur": 0.35
+    },
+    {
+      "t": 6.5,
+      "type": "tap",
+      "key": "archive-password-confirm"
+    },
+    {
+      "t": 6.7,
+      "type": "type",
+      "text": "FixtureArchive-7z-83!Quartz",
+      "every": 0.01
+    },
+    {
+      "t": 7,
+      "type": "tap",
+      "key": "archive-encrypt-file-names"
+    },
+    {
+      "t": 7.6,
+      "type": "tap",
+      "key": "archive-create-submit"
+    },
+    {
+      "t": 10.4,
+      "type": "tap",
+      "key": "archive-destination"
+    },
+    {
+      "t": 10.5,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 10.6,
+      "type": "type",
+      "text": "7z Extracted",
+      "every": 0.01
+    },
+    {
+      "t": 10.9,
+      "type": "scroll",
+      "key": "archive-extract-controls",
+      "dy": -60,
+      "dur": 0.35
+    },
+    {
+      "t": 11.4,
+      "type": "tap",
+      "key": "archive-extract-password"
+    },
+    {
+      "t": 11.5,
+      "type": "key",
+      "name": "a",
+      "cmd": true
+    },
+    {
+      "t": 11.6,
+      "type": "type",
+      "text": "FixtureArchive-7z-83!Quartz",
+      "every": 0.01
+    },
+    {
+      "t": 12.3,
+      "type": "tap",
+      "key": "archive-extract-submit"
+    },
+    {
+      "t": 16,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

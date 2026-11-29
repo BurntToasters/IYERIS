@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(1);
 static DEV_MODE: AtomicBool = AtomicBool::new(false);
 
-pub fn is_dev_mode() -> bool {
+pub(crate) fn is_dev_mode() -> bool {
     DEV_MODE.load(Ordering::Relaxed)
 }
 
@@ -17,7 +17,7 @@ pub fn set_dev_mode(enabled: bool) {
     DEV_MODE.store(enabled, Ordering::Relaxed);
 }
 
-pub fn make_temp_path(path: &Path, purpose: &str) -> PathBuf {
+pub(crate) fn make_temp_path(path: &Path, purpose: &str) -> PathBuf {
     let counter = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let suffix = format!("{}.{}.{}.tmp", purpose, pid, counter);
@@ -31,7 +31,7 @@ pub fn make_temp_path(path: &Path, purpose: &str) -> PathBuf {
 /// Reserve a unique temporary sibling without following a pre-existing
 /// symlink. Callers must keep the returned file handle until they are ready to
 /// write; the path is only used for the final atomic rename/cleanup.
-pub fn create_secure_temp_file(
+pub(crate) fn create_secure_temp_file(
     path: &Path,
     purpose: &str,
 ) -> Result<(PathBuf, std::fs::File), String> {
@@ -79,7 +79,7 @@ pub fn create_secure_temp_file(
 /// `AlreadyExists` on Windows. Keep the replacement atomic on both platforms
 /// so settings, indexes, thumbnails, and native integration files can be
 /// refreshed repeatedly without a delete-then-write gap.
-pub fn atomic_replace_file(temp: &Path, destination: &Path) -> Result<(), String> {
+pub(crate) fn atomic_replace_file(temp: &Path, destination: &Path) -> Result<(), String> {
     if let Ok(metadata) = std::fs::symlink_metadata(destination) {
         if metadata.file_type().is_symlink() || !metadata.is_file() {
             return Err(format!(
@@ -131,7 +131,7 @@ pub fn atomic_replace_file(temp: &Path, destination: &Path) -> Result<(), String
 /// unsafe for app-owned state paths that may be redirected by another local
 /// process. Create missing components one at a time and lstat each result.
 #[cfg_attr(target_os = "windows", allow(dead_code))]
-pub fn ensure_real_directory_tree(path: &Path, label: &str) -> Result<(), String> {
+pub(crate) fn ensure_real_directory_tree(path: &Path, label: &str) -> Result<(), String> {
     let mut missing = Vec::new();
     let mut cursor = path;
     let existing = loop {
@@ -206,7 +206,7 @@ pub fn ensure_real_directory_tree(path: &Path, label: &str) -> Result<(), String
 /// write outside the location the application selected. Callers pass an
 /// existing path (normally a parent directory), so every ancestor can be
 /// inspected with lstat semantics.
-pub fn ensure_no_symlink_components(path: &Path, label: &str) -> Result<(), String> {
+pub(crate) fn ensure_no_symlink_components(path: &Path, label: &str) -> Result<(), String> {
     if path
         .components()
         .any(|component| matches!(component, std::path::Component::ParentDir))
@@ -255,7 +255,7 @@ pub fn ensure_no_symlink_components(path: &Path, label: &str) -> Result<(), Stri
 /// final state directory itself must be a real directory: accepting a
 /// symlink/reparse point there would let another local process redirect
 /// settings, index, or thumbnail writes after startup.
-pub fn ensure_app_state_directory(path: &Path, label: &str) -> Result<PathBuf, String> {
+pub(crate) fn ensure_app_state_directory(path: &Path, label: &str) -> Result<PathBuf, String> {
     std::fs::create_dir_all(path)
         .map_err(|error| format!("Failed to create {} {}: {}", label, path.display(), error))?;
     let metadata = std::fs::symlink_metadata(path)
@@ -286,7 +286,7 @@ fn metadata_is_reparse_point(_metadata: &std::fs::Metadata) -> bool {
     false
 }
 
-pub fn validate_path(raw: &str, label: &str) -> Result<PathBuf, String> {
+pub(crate) fn validate_path(raw: &str, label: &str) -> Result<PathBuf, String> {
     if raw.trim().is_empty() {
         return Err(format!("{} path is required", label));
     }
@@ -311,7 +311,7 @@ pub fn validate_path(raw: &str, label: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-pub fn validate_existing_path(raw: &str, label: &str) -> Result<PathBuf, String> {
+pub(crate) fn validate_existing_path(raw: &str, label: &str) -> Result<PathBuf, String> {
     let path = validate_path(raw, label)?;
     match std::fs::symlink_metadata(&path) {
         Ok(_) => Ok(path),
@@ -327,7 +327,7 @@ pub fn validate_existing_path(raw: &str, label: &str) -> Result<PathBuf, String>
     }
 }
 
-pub fn ensure_not_root_path(path: &Path, action: &str) -> Result<(), String> {
+pub(crate) fn ensure_not_root_path(path: &Path, action: &str) -> Result<(), String> {
     let canonical = match path.canonicalize() {
         Ok(value) => value,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

@@ -1,0 +1,15 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-permissions-zero-mode.txt" },
+    { "t": 1.2, "type": "tap", "key": "inspector-toggle" },
+    { "t": 1.5, "type": "scroll", "key": "inspector-content", "dy": -1600, "dur": 0.3 },
+    { "t": 2.0, "type": "tap", "key": "inspector-permissions-open" },
+    { "t": 2.4, "type": "scroll", "key": "inspector-content", "dy": -1600, "dur": 0.3 },
+    { "t": 2.9, "type": "tap", "key": "inspector-perm-octal" },
+    { "t": 3.1, "type": "key", "name": "Home" },
+    { "t": 3.2, "type": "key", "name": "End", "shift": true },
+    { "t": 3.3, "type": "type", "text": "0644", "every": 0.02 },
+    { "t": 3.9, "type": "tap", "key": "inspector-perm-apply" },
+    { "t": 6.0, "type": "mark", "name": "done" }
+  ]
+}

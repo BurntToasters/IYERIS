@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "key", "name": "ContextMenu" },
+    { "t": 1.6, "type": "tap", "key": "context-properties" },
+    { "t": 3.0, "type": "tap", "key": "location-downloads" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "utility-dashboard-customize" },
+    { "t": 1.4, "type": "key", "name": " " },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}
