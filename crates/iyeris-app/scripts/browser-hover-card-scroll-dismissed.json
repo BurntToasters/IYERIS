@@ -1,0 +1,25 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "move",
+      "key": "entry-hover-card-alpha.txt"
+    },
+    {
+      "t": 1.9,
+      "type": "scroll",
+      "key": "file-list-viewport",
+      "dy": -1200,
+      "dur": 0.3
+    },
+    {
+      "t": 2.3,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

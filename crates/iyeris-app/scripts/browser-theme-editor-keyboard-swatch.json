@@ -1,0 +1,109 @@
+{
+  "events": [
+    {
+      "t": 0.45,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 0.75,
+      "type": "tap",
+      "key": "theme-picker"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "theme-editor-open"
+    },
+    {
+      "t": 1.5,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.55,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.6,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.65,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.7,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.75,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.8,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.9,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 2,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.05,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.1,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.15,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.2,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.25,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.3,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.35,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.45,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 4,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

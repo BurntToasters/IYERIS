@@ -1,0 +1,171 @@
+{
+  "events": [
+    {
+      "t": 0.45,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 0.75,
+      "type": "tap",
+      "key": "theme-picker"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "theme-editor-open"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "theme-editor-preset-ocean"
+    },
+    {
+      "t": 2,
+      "type": "tap",
+      "key": "theme-editor-name"
+    },
+    {
+      "t": 2.1,
+      "type": "key",
+      "name": "End"
+    },
+    {
+      "t": 2.2,
+      "type": "key",
+      "name": "Home",
+      "shift": true
+    },
+    {
+      "t": 2.3,
+      "type": "type",
+      "text": "  Sea Glass  ",
+      "every": 0.02
+    },
+    {
+      "t": 3,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.05,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.1,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.15,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.2,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.25,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.3,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.35,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.4,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.45,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.5,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.55,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.6,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.65,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.7,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.75,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.8,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.85,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.9,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.95,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.05,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.1,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.2,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 6,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

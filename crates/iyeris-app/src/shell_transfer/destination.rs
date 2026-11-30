@@ -43,6 +43,8 @@ struct DirectoryCompletion {
 
 pub(crate) struct DestinationPicker {
     pub(crate) open: bool,
+    pub(crate) browse_only: bool,
+    pub(crate) archive_parent: bool,
     pub(crate) mode: TransferMode,
     pub(crate) source_pane: ActivePane,
     pub(crate) sources: Vec<String>,
@@ -62,6 +64,8 @@ impl DestinationPicker {
         let (sender, receiver) = mpsc::channel();
         Self {
             open: false,
+            browse_only: false,
+            archive_parent: false,
             mode: TransferMode::Copy,
             source_pane: ActivePane::Left,
             sources: Vec::new(),
@@ -88,6 +92,8 @@ impl DestinationPicker {
     ) {
         self.invalidate_listing();
         self.open = true;
+        self.browse_only = false;
+        self.archive_parent = false;
         self.mode = mode;
         self.source_pane = source_pane;
         self.sources = sources;
@@ -98,6 +104,27 @@ impl DestinationPicker {
         self.error = None;
         let path = self.current_path.clone();
         self.load_directory(path, waker);
+    }
+
+    pub(crate) fn open_for_browse(&mut self, initial_path: String, waker: Option<Waker>) {
+        self.invalidate_listing();
+        self.open = true;
+        self.browse_only = true;
+        self.archive_parent = false;
+        self.mode = TransferMode::Copy;
+        self.source_pane = ActivePane::Left;
+        self.sources.clear();
+        self.current_path = initial_path.clone();
+        self.destination = Some(initial_path.clone());
+        self.items.clear();
+        self.loading = false;
+        self.error = None;
+        self.load_directory(initial_path, waker);
+    }
+
+    pub(crate) fn open_for_archive_parent(&mut self, initial_path: String, waker: Option<Waker>) {
+        self.open_for_browse(initial_path, waker);
+        self.archive_parent = true;
     }
 
     pub(crate) fn navigate(&mut self, path: String, waker: Option<Waker>) {
@@ -119,7 +146,13 @@ impl DestinationPicker {
     }
 
     pub(crate) fn select_current_folder(&mut self) {
-        if self.open && Path::new(&self.current_path).is_dir() {
+        if self.open
+            && if self.archive_parent {
+                is_real_directory(&self.current_path)
+            } else {
+                Path::new(&self.current_path).is_dir()
+            }
+        {
             self.destination = Some(self.current_path.clone());
         }
     }
@@ -146,10 +179,14 @@ impl DestinationPicker {
         self.open
             && !self.loading
             && self.error.is_none()
-            && !self.sources.is_empty()
             && self.destination.as_deref().is_some_and(|destination| {
-                Path::new(destination).is_dir()
-                    && !destination_is_invalid_for_sources(&self.sources, destination)
+                (if self.archive_parent {
+                    is_real_directory(destination)
+                } else {
+                    Path::new(destination).is_dir()
+                }) && (self.browse_only
+                    || (!self.sources.is_empty()
+                        && !destination_is_invalid_for_sources(&self.sources, destination)))
             })
     }
 
@@ -189,6 +226,8 @@ impl DestinationPicker {
     pub(crate) fn close(&mut self) {
         self.invalidate_listing();
         self.open = false;
+        self.browse_only = false;
+        self.archive_parent = false;
         self.sources.clear();
         self.destination = None;
         self.items.clear();
@@ -242,6 +281,11 @@ impl DestinationPicker {
         }
         self.loading = false;
     }
+}
+
+fn is_real_directory(path: &str) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
 }
 
 pub(crate) fn destination_is_invalid_for_sources(sources: &[String], destination: &str) -> bool {

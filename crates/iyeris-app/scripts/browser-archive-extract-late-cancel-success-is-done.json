@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-Race.zip" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 4.5, "type": "tap", "key": "archive-extract-submit" },
+    { "t": 5.25, "type": "tap", "key": "archive-cancel" },
+    { "t": 5.35, "type": "mark", "name": "cancel-requested" },
+    { "t": 8.0, "type": "mark", "name": "done" }
+  ]
+}

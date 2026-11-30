@@ -49,6 +49,39 @@ function validatedDocumentsDirectory(fixtureRoot) {
   return realDocuments;
 }
 
+function validatedDownloadsDirectory(fixtureRoot) {
+  const root = path.resolve(fixtureRoot);
+  const rootStats = fs.lstatSync(root);
+  if (!rootStats.isDirectory() || rootStats.isSymbolicLink()) {
+    throw new Error('Fixture root must be a real directory');
+  }
+  let current = root;
+  for (const segment of ['isolated-home', 'Downloads']) {
+    current = path.join(current, segment);
+    const stats = fs.lstatSync(current);
+    if (!stats.isDirectory() || stats.isSymbolicLink()) {
+      throw new Error(`Fixture child must be a real directory: ${segment}`);
+    }
+  }
+  const relative = path.relative(fs.realpathSync(root), fs.realpathSync(current));
+  if (
+    !relative ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error('Fixture Downloads directory must remain below its explicit root');
+  }
+  return fs.realpathSync(current);
+}
+
+function snapshotPreviewFolders(fixtureRoot) {
+  return {
+    documents: snapshotFixtureTree(validatedDocumentsDirectory(fixtureRoot)),
+    downloads: snapshotFixtureTree(validatedDownloadsDirectory(fixtureRoot)),
+  };
+}
+
 function snapshotFixtureTree(directory) {
   const entries = [];
   const visit = (absolutePath, relativePath) => {
@@ -82,6 +115,17 @@ function snapshotFixtureTree(directory) {
 
 function mutateFixtureFile(fixtureRoot) {
   const documents = validatedDocumentsDirectory(fixtureRoot);
+  if (mutation === 'right-preview-replace') {
+    const downloads = validatedDownloadsDirectory(fixtureRoot);
+    const target = path.join(downloads, 'download.txt');
+    const contents = Buffer.from('right pane has replacement bytes\n');
+    fs.writeFileSync(target, contents);
+    return {
+      path: 'isolated-home/Downloads/download.txt',
+      bytes: contents.length,
+      sha256: createHash('sha256').update(contents).digest('hex'),
+    };
+  }
   if (mutation === 'tab-scroll-late-sibling') {
     const name = 'watch-00030-late.txt';
     const contents = Buffer.from('created after the visible list was scrolled\n');
@@ -163,6 +207,13 @@ async function run() {
   const treePath = path.resolve(treeArgument);
   const documents = validatedDocumentsDirectory(fixtureRoot);
   const fixtureBefore = snapshotFixtureTree(documents);
+  const rightPreviewBefore =
+    mutation === 'right-preview-replace' ? snapshotPreviewFolders(fixtureRoot) : null;
+  const rightPreviewReceipt = {
+    readyMarker: false,
+    unchangedBeforeMutation: false,
+    mutation: null,
+  };
   const imageReceipt = { readyMarker: false, openMarker: false, mutation: null };
   const archiveReceipt = {
     readyMarker: false,
@@ -178,6 +229,8 @@ async function run() {
       ? 'watcher-image-preview.json'
       : mutation === 'archive-replace'
         ? 'watcher-archive-preview.json'
+      : mutation === 'right-preview-replace'
+        ? 'watcher-right-preview.json'
       : mutation === 'fifo'
       ? 'watcher-fifo-preview.json'
       : mutation === 'fifo-dismiss'
@@ -264,6 +317,14 @@ async function run() {
       } else {
         void (async () => {
           try {
+        if (mutation === 'right-preview-replace') {
+          rightPreviewReceipt.readyMarker = true;
+          rightPreviewReceipt.unchangedBeforeMutation =
+            JSON.stringify(snapshotPreviewFolders(fixtureRoot)) === JSON.stringify(rightPreviewBefore);
+          if (!rightPreviewReceipt.unchangedBeforeMutation) {
+            throw new Error('Preview changed its private folders before the right-pane watcher write');
+          }
+        }
         imageReceipt.readyMarker = true;
         if (mutation === 'image-replace') {
           const unchangedBeforeMutation =
@@ -282,6 +343,8 @@ async function run() {
         if (mutation === 'tab-scroll-late-sibling') {
           scrollReceipt.mutation = receipt;
           scrollReceipt.mutationAt = new Date().toISOString();
+        } else if (mutation === 'right-preview-replace') {
+          rightPreviewReceipt.mutation = receipt;
         } else {
           imageReceipt.mutation = receipt;
         }
@@ -387,6 +450,56 @@ async function run() {
     }
     if (!audit.ok && !writeError) {
       writeError = new Error(`Image watcher fixture audit failed: ${JSON.stringify(audit)}`);
+    }
+  }
+  if (mutation === 'right-preview-replace') {
+    const after = snapshotPreviewFolders(fixtureRoot);
+    const expectedTarget = rightPreviewReceipt.mutation;
+    const expectedAfter = {
+      documents: rightPreviewBefore.documents,
+      downloads: rightPreviewBefore.downloads.map((entry) =>
+        entry.path === 'download.txt' && expectedTarget
+          ? { ...entry, bytes: expectedTarget.bytes, sha256: expectedTarget.sha256 }
+          : entry
+      ),
+    };
+    const onlyExpectedFileChanged = JSON.stringify(after) === JSON.stringify(expectedAfter);
+    const beforeTarget = rightPreviewBefore.downloads.find((entry) => entry.path === 'download.txt');
+    const afterTarget = after.downloads.find((entry) => entry.path === 'download.txt');
+    const targetChanged =
+      Boolean(beforeTarget && afterTarget && expectedTarget) &&
+      beforeTarget.sha256 !== expectedTarget.sha256 &&
+      afterTarget.sha256 === expectedTarget.sha256 &&
+      afterTarget.bytes === expectedTarget.bytes;
+    const audit = {
+      schema: 1,
+      ok:
+        rightPreviewReceipt.readyMarker &&
+        rightPreviewReceipt.unchangedBeforeMutation &&
+        Boolean(rightPreviewReceipt.mutation) &&
+        onlyExpectedFileChanged &&
+        targetChanged,
+      barriers: {
+        previewOpenedBeforeMutation: rightPreviewReceipt.readyMarker,
+        fixtureFoldersUnchangedBeforeMutation: rightPreviewReceipt.unchangedBeforeMutation,
+      },
+      expected: {
+        path: expectedTarget?.path ?? null,
+        bytes: expectedTarget?.bytes ?? null,
+        sha256: expectedTarget?.sha256 ?? null,
+      },
+      observed: { bytes: afterTarget?.bytes ?? null, sha256: afterTarget?.sha256 ?? null },
+      onlyExpectedFileChanged,
+      foldersBefore: rightPreviewBefore,
+      foldersAfter: after,
+    };
+    if (auditArgument) {
+      const auditPath = path.resolve(auditArgument);
+      fs.mkdirSync(path.dirname(auditPath), { recursive: true });
+      fs.writeFileSync(auditPath, `${JSON.stringify(audit, null, 2)}\n`);
+    }
+    if (!audit.ok && !writeError) {
+      writeError = new Error(`Right-pane Preview watcher fixture audit failed: ${JSON.stringify(audit)}`);
     }
   }
   if (mutation === 'archive-replace') {

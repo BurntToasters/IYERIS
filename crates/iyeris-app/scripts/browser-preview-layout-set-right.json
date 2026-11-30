@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 1.8, "type": "tap", "key": "settings-open" },
+    { "t": 2.0, "type": "tap", "key": "settings-search-field" },
+    { "t": 2.2, "type": "type", "text": "preview right", "every": 0.02 },
+    { "t": 2.7, "type": "tap", "key": "settings-search-result-0" },
+    { "t": 3.0, "type": "key", "name": "Enter" },
+    { "t": 3.4, "type": "tap", "key": "settings-open" },
+    { "t": 4.8, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "type": "secondary-click",
+      "key": "entry-preview-link.png"
+    },
+    {
+      "t": 4.5,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

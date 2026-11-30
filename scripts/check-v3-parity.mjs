@@ -14,6 +14,7 @@ import {
   normalizeHost,
   sha256,
 } from './check-v3-parity-ledger.mjs';
+import { classifyDynamicInputs } from './v3-dynamic-inputs.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const artifactPath = path.join(root, 'target', 'e2e', 'v3-parity.json');
@@ -737,10 +738,10 @@ function parseV4PaletteCommandDescriptors(relativePath) {
 
   const signature = text.slice(functionStart, functionOpen + 1);
   const functionText = text.slice(functionOpen, functionEnd);
-  const stateAware = /fn\s+palette_commands\s*\(\s*state\s*:\s*&BrowserState\s*\)/.test(
-    signature
+  const stateAware = /fn\s+palette_commands\s*\(\s*state\s*:\s*&BrowserState\s*\)/.test(signature);
+  const guardMatch = functionText.match(
+    /if\s+!state\.active_pane_selection\(\)\.is_empty\(\)\s*\{/
   );
-  const guardMatch = functionText.match(/if\s+!state\.active_pane_selection\(\)\.is_empty\(\)\s*\{/);
   const guardOpen = guardMatch ? functionText.indexOf('{', guardMatch.index) : -1;
   const guardEnd = guardOpen < 0 ? -1 : rustBlockEnd(functionText, guardOpen);
   const selectionGuard = guardMatch !== null && guardEnd > 0;
@@ -758,9 +759,7 @@ function parseV4PaletteCommandDescriptors(relativePath) {
         body.match(/\baction\s*:\s*PaletteCommandAction::([A-Za-z0-9_]+)/)?.[1] ?? null;
       const offset = functionOpen + match.index;
       const selectionGuarded =
-        selectionGuard &&
-        match.index > guardMatch.index &&
-        match.index < guardEnd;
+        selectionGuard && match.index > guardMatch.index && match.index < guardEnd;
       return {
         id,
         labelExpression,
@@ -812,7 +811,12 @@ function parseV4TrashActionLabel(relativePath, text = readText(relativePath)) {
   const marker = 'pub(crate) const fn trash_action_label';
   const functionStart = text.indexOf(marker);
   if (functionStart < 0) {
-    return { status: 'not-found', windowsLabel: null, otherLabel: null, source: sourceRef(relativePath, 0) };
+    return {
+      status: 'not-found',
+      windowsLabel: null,
+      otherLabel: null,
+      source: sourceRef(relativePath, 0),
+    };
   }
   const functionOpen = text.indexOf('{', functionStart);
   const functionEnd = functionOpen < 0 ? -1 : rustBlockEnd(text, functionOpen);
@@ -921,6 +925,7 @@ function parseV3NativeRegistrations(relativePath) {
 
 function parseRendererInvocations(modulePaths) {
   const invocations = [];
+  const dynamicInvocations = [];
   let dynamicCount = 0;
   const callPattern = /\binvoke(?:\s*<[^>]*>)?\s*\(/g;
   for (const relativePath of modulePaths) {
@@ -930,6 +935,11 @@ function parseRendererInvocations(modulePaths) {
       const command = afterCall.match(/^\s*(['"])([^'"]+)\1/);
       if (!command) {
         dynamicCount += 1;
+        const expression = afterCall.match(/^\s*([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)/);
+        dynamicInvocations.push({
+          expression: expression?.[1] ?? null,
+          source: sourceRef(relativePath, match.index, match.index + match[0].length),
+        });
         continue;
       }
       const commandOffset =
@@ -940,7 +950,7 @@ function parseRendererInvocations(modulePaths) {
       });
     }
   }
-  return { invocations, dynamicCount };
+  return { invocations, dynamicInvocations, dynamicCount };
 }
 
 function groupControlGaps(controls) {
@@ -1163,6 +1173,13 @@ const missingV4SettingsModelFields = settingsFieldCoverage.filter(
 
 const nativeV3 = parseV3NativeRegistrations('src-tauri/src/main.rs');
 const rendererInvokeData = parseRendererInvocations(rendererModules);
+const dynamicInputInventory = classifyDynamicInputs({
+  homeSource: readText('src/home.ts'),
+  sidebarSource: readText('src/rendererSidebar.ts'),
+  tauriApiSource: readText('src/tauri-api.ts'),
+  dynamicDataActions: parsedMarkup.dynamicDataActions,
+  dynamicRendererInvocations: rendererInvokeData.dynamicInvocations,
+});
 const nativeRegistrationNames = new Set(nativeV3.registrations.map((entry) => entry.command));
 const unregisteredRendererInvocations = rendererInvokeData.invocations.filter(
   (entry) => !nativeRegistrationNames.has(entry.command)
@@ -1416,7 +1433,7 @@ const artifact = {
       contextCommands: parsedMarkup.contextCommands,
       note: 'These static data-action declarations include id-less context-menu actions; duplicate values retain every source occurrence.',
       dynamicClassification:
-        'Literal HTML data-action attributes are stable values even when they are single words; templated HTML attributes are dynamic only when they contain ${...} interpolation.',
+        'Templated or generated data-action values are classified only when the current source expression and its finite source catalog match the reviewed dynamicInputMappings; this remains static inventory evidence.',
     },
     semanticElements: parsedMarkup.semanticElements,
     commandPalette: {
@@ -1477,6 +1494,7 @@ const artifact = {
     behaviorEvidence:
       'Static HTML and Rust identifier parsing only; no UI launch, interaction, or persistence checks are performed.',
   },
+  dynamicInputs: dynamicInputInventory,
   native: {
     v3: {
       framework: 'Tauri',
@@ -1485,6 +1503,7 @@ const artifact = {
       registrations: nativeV3.registrations,
       rendererInvocations: rendererInvokeData.invocations,
       dynamicRendererInvokeCount: rendererInvokeData.dynamicCount,
+      dynamicRendererInvocations: rendererInvokeData.dynamicInvocations,
       unregisteredLiteralInvocations: unregisteredRendererInvocations,
       registrationCoverage: {
         registeredCount: nativeV3.registrations.length,
@@ -1786,10 +1805,9 @@ function captureEvidence(runner) {
 
   const scenarios = runnerArtifact ? extractRunnerScenarios(runner, runnerArtifact) : [];
   const hostMatchesArtifact =
-    runner === 'v4-headless' ||
-    (runner === 'v3-reference'
+    runner === 'v3-reference' || runner === 'v4-headless'
       ? normalizeHost(runnerArtifact?.platform) === host
-      : normalizeHost(runnerArtifact?.os) === host);
+      : normalizeHost(runnerArtifact?.os) === host;
   if (!hostMatchesArtifact) {
     appendRunnerError('runner artifact host does not match the process host');
   }

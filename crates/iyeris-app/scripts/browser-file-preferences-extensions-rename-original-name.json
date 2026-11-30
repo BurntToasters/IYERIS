@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "secondary-click", "key": "entry-archive.tar.gz" },
+    { "t": 1.3, "type": "tap", "key": "context-rename" },
+    { "t": 2.1, "type": "tap", "key": "file-action-cancel" },
+    { "t": 2.6, "type": "secondary-click", "key": "entry-archive.tar.gz" },
+    { "t": 3.0, "type": "tap", "key": "context-rename" },
+    { "t": 4.4, "type": "mark", "name": "done" }
+  ]
+}

@@ -5,6 +5,7 @@
     { "t": 1.2, "type": "type", "text": "history-before-disable", "every": 0.02 },
     { "t": 1.8, "type": "key", "name": "Enter" },
     { "t": 3.0, "type": "tap", "key": "settings-open" },
+    { "t": 3.28, "type": "tap", "key": "settings-category-data" },
     { "t": 3.4, "type": "tap", "key": "settings-search-history-toggle" },
     { "t": 3.8, "type": "tap", "key": "settings-close" },
     { "t": 4.2, "type": "tap", "key": "file-search-field" },

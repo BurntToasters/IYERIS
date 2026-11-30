@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.08, "type": "tap", "key": "settings-category-data" },
     { "t": 1.2, "type": "tap", "key": "settings-search-history-max-increase" },
     { "t": 1.7, "type": "tap", "key": "settings-search-history-max-decrease" },
     { "t": 2.2, "type": "tap", "key": "settings-search-history-toggle" },

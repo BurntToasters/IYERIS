@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 1.5, "type": "scroll", "key": "home-sections", "dy": -300, "dur": 0.15 },
+    { "t": 1.7, "type": "tap", "key": "home-customize-open" },
+    { "t": 2.6, "type": "scroll", "key": "home-customize-sections", "dy": -520, "dur": 0.2 },
+    { "t": 3.7, "type": "tap", "key": "home-customize-close" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

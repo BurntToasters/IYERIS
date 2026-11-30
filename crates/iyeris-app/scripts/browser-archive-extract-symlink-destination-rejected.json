@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-Link.zip" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 4.5, "type": "tap", "key": "archive-extract-submit" },
+    { "t": 7.5, "type": "mark", "name": "done" }
+  ]
+}

@@ -48,7 +48,6 @@ impl Default for HomeSettings {
             pinned_recents: Vec::new(),
             compact_cards: false,
             sidebar_quick_access_order: strings(&[
-                "home",
                 "userhome",
                 "browse",
                 "desktop",

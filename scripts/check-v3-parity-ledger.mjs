@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { validateDynamicInputMappings } from './v3-dynamic-inputs.mjs';
 
 export const ledgerPath = 'docs/V3-PARITY-LEDGER.json';
 export const evidencePath = 'target/e2e/v3-parity-candidate-evidence.json';
@@ -29,6 +30,15 @@ const candidateFiles = [
   'Cargo.lock',
   'package.json',
   'scripts/check-app-headless.mjs',
+  'scripts/check-v3-parity.mjs',
+  'scripts/check-v3-parity-ledger.mjs',
+  'scripts/v3-dynamic-inputs.mjs',
+  'scripts/v3-dynamic-input-source-proof.mjs',
+  'scripts/check-v3-parity-dynamic-input-fixtures.mjs',
+  'scripts/check-v3-parity-evidence-failure-fixtures.mjs',
+  'scripts/check-ci-native-evidence-failure-fixtures.mjs',
+  'scripts/syntax-color-evidence.mjs',
+  'scripts/parity-dynamic-input-failure-fixtures.json',
   'scripts/smoke-browser.js',
   'scripts/smoke-pdf-loading.mjs',
   'docs/V3-PARITY-LEDGER.json',
@@ -55,6 +65,19 @@ export function normalizeHost(value) {
   if (value === 'win32' || value === 'windows') return 'windows';
   if (value === 'linux') return 'linux';
   return null;
+}
+
+const runnerScenarioNamespaces = Object.freeze({
+  'v3-reference': new Set(['suite']),
+  'v4-headless': new Set(['scene', 'interaction', 'browser']),
+  'v4-core': new Set(['step']),
+});
+
+export function scenarioNamespaceMatchesRunner(runner, scenarioId) {
+  const allowed = runnerScenarioNamespaces[runner];
+  if (!allowed || typeof scenarioId !== 'string') return false;
+  const separator = scenarioId.indexOf(':');
+  return separator > 0 && allowed.has(scenarioId.slice(0, separator));
 }
 
 export function evidenceArchivePath(runner, host, fingerprintSha256) {
@@ -117,12 +140,22 @@ export function collectCandidateIdentity(root, headCommit, headTree) {
 function scenarioResult(id, value) {
   if (!value || typeof value !== 'object') return { id, status: 'invalid' };
   const explicitStatus = typeof value.status === 'string' ? value.status.toLowerCase() : null;
-  if (value.skipped === true || (explicitStatus && skipStatus.has(explicitStatus))) {
+  const skipped = value.skipped === true || (explicitStatus && skipStatus.has(explicitStatus));
+  const statusPassed = explicitStatus === 'passed';
+  const statusFailed = explicitStatus === 'failed';
+  const flagPassed = value.ok === true || value.passed === true;
+  const flagFailed = value.ok === false || value.passed === false;
+  if (
+    ((statusPassed || flagPassed) && (statusFailed || flagFailed || skipped)) ||
+    (skipped && statusFailed)
+  ) {
+    return { id, status: 'invalid' };
+  }
+  if (skipped) {
     return { id, status: 'skipped' };
   }
-  if (explicitStatus === 'passed') return { id, status: 'passed' };
-  if (value.ok === true || value.passed === true) return { id, status: 'passed' };
-  if (value.ok === false || value.passed === false || explicitStatus === 'failed') {
+  if (statusPassed || flagPassed) return { id, status: 'passed' };
+  if (flagFailed || statusFailed) {
     return { id, status: 'failed' };
   }
   return { id, status: 'invalid' };
@@ -184,24 +217,6 @@ function inventoryCollections(artifact) {
   };
 }
 
-function readRunnerOutput(root, runner) {
-  const config = evidenceRunners[runner];
-  if (!config) return { error: `unknown runner ${runner}` };
-  const fullPath = path.join(root, config.outputPath);
-  if (!fs.existsSync(fullPath)) return { error: `missing ${config.outputPath}` };
-  try {
-    const bytes = fs.readFileSync(fullPath);
-    return {
-      config,
-      bytes,
-      sha256: sha256(bytes),
-      artifact: JSON.parse(bytes.toString('utf8')),
-    };
-  } catch (error) {
-    return { error: `invalid ${config.outputPath}: ${error.message}` };
-  }
-}
-
 function readEvidenceArchive(root, run) {
   const fingerprintSha256 =
     run?.runner === 'v3-reference'
@@ -260,6 +275,9 @@ function validateRun(root, artifact, run, candidateIdentity, referenceFingerprin
         problems.push('reference artifact platform does not match captured host');
       if (current.artifact.status !== 'passed' || current.artifact.passed !== true)
         problems.push('reference runner did not pass');
+    } else if (run.runner === 'v4-headless') {
+      if (normalizeHost(current.artifact.platform) !== run.host)
+        problems.push('headless artifact platform does not match captured host');
     } else if (run.runner === 'v4-core') {
       if (normalizeHost(current.artifact.os) !== run.host)
         problems.push('core artifact OS does not match captured host');
@@ -374,6 +392,13 @@ function checkLedgerShape(ledger, root) {
       ) {
         problems.push(`${workflow.id}: evidence hosts are invalid or empty`);
       }
+      for (const scenarioId of requirement.scenarios || []) {
+        if (!scenarioNamespaceMatchesRunner(requirement.runner, scenarioId)) {
+          problems.push(
+            `${workflow.id}: scenario namespace for ${scenarioId} does not match ${requirement.runner}`
+          );
+        }
+      }
     }
   }
   for (const [kind, mappings] of Object.entries(ledger.inventoryMappings || {})) {
@@ -384,6 +409,41 @@ function checkLedgerShape(ledger, root) {
     for (const [key, workflowId] of Object.entries(mappings)) {
       if (!workflowIds.has(workflowId))
         problems.push(`${kind}: ${key} points at an unknown workflow`);
+    }
+  }
+  const dynamicMappings = ledger.dynamicInputMappings;
+  if (!dynamicMappings || typeof dynamicMappings !== 'object' || Array.isArray(dynamicMappings)) {
+    problems.push('dynamicInputMappings must be an object keyed by classification id');
+  } else {
+    for (const [id, mapping] of Object.entries(dynamicMappings)) {
+      if (
+        !mapping ||
+        !mapping.sourcePath ||
+        !mapping.expression ||
+        !mapping.finiteSourcePath ||
+        !mapping.finiteSourceSymbol ||
+        !Array.isArray(mapping.values) ||
+        mapping.values.length === 0 ||
+        !mapping.workflowByValue ||
+        typeof mapping.workflowByValue !== 'object' ||
+        Array.isArray(mapping.workflowByValue) ||
+        typeof mapping.evidenceLimit !== 'string' ||
+        mapping.evidenceLimit.length === 0
+      ) {
+        problems.push(
+          `dynamic input ${id}: source mapping, finite values, workflows, or evidence limit is incomplete`
+        );
+        continue;
+      }
+      if (new Set(mapping.values).size !== mapping.values.length) {
+        problems.push(`dynamic input ${id}: finite value list contains duplicates`);
+      }
+      if (mapping.behaviorEvidenceRequired !== true) {
+        problems.push(`dynamic input ${id}: behavior evidence must remain required`);
+      }
+    }
+    if (Object.keys(dynamicMappings).length === 0) {
+      problems.push('dynamicInputMappings is empty');
     }
   }
   return { workflowIds, problems };
@@ -423,6 +483,21 @@ export function evaluateLedger({ root, artifact, ledger, evidence, candidateIden
     };
   }
 
+  const dynamicInputProblems = validateDynamicInputMappings(
+    artifact.dynamicInputs,
+    ledger.dynamicInputMappings,
+    shape.workflowIds,
+    ledger.workflowRecords
+  );
+  problems.push(...dynamicInputProblems);
+  mappingResults.dynamicInputs = {
+    current: artifact.dynamicInputs?.classifications?.length ?? 0,
+    mapped: Object.keys(ledger.dynamicInputMappings ?? {}).length,
+    unmatched: dynamicInputProblems,
+    status: dynamicInputProblems.length === 0 ? 'matched' : 'open',
+    behaviorVerified: false,
+  };
+
   const unkeyedCounts = artifact.ui?.unkeyedInteractiveControlCounts || {};
   const unkeyedControlCount = Object.values(unkeyedCounts).reduce(
     (sum, value) => sum + Number(value || 0),
@@ -430,15 +505,6 @@ export function evaluateLedger({ root, artifact, ledger, evidence, candidateIden
   );
   if (unkeyedControlCount > 0)
     problems.push(`${unkeyedControlCount} interactive control(s) have no stable identifier`);
-  const dynamicActionCount = Array.isArray(artifact.ui?.dataActionInventory?.dynamicOccurrences)
-    ? artifact.ui.dataActionInventory.dynamicOccurrences.length
-    : 0;
-  if (dynamicActionCount > 0)
-    problems.push(`${dynamicActionCount} dynamic data-action occurrence(s) are unclassified`);
-  const dynamicRendererCount = Number(artifact.native?.v3?.dynamicRendererInvokeCount || 0);
-  if (dynamicRendererCount > 0)
-    problems.push(`${dynamicRendererCount} dynamic renderer invocation(s) are unclassified`);
-
   const candidateOnlyShortcutIds = artifact.shortcuts?.coverage?.onlyInV4 || [];
   const candidateOnlyPaletteIds = artifact.ui?.commandPalette?.coverage?.onlyInV4 || [];
   const v3ControlIds = new Set((artifact.ui?.controls || []).map((control) => control.id));
@@ -494,18 +560,7 @@ export function evaluateLedger({ root, artifact, ledger, evidence, candidateIden
       }
     }
     for (const requirement of workflow.evidence || []) {
-      const current = readRunnerOutput(root, requirement.runner);
-      const available = current.error
-        ? []
-        : extractRunnerScenarios(requirement.runner, current.artifact);
-      const availableIds = new Set(available.map((scenario) => scenario.id));
       for (const scenarioId of requirement.scenarios || []) {
-        if (!availableIds.has(scenarioId)) {
-          open.push(
-            `${requirement.runner} scenario ${scenarioId} is absent from the current artifact`
-          );
-          continue;
-        }
         for (const host of requirement.requiredHosts || []) {
           const run = validRuns.find(
             (candidateRun) =>

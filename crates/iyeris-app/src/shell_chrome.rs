@@ -10,6 +10,18 @@
 //! - Manual hashing incorrectly rejects regular files at or above 10 MiB; that limit applies only
 //!   to automatic hashing.
 //! - Algorithm controls or the result/copy action become unreachable in a narrow Inspector.
+
+//! # Toolbar icon failure modes
+//!
+//! - Font-dependent symbols draw tiny, dotted, or platform-specific shapes: use fixed Rune vector
+//!   icons with a consistent view box and size.
+//! - The icon child loses the button's accessible label, focus, shortcut behavior, stable key, or
+//!   disabled/checked state: keep the existing button element and interaction wrapper.
+//! - An icon swap changes disabled, active, selected, compact, or wide-button contrast and spacing:
+//!   use the existing foreground, visible-label, and checked styles.
+//! - A toolbar control becomes blank because an icon body or rendering path is unsupported: keep
+//!   icons on Rune's public `Icon` and `icon()` API and assert that enabled, disabled, and selected
+//!   states remain visibly distinct at the compact Home width.
 //!
 //! # Git decoration failure modes
 //!
@@ -21,15 +33,20 @@
 use std::path::{Component, Path, PathBuf};
 
 use rune::tok::{self, TextStyle, Theme, type_};
-use rune::{Cx, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, text};
+use rune::{Cursor, Cx, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Tx, col, el, row, text};
 
 use crate::shell::BrowserState;
 
-const SIDEBAR_MIN_WIDTH: f32 = 180.0;
-const SIDEBAR_MAX_WIDTH: f32 = 360.0;
+pub(crate) mod icons;
+
+pub(crate) const SIDEBAR_MIN_WIDTH: f32 = 140.0;
+pub(crate) const SIDEBAR_MAX_WIDTH: f32 = 360.0;
 const INSPECTOR_MIN_WIDTH: f32 = 220.0;
 const INSPECTOR_MAX_WIDTH: f32 = 440.0;
-const RESIZE_GRIP_WIDTH: f32 = 8.0;
+pub(crate) const RESIZE_GRIP_WIDTH: f32 = 8.0;
+const PREVIEW_MIN_WIDTH: f32 = 180.0;
+const PREVIEW_MAX_WIDTH: f32 = 520.0;
+const PREVIEW_DEFAULT_WIDTH: f32 = 260.0;
 const INSPECTOR_CHECKSUM_ALGORITHMS: [(&str, &str, &str); 5] = [
     ("sha256", "SHA-256", "inspector-checksum-algo-sha256"),
     ("md5", "MD5", "inspector-checksum-algo-md5"),
@@ -42,6 +59,7 @@ pub(crate) struct IconButtonSpec {
     key: &'static str,
     label: &'static str,
     glyph: &'static str,
+    vector_icon: Option<&'static rune::Icon>,
     visible_label: Option<&'static str>,
     disabled: bool,
     checked: bool,
@@ -53,6 +71,7 @@ impl IconButtonSpec {
             key,
             label,
             glyph,
+            vector_icon: None,
             visible_label: None,
             disabled: false,
             checked: false,
@@ -71,6 +90,11 @@ impl IconButtonSpec {
 
     pub(crate) fn visible_label(mut self, visible_label: Option<&'static str>) -> Self {
         self.visible_label = visible_label;
+        self
+    }
+
+    pub(crate) fn vector_icon(mut self, icon: &'static rune::Icon) -> Self {
+        self.vector_icon = Some(icon);
         self
     }
 }
@@ -186,6 +210,7 @@ pub(crate) fn icon_button_tx(
         key,
         label,
         glyph,
+        vector_icon,
         visible_label,
         disabled,
         checked,
@@ -205,19 +230,31 @@ pub(crate) fn icon_button_tx(
         theme.text
     };
     let width = visible_label.map_or(32.0, |label| 38.0 + label.chars().count() as f32 * 7.0);
+    let icon = vector_icon.map(|icon| {
+        rune::icon(icon, 18.0)
+            .color(foreground)
+            .a11y_hidden()
+            .key(format!("{key}-icon"))
+    });
     let content = if let Some(visible_label) = visible_label {
-        row()
-            .gap(5.0)
-            .center()
-            .child(text(glyph).font(small_style(state)).color(foreground))
-            .child(
-                text(visible_label)
-                    .font(small_style(state))
-                    .color(foreground),
-            )
+        let content = row().gap(5.0).center();
+        let content = if let Some(icon) = icon {
+            content.child(icon)
+        } else {
+            content.child(text(glyph).font(small_style(state)).color(foreground))
+        };
+        content.child(
+            text(visible_label)
+                .font(small_style(state))
+                .color(foreground),
+        )
     } else {
-        el().center()
-            .child(text(glyph).font(small_style(state)).color(foreground))
+        let content = el().center();
+        if let Some(icon) = icon {
+            content.child(icon)
+        } else {
+            content.child(text(glyph).font(small_style(state)).color(foreground))
+        }
     };
     let key_for_focus = key.to_owned();
     el().key(key)
@@ -274,59 +311,24 @@ pub(crate) fn breadcrumbs(state: &BrowserState, theme: &Theme) -> El {
             "breadcrumb-home",
             "Home",
             true,
+            "Current folder: Home",
             |_| {},
         ));
         return breadcrumb_group(bar, breadcrumb_value);
     }
 
-    let mut active_path = home_path.clone().map(PathBuf::from);
+    let components = breadcrumb_path_entries(state, home_path.as_deref());
     let home_target = home_path.unwrap_or_else(|| state.current_path.clone());
-    bar = bar.child(crumb_button(
+    bar = bar.child(breadcrumb_crumb(
         state,
         theme,
         "breadcrumb-home",
         "Home Folder",
         false,
-        move |state: &mut BrowserState| state.navigate(home_target.clone()),
+        home_target,
     ));
 
-    if let Some(root) = active_path.as_ref()
-        && let Ok(relative) = Path::new(&state.current_path).strip_prefix(root)
-    {
-        for (index, component) in relative.components().enumerate() {
-            let Component::Normal(name) = component else {
-                continue;
-            };
-            let name = name.to_string_lossy().into_owned();
-            let target = active_path
-                .as_mut()
-                .expect("breadcrumb path exists")
-                .join(&name)
-                .to_string_lossy()
-                .into_owned();
-            let key = if index == 0 {
-                format!("breadcrumb-{name}")
-            } else {
-                format!("breadcrumb-{name}-{index}")
-            };
-            let is_current = target == state.current_path;
-            bar = bar
-                .child(
-                    text("›")
-                        .font(small_style(state))
-                        .color(theme.text_secondary)
-                        .a11y_hidden(),
-                )
-                .child(crumb_button(
-                    state,
-                    theme,
-                    &key,
-                    &name,
-                    is_current,
-                    move |state: &mut BrowserState| state.navigate(target.clone()),
-                ));
-        }
-    } else {
+    if components.is_empty() {
         bar = bar.child(
             text("›")
                 .font(small_style(state))
@@ -340,8 +342,422 @@ pub(crate) fn breadcrumbs(state: &BrowserState, theme: &Theme) -> El {
                 .color(theme.text_secondary)
                 .truncate(),
         );
+    } else if components.len() > 2 {
+        let (first_name, first_path) = &components[0];
+        let (last_name, last_path) = components.last().expect("non-empty path components");
+        bar = append_crumb_separator(bar, state, theme)
+            .child(breadcrumb_crumb(
+                state,
+                theme,
+                &breadcrumb_component_key(first_name, 0),
+                first_name,
+                first_path == &state.current_path,
+                first_path.clone(),
+            ))
+            .child(
+                text("›")
+                    .font(small_style(state))
+                    .color(theme.text_secondary)
+                    .a11y_hidden(),
+            )
+            .child(breadcrumb_overflow_button(state, theme).key("breadcrumb-collapsed-menu-button"))
+            .child(
+                text("›")
+                    .font(small_style(state))
+                    .color(theme.text_secondary)
+                    .a11y_hidden(),
+            )
+            .child(breadcrumb_crumb(
+                state,
+                theme,
+                &breadcrumb_component_key(last_name, components.len() - 1),
+                last_name,
+                true,
+                last_path.clone(),
+            ));
+    } else {
+        for (index, (name, target)) in components.iter().enumerate() {
+            bar = append_crumb_separator(bar, state, theme).child(breadcrumb_crumb(
+                state,
+                theme,
+                &breadcrumb_component_key(name, index),
+                name,
+                target == &state.current_path,
+                target.clone(),
+            ));
+        }
     }
     breadcrumb_group(bar, breadcrumb_value)
+}
+
+fn append_crumb_separator(bar: El, state: &BrowserState, theme: &Theme) -> El {
+    bar.child(
+        text("›")
+            .font(small_style(state))
+            .color(theme.text_secondary)
+            .a11y_hidden(),
+    )
+}
+
+fn breadcrumb_path_entries(state: &BrowserState, home_path: Option<&str>) -> Vec<(String, String)> {
+    let current = Path::new(&state.current_path);
+    if let Some(home_path) = home_path
+        && let Ok(relative) = current.strip_prefix(home_path)
+    {
+        let mut active_path = PathBuf::from(home_path);
+        return relative
+            .components()
+            .filter_map(|component| {
+                let Component::Normal(name) = component else {
+                    return None;
+                };
+                let name = name.to_string_lossy().into_owned();
+                active_path.push(&name);
+                Some((name, active_path.to_string_lossy().into_owned()))
+            })
+            .collect();
+    }
+
+    let mut active_path = current
+        .components()
+        .take_while(|component| matches!(component, Component::Prefix(_) | Component::RootDir))
+        .collect::<PathBuf>();
+    current
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(name) => {
+                let name = name.to_string_lossy().into_owned();
+                active_path.push(&name);
+                Some((name, active_path.to_string_lossy().into_owned()))
+            }
+            Component::ParentDir => {
+                active_path.push("..");
+                Some(("..".to_owned(), active_path.to_string_lossy().into_owned()))
+            }
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => None,
+        })
+        .collect()
+}
+
+fn breadcrumb_component_key(name: &str, index: usize) -> String {
+    if index == 0 {
+        format!("breadcrumb-{name}")
+    } else {
+        format!("breadcrumb-{name}-{index}")
+    }
+}
+
+fn breadcrumb_crumb(
+    state: &BrowserState,
+    theme: &Theme,
+    key: &str,
+    label: &str,
+    current: bool,
+    path: String,
+) -> El {
+    let identity = key.strip_prefix("breadcrumb-").unwrap_or(key);
+    let children_key = format!("breadcrumb-subfolders-{identity}");
+    let accessible_label = if current {
+        format!("Current folder: {label} at {path}")
+    } else {
+        format!("Open folder: {label} at {path}")
+    };
+    row()
+        .key(format!("breadcrumb-crumb-slot-{identity}"))
+        .gap(1.0)
+        .center_y()
+        .child(crumb_button(
+            state,
+            theme,
+            key,
+            label,
+            current,
+            &accessible_label,
+            {
+                let target = path.clone();
+                move |state: &mut BrowserState| state.navigate(target.clone())
+            },
+        ))
+        .child(breadcrumb_children_button(
+            state,
+            theme,
+            &children_key,
+            label,
+            path,
+        ))
+}
+
+fn breadcrumb_children_button(
+    state: &BrowserState,
+    theme: &Theme,
+    key: &str,
+    label: &str,
+    path: String,
+) -> El {
+    let open = state.breadcrumb_menu.kind == Some(crate::shell::BreadcrumbMenuKind::Children)
+        && state.breadcrumb_menu.anchor_path.as_deref() == Some(path.as_str());
+    let menu_key = key.to_owned();
+    el().key(key.to_owned())
+        .role("button")
+        .label(format!("Show subfolders in {label} at {path}"))
+        .focusable(true)
+        .expanded(open)
+        .size(18.0, 22.0)
+        .center()
+        .radius(tok::radius::SM)
+        .fill(if open {
+            theme.control_track
+        } else {
+            theme.control_off
+        })
+        .on_press_tx(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.toggle_breadcrumb_child_menu(path.clone(), menu_key.clone(), tx)
+        })
+        .child(
+            text("⌄")
+                .font(small_style(state))
+                .color(theme.text_secondary),
+        )
+}
+
+fn breadcrumb_overflow_button(state: &BrowserState, theme: &Theme) -> El {
+    let open = state.breadcrumb_menu.kind == Some(crate::shell::BreadcrumbMenuKind::Ancestors);
+    el().role("button")
+        .label("Show collapsed ancestor folders")
+        .focusable(true)
+        .expanded(open)
+        .h(24.0)
+        .px(7.0)
+        .center()
+        .radius(tok::radius::SM)
+        .fill(if open {
+            theme.control_track
+        } else {
+            theme.control_off
+        })
+        .on_press_tx(|state: &mut BrowserState, tx: &mut Tx| {
+            if state.breadcrumb_menu.kind == Some(crate::shell::BreadcrumbMenuKind::Ancestors) {
+                state.close_breadcrumb_menu(tx);
+            } else {
+                state.open_breadcrumb_ancestor_menu(tx);
+            }
+        })
+        .child(
+            text("…")
+                .font(small_style(state))
+                .color(theme.text_secondary),
+        )
+}
+
+pub(crate) fn collapsed_ancestor_entries(state: &BrowserState) -> Vec<(String, String)> {
+    let Some(home_path) = breadcrumb_home_path(state) else {
+        return Vec::new();
+    };
+    let entries = breadcrumb_path_entries(state, Some(&home_path));
+    entries
+        .iter()
+        .skip(1)
+        .take(entries.len().saturating_sub(2))
+        .cloned()
+        .collect()
+}
+
+fn breadcrumb_home_path(state: &BrowserState) -> Option<String> {
+    state
+        .sidebar_tree
+        .get("location-userhome")
+        .map(|node| node.path.clone())
+        .or_else(|| {
+            state
+                .sidebar_tree
+                .get("location-home")
+                .filter(|node| !node.path.starts_with("iyeris://"))
+                .map(|node| node.path.clone())
+        })
+}
+
+pub(crate) fn breadcrumb_ancestor_item_key(index: usize, name: &str) -> String {
+    format!("breadcrumb-ancestor-item-{index}-{name}")
+}
+
+pub(crate) fn breadcrumb_ancestor_glyph_key(index: usize, name: &str) -> String {
+    format!("breadcrumb-ancestor-menu-glyph-{index}-{name}")
+}
+
+pub(crate) fn breadcrumb_child_item_key(name: &str) -> String {
+    format!("breadcrumb-child-folder-{name}")
+}
+
+pub(crate) fn breadcrumb_menu_overlay(state: &BrowserState, theme: &Theme) -> Option<El> {
+    let kind = state.breadcrumb_menu.kind?;
+    let anchor_key = state.breadcrumb_menu.anchor_key.as_deref()?;
+    let (menu_key, menu_label) = match kind {
+        crate::shell::BreadcrumbMenuKind::Ancestors => {
+            ("breadcrumb-ancestor-menu", "Collapsed ancestor folders")
+        }
+        crate::shell::BreadcrumbMenuKind::Children => {
+            ("breadcrumb-child-folder-menu", "Subfolders")
+        }
+    };
+    let mut menu = col()
+        .key(menu_key)
+        .role("menu")
+        .label(menu_label)
+        .focus_group()
+        .focus_return(anchor_key)
+        .anchored(anchor_key, rune::Side::Bottom, rune::Align::Start, 4.0)
+        .w(256.0)
+        .max_h(340.0)
+        .px(6.0)
+        .py(6.0)
+        .gap(2.0)
+        .fill(theme.card)
+        .border(1.0, theme.card_border)
+        .radius(tok::radius::MD)
+        .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
+            state.close_breadcrumb_menu(tx);
+        })
+        .on_key(|state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx| {
+            if event.key == Key::Escape {
+                state.close_breadcrumb_menu(tx);
+                true
+            } else {
+                false
+            }
+        })
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+
+    match kind {
+        crate::shell::BreadcrumbMenuKind::Ancestors => {
+            let entries = collapsed_ancestor_entries(state);
+            if entries.is_empty() {
+                menu = menu.child(breadcrumb_menu_status(
+                    "breadcrumb-ancestor-menu-empty",
+                    "No ancestor folders",
+                    theme,
+                ));
+            }
+            for (index, (name, path)) in entries.into_iter().enumerate() {
+                menu = menu.child(breadcrumb_menu_folder_item(
+                    breadcrumb_ancestor_item_key(index, &name),
+                    &format!("Open ancestor folder {name} at {path}"),
+                    &name,
+                    &path,
+                    crate::shell_folder_icon_picker::folder_icon(
+                        &state.settings.folder_icons,
+                        &path,
+                        !path_is_bundle(&path),
+                    ),
+                    theme,
+                    Some(breadcrumb_ancestor_glyph_key(index, &name)),
+                ));
+            }
+        }
+        crate::shell::BreadcrumbMenuKind::Children => {
+            if state.breadcrumb_menu.loading {
+                menu = menu.child(breadcrumb_menu_status(
+                    "breadcrumb-child-menu-loading",
+                    "Loading subfolders…",
+                    theme,
+                ));
+            } else if let Some(error) = &state.breadcrumb_menu.error {
+                menu = menu.child(breadcrumb_menu_status(
+                    "breadcrumb-child-menu-error",
+                    &format!("Could not load subfolders: {error}"),
+                    theme,
+                ));
+            } else if state.breadcrumb_menu.items.is_empty() {
+                menu = menu.child(breadcrumb_menu_status(
+                    "breadcrumb-child-menu-empty",
+                    "No subfolders",
+                    theme,
+                ));
+            }
+            for item in &state.breadcrumb_menu.items {
+                menu = menu.child(breadcrumb_menu_folder_item(
+                    breadcrumb_child_item_key(&item.name),
+                    &format!("Open folder {}", item.name),
+                    &item.name,
+                    &item.path,
+                    crate::shell_folder_icon_picker::folder_icon(
+                        &state.settings.folder_icons,
+                        &item.path,
+                        !item.is_broken_symlink && !item.is_app_bundle,
+                    ),
+                    theme,
+                    Some(format!("breadcrumb-child-folder-glyph-{}", item.name)),
+                ));
+            }
+        }
+    }
+    Some(menu)
+}
+
+fn breadcrumb_menu_status(key: &'static str, label: &str, theme: &Theme) -> El {
+    text(label.to_owned())
+        .key(key)
+        .role("status")
+        .font(type_::LABEL)
+        .color(theme.text_secondary)
+        .wrap()
+        .padding(8.0)
+}
+
+fn breadcrumb_menu_folder_item(
+    key: String,
+    label: &str,
+    name: &str,
+    path: &str,
+    icon: &'static rune::Icon,
+    theme: &Theme,
+    glyph_key: Option<String>,
+) -> El {
+    let target = path.to_owned();
+    let visible_name = name.to_owned();
+    let mut glyph = rune::icon(icon, 16.0)
+        .color(theme.text_secondary)
+        .a11y_hidden();
+    if let Some(key) = glyph_key {
+        glyph = glyph.key(key);
+    }
+    el().key(key)
+        .role("menuitem")
+        .label(label.to_owned())
+        .focusable(true)
+        .h(32.0)
+        .w_full()
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(theme.control_off)
+        .on_press_tx(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.close_breadcrumb_menu(tx);
+            state.navigate(target.clone());
+        })
+        .child(glyph)
+        .child(
+            text(visible_name)
+                .font(type_::LABEL)
+                .color(theme.text)
+                .truncate(),
+        )
+}
+
+fn path_is_bundle(path: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 fn breadcrumb_group(content: El, value: String) -> El {
@@ -360,17 +776,15 @@ fn crumb_button(
     key: &str,
     label: &str,
     current: bool,
+    accessible_label: &str,
     action: impl Fn(&mut BrowserState) + 'static,
 ) -> El {
     let label = label.to_owned();
+    let accessible_label = accessible_label.to_owned();
     let visible = label.clone();
     el().key(key.to_owned())
         .role("button")
-        .label(if current {
-            format!("Current folder: {label}")
-        } else {
-            format!("Open folder: {label}")
-        })
+        .label(accessible_label)
         .focusable(!current)
         .disabled(current)
         .h(24.0)
@@ -392,8 +806,9 @@ fn crumb_button(
         )
 }
 
-pub(crate) fn sidebar_resize_grip(state: &BrowserState, theme: &Theme) -> El {
-    let initial = sidebar_width(state);
+pub(crate) fn sidebar_resize_grip(theme: &Theme, displayed_width: f32, maximum_width: f32) -> El {
+    let displayed_width = displayed_width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+    let maximum_width = maximum_width.clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
     el().key("sidebar-resize-grip")
         .role("separator")
         .label("Resize sidebar")
@@ -401,9 +816,31 @@ pub(crate) fn sidebar_resize_grip(state: &BrowserState, theme: &Theme) -> El {
         .w(RESIZE_GRIP_WIDTH)
         .h_full()
         .fill(theme.separator.alpha(0.35))
-        .on_drag(|state: &mut BrowserState, drag: &mut Drag, _tx: &mut Tx| {
-            resize_sidebar(state, drag);
-        })
+        .on_drag(
+            move |state: &mut BrowserState, drag: &mut Drag, tx: &mut Tx| {
+                tx.instant();
+                match drag.phase {
+                    Phase::Down => {
+                        drag.data = displayed_width;
+                        state.sidebar_width_draft = Some(displayed_width);
+                    }
+                    Phase::Move => {
+                        let width = (drag.data + drag.dx).clamp(SIDEBAR_MIN_WIDTH, maximum_width);
+                        state.sidebar_width_draft = Some(width);
+                    }
+                    Phase::Up if drag.cancelled() => {
+                        state.sidebar_width_draft = None;
+                    }
+                    Phase::Up => {
+                        let width = (drag.data + drag.dx).clamp(SIDEBAR_MIN_WIDTH, maximum_width);
+                        state.sidebar_width_draft = None;
+                        if (width - drag.data).abs() > 0.5 {
+                            state.set_sidebar_width(width);
+                        }
+                    }
+                }
+            },
+        )
         .on_key(
             move |state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx| {
                 let delta = match event.key {
@@ -411,41 +848,71 @@ pub(crate) fn sidebar_resize_grip(state: &BrowserState, theme: &Theme) -> El {
                     Key::Right => 12.0,
                     _ => return false,
                 };
-                let width =
-                    (sidebar_width(state) + delta).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
+                let width = (displayed_width + delta).clamp(SIDEBAR_MIN_WIDTH, maximum_width);
                 state.set_sidebar_width(width);
                 tx.focus("sidebar-resize-grip", true);
                 true
             },
         )
-        .a11y_value(format!("{initial:.0} points"))
+        .a11y_value(format!("{displayed_width:.0} points"))
 }
 
-fn resize_sidebar(state: &mut BrowserState, drag: &mut Drag) {
-    match drag.phase {
-        Phase::Down => drag.data = sidebar_width(state),
-        Phase::Move => {
-            let width = (drag.data + drag.dx).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH);
-            state.settings.sidebar_width = Some(f64::from(width));
-        }
-        Phase::Up => {
-            let width = if drag.cancelled() {
-                drag.data
-            } else {
-                (drag.data + drag.dx).clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
-            };
-            state.set_sidebar_width(width);
-        }
-    }
-}
-
-fn sidebar_width(state: &BrowserState) -> f32 {
-    state
-        .settings
-        .sidebar_width
-        .map(|width| width as f32)
-        .unwrap_or(208.0)
-        .clamp(SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)
+pub(crate) fn preview_resize_grip(theme: &Theme, displayed_width: f32, maximum_width: f32) -> El {
+    let displayed_width = displayed_width.clamp(PREVIEW_MIN_WIDTH, PREVIEW_MAX_WIDTH);
+    let maximum_width = maximum_width.clamp(PREVIEW_MIN_WIDTH, PREVIEW_MAX_WIDTH);
+    el().key("preview-resize-grip")
+        .role("separator")
+        .label("Resize Preview")
+        .help("Drag to resize; double-click to reset to 260 points; use Left and Right arrows")
+        .focusable(true)
+        .cursor(Cursor::ResizeColumn)
+        .w(RESIZE_GRIP_WIDTH)
+        .h_full()
+        .fill(theme.separator.alpha(0.5))
+        .on_drag(
+            move |state: &mut BrowserState, drag: &mut Drag, tx: &mut Tx| {
+                tx.instant();
+                match drag.phase {
+                    Phase::Down => {
+                        drag.data = displayed_width;
+                        state.preview_panel_width_draft = Some(displayed_width);
+                    }
+                    Phase::Move => {
+                        let width = (drag.data - drag.dx).clamp(PREVIEW_MIN_WIDTH, maximum_width);
+                        state.preview_panel_width_draft = Some(width);
+                    }
+                    Phase::Up if drag.cancelled() => {
+                        state.preview_panel_width_draft = None;
+                    }
+                    Phase::Up => {
+                        let width = (drag.data - drag.dx).clamp(PREVIEW_MIN_WIDTH, maximum_width);
+                        state.preview_panel_width_draft = None;
+                        if (width - drag.data).abs() > 0.5 {
+                            state.set_preview_panel_width(width);
+                        }
+                    }
+                }
+            },
+        )
+        .on_double_press_tx(|state: &mut BrowserState, tx: &mut Tx| {
+            state.preview_panel_width_draft = None;
+            state.set_preview_panel_width(PREVIEW_DEFAULT_WIDTH);
+            tx.focus("preview-resize-grip", true);
+        })
+        .on_key(
+            move |state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx| {
+                let delta = match event.key {
+                    Key::Left => 12.0,
+                    Key::Right => -12.0,
+                    _ => return false,
+                };
+                let width = (displayed_width + delta).clamp(PREVIEW_MIN_WIDTH, maximum_width);
+                state.set_preview_panel_width(width);
+                tx.focus("preview-resize-grip", true);
+                true
+            },
+        )
+        .a11y_value(format!("{displayed_width:.0} points"))
 }
 
 pub(crate) fn inspector_resize_grip(state: &BrowserState, theme: &Theme) -> El {
@@ -479,28 +946,37 @@ pub(crate) fn inspector_resize_grip(state: &BrowserState, theme: &Theme) -> El {
 
 fn resize_inspector(state: &mut BrowserState, drag: &mut Drag) {
     match drag.phase {
-        Phase::Down => drag.data = inspector_width(state),
+        Phase::Down => {
+            drag.data = inspector_width(state);
+            state.inspector_width_draft = Some(drag.data);
+        }
         Phase::Move => {
             let width = (drag.data - drag.dx).clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH);
-            state.settings.preview_panel_width = Some(f64::from(width));
+            state.inspector_width_draft = Some(width);
+        }
+        Phase::Up if drag.cancelled() => {
+            state.inspector_width_draft = None;
         }
         Phase::Up => {
-            let width = if drag.cancelled() {
-                drag.data
-            } else {
-                (drag.data - drag.dx).clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH)
-            };
-            state.set_inspector_width(width);
+            let width = (drag.data - drag.dx).clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH);
+            state.inspector_width_draft = None;
+            if (width - drag.data).abs() > 0.5 {
+                state.set_inspector_width(width);
+            }
         }
     }
 }
 
-fn inspector_width(state: &BrowserState) -> f32 {
+pub(crate) fn inspector_width(state: &BrowserState) -> f32 {
     state
-        .settings
-        .preview_panel_width
-        .map(|width| width as f32)
-        .unwrap_or(280.0)
+        .inspector_width_draft
+        .unwrap_or_else(|| {
+            state
+                .settings
+                .inspector_width
+                .map(|width| width as f32)
+                .unwrap_or(280.0)
+        })
         .clamp(INSPECTOR_MIN_WIDTH, INSPECTOR_MAX_WIDTH)
 }
 

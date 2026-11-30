@@ -19,13 +19,50 @@ import batchRenameCases from '../crates/iyeris-app/scripts/browser-batch-rename-
 import { columnViewCases } from '../crates/iyeris-app/scripts/browser-column-view-cases.mjs';
 import { listColumnWidthCases } from '../crates/iyeris-app/scripts/browser-list-column-width-cases.mjs';
 import homeDashboardCases from '../crates/iyeris-app/scripts/home-dashboard-cases.mjs';
+import homeSidebarCustomizationCases, {
+  homeSidebarCustomizationFailureModes,
+} from '../crates/iyeris-app/scripts/browser-home-sidebar-customization-cases.mjs';
+import sidebarQuickAccessCases, {
+  browserSidebarQuickAccessFailureModes,
+} from '../crates/iyeris-app/scripts/browser-sidebar-quick-access-cases.mjs';
 import utilityDashboardCases, {
   utilityDashboardFailureModes,
 } from '../crates/iyeris-app/scripts/browser-utility-dashboard-cases.mjs';
 import paletteParityCases from '../crates/iyeris-app/scripts/browser-palette-parity-cases.mjs';
 import browserZoomCases from '../crates/iyeris-app/scripts/browser-zoom-cases.mjs';
-import archiveCases, { archiveFailureModes } from '../crates/iyeris-app/scripts/browser-archive-cases.mjs';
+import browserToolbarIconCases from '../crates/iyeris-app/scripts/browser-toolbar-icon-cases.mjs';
+import { checkToolbarIconPixels } from '../crates/iyeris-app/scripts/check-toolbar-icon-pixels.mjs';
+import archiveCases, {
+  archiveFailureModes,
+} from '../crates/iyeris-app/scripts/browser-archive-cases.mjs';
 import archivePreviewCases from '../crates/iyeris-app/scripts/browser-archive-preview-cases.mjs';
+import previewFollowSelectionCases, {
+  previewFollowSelectionFailureModes,
+} from '../crates/iyeris-app/scripts/browser-preview-follow-selection-cases.mjs';
+import previewLayoutCases, {
+  previewLayoutFailureModes,
+} from '../crates/iyeris-app/scripts/browser-preview-layout-cases.mjs';
+import quicklookCases, {
+  quicklookFailureModes,
+} from '../crates/iyeris-app/scripts/browser-quicklook-cases.mjs';
+import pdfCases, { pdfFailureModes } from '../crates/iyeris-app/scripts/browser-pdf-cases.mjs';
+import mediaPreviewCases, {
+  mediaPreviewFailureModes,
+} from '../crates/iyeris-app/scripts/browser-media-preview-cases.mjs';
+import hoverCardCases, {
+  hoverCardFailureModes,
+} from '../crates/iyeris-app/scripts/browser-hover-card-cases.mjs';
+import themeEditorCases, {
+  themeEditorFailureModes,
+} from '../crates/iyeris-app/scripts/browser-theme-editor-cases.mjs';
+import folderIconCases, {
+  folderIconFailureModes,
+} from '../crates/iyeris-app/scripts/browser-folder-icon-cases.mjs';
+import { checkFolderIconPixels } from '../crates/iyeris-app/scripts/check-folder-icon-pixels.mjs';
+import filePreferencesCases, {
+  filePreferencesFailureModes,
+} from '../crates/iyeris-app/scripts/browser-file-preferences-cases.mjs';
+import { checkFilePreferencesPixels } from '../crates/iyeris-app/scripts/check-file-preferences-pixels.mjs';
 import fileDropCases from '../crates/iyeris-app/scripts/browser-file-drop-cases.mjs';
 import searchFilterCases, {
   searchFilterFailureModes,
@@ -36,11 +73,17 @@ import savedHistoryCases, {
 import shortcutEditorCases from '../crates/iyeris-app/scripts/browser-shortcut-editor-cases.mjs';
 import tabMenuCases from '../crates/iyeris-app/scripts/browser-tab-menu-cases.mjs';
 import tabScrollCases from '../crates/iyeris-app/scripts/browser-tab-scroll-cases.mjs';
+import tabPreferenceCases from '../crates/iyeris-app/scripts/browser-tabs-preference-cases.mjs';
 import dualPaneCases from '../crates/iyeris-app/scripts/browser-dual-pane-cases.mjs';
 import operationQueueCases from '../crates/iyeris-app/scripts/browser-operation-queue-cases.mjs';
 import deletionCases from '../crates/iyeris-app/scripts/browser-deletion-cases.mjs';
 import fileMenuCases from '../crates/iyeris-app/scripts/browser-file-menu-cases.mjs';
+import fileConflictBehaviorCases, {
+  fileConflictBehaviorFailureModes,
+} from '../crates/iyeris-app/scripts/browser-file-conflict-behavior-cases.mjs';
+import tourSettingsCases from '../crates/iyeris-app/scripts/browser-tour-settings-cases.mjs';
 import desktopMenuCases from '../crates/iyeris-app/scripts/browser-desktop-menu-cases.mjs';
+import createDefaultCases from '../crates/iyeris-app/scripts/browser-create-default-cases.mjs';
 import permissionEditCases from '../crates/iyeris-app/scripts/browser-permission-edit-cases.mjs';
 import v3ReferenceCases from '../crates/iyeris-app/scripts/browser-v3-reference-cases.mjs';
 import {
@@ -54,28 +97,89 @@ import {
   decodeRgbaPng,
   rgbaPixelAt,
 } from '../crates/iyeris-app/scripts/preview-fixture-images.mjs';
+import { checkSyntaxColorEvidence } from './syntax-color-evidence.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const onlyHomeRun = process.argv.includes('--only-home');
-const onlyShellRegressionsRun = process.argv.includes('--only-shell-regressions');
-const onlyBatchRenameRun = process.argv.includes('--only-batch-rename');
-const onlyColumnViewRun = process.argv.includes('--only-column-view');
-const onlyShortcutEditorRun = process.argv.includes('--only-shortcut-editor');
-const onlyDualPaneRun = process.argv.includes('--only-dual-pane');
-const onlyDeleteRun = process.argv.includes('--only-delete');
-const onlyFileMenuRun = process.argv.includes('--only-file-menu');
-const onlyDesktopMenuRun = process.argv.includes('--only-desktop-menu');
-const scenarioArgument = process.argv.find((arg) => arg.startsWith('--scenario='));
-const scenarioIndex = process.argv.indexOf('--scenario');
-const appBinaryArgument = process.argv.find((arg) => arg.startsWith('--app-binary='));
-const preFeatureRedRun = process.argv.includes('--pre-feature-red');
-const scenarioFilter = scenarioArgument
-  ? scenarioArgument.slice('--scenario='.length)
-  : scenarioIndex >= 0 &&
-      process.argv[scenarioIndex + 1] &&
-      !process.argv[scenarioIndex + 1].startsWith('--')
-    ? process.argv[scenarioIndex + 1]
-    : null;
+const booleanOptions = new Set([
+  '--only-home',
+  '--only-shell-regressions',
+  '--only-batch-rename',
+  '--only-column-view',
+  '--only-shortcut-editor',
+  '--only-dual-pane',
+  '--only-delete',
+  '--only-file-menu',
+  '--only-desktop-menu',
+  '--pre-feature-red',
+]);
+
+function parseArguments(args) {
+  const flags = new Set();
+  let scenario = null;
+  let appBinary = null;
+  let help = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === '--help' || argument === '-h') {
+      help = true;
+      continue;
+    }
+    if (booleanOptions.has(argument)) {
+      if (flags.has(argument)) return { error: `repeated option ${argument}` };
+      flags.add(argument);
+      continue;
+    }
+    if (argument === '--scenario' || argument.startsWith('--scenario=')) {
+      if (scenario !== null) return { error: 'repeated option --scenario' };
+      const value =
+        argument === '--scenario' ? args[++index] : argument.slice('--scenario='.length);
+      if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+        return { error: '--scenario requires a non-empty filter value' };
+      }
+      scenario = value;
+      continue;
+    }
+    if (argument === '--app-binary' || argument.startsWith('--app-binary=')) {
+      if (appBinary !== null) return { error: 'repeated option --app-binary' };
+      const value =
+        argument === '--app-binary' ? args[++index] : argument.slice('--app-binary='.length);
+      if (typeof value !== 'string' || value.length === 0 || value.startsWith('--')) {
+        return { error: '--app-binary requires a non-empty executable path' };
+      }
+      appBinary = value;
+      continue;
+    }
+    return { error: `unknown option ${argument}` };
+  }
+  return { flags, scenario, appBinary, help };
+}
+
+const parsedArguments = parseArguments(process.argv.slice(2));
+const onlyHomeRun = parsedArguments.flags?.has('--only-home') ?? false;
+const onlyShellRegressionsRun = parsedArguments.flags?.has('--only-shell-regressions') ?? false;
+const onlyBatchRenameRun = parsedArguments.flags?.has('--only-batch-rename') ?? false;
+const onlyColumnViewRun = parsedArguments.flags?.has('--only-column-view') ?? false;
+const onlyShortcutEditorRun = parsedArguments.flags?.has('--only-shortcut-editor') ?? false;
+const onlyDualPaneRun = parsedArguments.flags?.has('--only-dual-pane') ?? false;
+const onlyDeleteRun = parsedArguments.flags?.has('--only-delete') ?? false;
+const onlyFileMenuRun = parsedArguments.flags?.has('--only-file-menu') ?? false;
+const onlyDesktopMenuRun = parsedArguments.flags?.has('--only-desktop-menu') ?? false;
+const scenarioFilter = parsedArguments.scenario;
+const appBinaryArgument =
+  parsedArguments.appBinary === null ? null : `--app-binary=${parsedArguments.appBinary}`;
+const preFeatureRedRun = parsedArguments.flags?.has('--pre-feature-red') ?? false;
+const argumentError = parsedArguments.error ?? null;
+const shouldRun = !argumentError && !parsedArguments.help;
+if (parsedArguments.help) {
+  process.stdout.write(
+    'Usage: node scripts/check-app-headless.mjs [--only-home|--only-shell-regressions|--only-batch-rename|--only-column-view|--only-shortcut-editor|--only-dual-pane|--only-delete|--only-file-menu|--only-desktop-menu] [--scenario FILTER] [--app-binary PATH] [--pre-feature-red]\nNo arguments runs the full headless verification suite.\n'
+  );
+} else if (argumentError) {
+  process.stderr.write(
+    `Invalid arguments: ${argumentError}\nUsage: node scripts/check-app-headless.mjs [--scenario FILTER] [--app-binary PATH] [focused-run flags]\n`
+  );
+  process.exitCode = 2;
+}
 const requestedScenarioFilter =
   scenarioFilter ??
   (onlyBatchRenameRun
@@ -344,6 +448,16 @@ const FAILURE_MODES = [
   'Archive Preview 9. Opening or closing Preview changes source archive bytes or creates/changes an extraction destination.',
   'Archive Preview 10. Narrow-window keyboard access cannot open, navigate, or dismiss archive Preview without clipped or unreachable controls.',
   'Archive Preview 11. A same-path watcher replacement leaves stale archive rows/summary or publishes the prior archive after refresh.',
+  ...previewFollowSelectionFailureModes.map(
+    (failure, index) => `Preview follow selection ${index + 1}. ${failure}`
+  ),
+  'Preview follow selection fixture generation uses the platform primary modifier and holds/releases it around the second selection click.',
+  ...fileConflictBehaviorFailureModes.map(
+    (failure, index) => `File Conflict Behavior ${index + 1}. ${failure}`
+  ),
+  ...homeSidebarCustomizationFailureModes.map(
+    (failure, index) => `Home and Sidebar Customization ${index + 1}. ${failure}`
+  ),
   'File Drop 1. Rune drag_files/drop_files events do not reach the intended folder row or pane background, or mutate a path outside the allocated fixture root.',
   'File Drop 2. Copy or move reports success while source/destination bytes, nested folder contents, or unrelated sibling bytes are wrong.',
   'File Drop 3. Undo fails to restore the exact source and destination bytes after a completed drag transfer.',
@@ -362,6 +476,18 @@ const FAILURE_MODES = [
   'Operation Queue 5. Failure is hidden or lacks accessible details/retry, and collapse state is inaccessible or fails to persist through restart.',
   'Operation Queue 6. Navigation lets stale completion alter the active listing, fixture bytes, undo history, or recovery journal.',
   'Operation Queue 7. Fixture mutation escapes its private root, changes source identity/bytes, or omits the repeatable marker and filesystem artifact.',
+  ...quicklookFailureModes.map((failure, index) => `Quick Look ${index + 1}. ${failure}`),
+  ...pdfFailureModes.map((failure, index) => `PDF ${index + 1}. ${failure}`),
+  ...mediaPreviewFailureModes.map((failure, index) => `Media Preview ${index + 1}. ${failure}`),
+  ...previewLayoutFailureModes.map((failure, index) => `Preview Layout ${index + 1}. ${failure}`),
+  ...hoverCardFailureModes.map((failure, index) => `Hover Card ${index + 1}. ${failure}`),
+  ...themeEditorFailureModes.map((failure, index) => `Theme Editor ${index + 1}. ${failure}`),
+  ...filePreferencesFailureModes.map(
+    (failure, index) => `File Preferences ${index + 1}. ${failure}`
+  ),
+  ...browserSidebarQuickAccessFailureModes.map(
+    (failure, index) => `Sidebar Quick Access ${index + 1}. ${failure}`
+  ),
 ];
 const runTimeoutMs = 120_000;
 const helperTimeoutMs = 20_000;
@@ -371,6 +497,7 @@ const maxOutputBytes = 8 * 1024 * 1024;
 const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const itemRoles = new Set(['row', 'grid-cell']);
 const displayErrorPattern = /display|wayland|x11|adapter|gpu|surface/i;
+const metalBackendUnavailablePattern = /Rune's Metal backend needs a Metal device/;
 const sensitiveFixtureValues = new Set();
 
 function resolveCargoTargetDirectory() {
@@ -398,7 +525,7 @@ function resolveCargoTargetDirectory() {
     : path.join(root, 'target');
 }
 
-const cargoTargetDirectory = resolveCargoTargetDirectory();
+const cargoTargetDirectory = shouldRun ? resolveCargoTargetDirectory() : path.join(root, 'target');
 const e2eRoot = path.join(cargoTargetDirectory, 'e2e');
 const phaseOutputSuffix = preFeatureRedRun ? '-prefeature-red' : '';
 const runOutputName = focusedRunName
@@ -1221,10 +1348,306 @@ function collectA11yNodes(node, nodes = []) {
   return nodes;
 }
 
+function checkKeysInOrder(root, keys, context, failures) {
+  if (!Array.isArray(keys) || keys.length < 2) return;
+  const mounted = collectA11yNodes(root).map((node) => node.key);
+  let previousIndex = -1;
+  for (const key of keys) {
+    const index = mounted.indexOf(key);
+    if (index < 0) {
+      failures.push(`${context} ordering is missing ${key}`);
+    } else if (index <= previousIndex) {
+      failures.push(`${context} order does not place ${key} after the prior item`);
+    }
+    previousIndex = index;
+  }
+}
+
+function checkOperationQueueContract(accessibility, contract, label) {
+  const failures = [];
+  const asFragments = (value) =>
+    value === undefined ? [] : Array.isArray(value) ? value : [value];
+  const allNodes = collectA11yNodes(accessibility);
+  const panel = findKey(accessibility, 'operation-queue-panel');
+  const list = findKey(accessibility, 'operation-queue-list');
+  const count = findKey(accessibility, 'operation-queue-count');
+  const rowPrefix = 'operation-queue-item-';
+  const rows = allNodes.filter(
+    (node) => typeof node.key === 'string' && node.key.startsWith(rowPrefix)
+  );
+  const visible = Boolean(panel);
+  if (contract.visible !== undefined && visible !== contract.visible) {
+    failures.push(`${label} queue panel visibility is ${visible}, expected ${contract.visible}`);
+  }
+  if (contract.visible && !list && !contract.collapsed) {
+    failures.push(`${label} queue panel has no accessible row list`);
+  }
+  if (panel && panel.role !== 'region') failures.push(`${label} queue panel role is ${panel.role}`);
+  if (list && list.role !== 'list') failures.push(`${label} queue list role is ${list.role}`);
+  if (contract.exactRows !== false && rows.length !== contract.rows.length) {
+    failures.push(`${label} has ${rows.length} queue rows, expected ${contract.rows.length}`);
+  }
+
+  const evidenceRows = rows.map((node, index) => {
+    const id = node.key.slice(rowPrefix.length);
+    const name = findKey(accessibility, `operation-queue-name-${id}`);
+    const status = findKey(accessibility, `operation-queue-status-${id}`);
+    const file = findKey(accessibility, `operation-queue-file-${id}`);
+    const progress = findKey(accessibility, `operation-queue-progress-${id}`);
+    const queueActionKeys = allNodes
+      .map((candidate) => candidate.key)
+      .filter(
+        (key) =>
+          typeof key === 'string' &&
+          (key === `operation-queue-cancel-${id}` ||
+            key === `operation-queue-retry-${id}` ||
+            key === `operation-queue-remove-${id}`)
+      );
+    const legacyCancel =
+      status?.name === 'In progress' && Boolean(findKey(accessibility, 'file-cancel'));
+    const progressbar = findKey(accessibility, `operation-queue-progressbar-${id}`);
+    return {
+      id,
+      key: node.key,
+      order: index + 1,
+      positionInSet: node.positionInSet ?? node.position_in_set ?? node.position ?? null,
+      setSize: node.setSize ?? node.set_size ?? null,
+      name: name?.name ?? null,
+      summary: node.name ?? null,
+      status: status?.name ?? null,
+      currentFile: file?.name ?? null,
+      progress: progress?.name ?? null,
+      progressbar: progressbar
+        ? {
+            role: progressbar.role ?? null,
+            value: progressbar.value ?? null,
+            range: progressbar.range ?? null,
+          }
+        : null,
+      actionKeys: [...queueActionKeys, ...(legacyCancel ? ['file-cancel'] : [])],
+    };
+  });
+
+  const matchedRows = new Set();
+  for (const [expectedIndex, expected] of (contract.rows ?? []).entries()) {
+    const index =
+      contract.exactRows === false
+        ? rows.findIndex((candidate, candidateIndex) => {
+            if (matchedRows.has(candidateIndex)) return false;
+            const id = candidate.key.slice(rowPrefix.length);
+            const name = findKey(accessibility, `operation-queue-name-${id}`)?.name;
+            const summary = candidate.name;
+            return asFragments(expected.nameIncludes).every(
+              (fragment) =>
+                String(name ?? '').includes(fragment) || String(summary ?? '').includes(fragment)
+            );
+          })
+        : expectedIndex;
+    const row = index >= 0 ? rows[index] : null;
+    const actual = index >= 0 ? evidenceRows[index] : null;
+    if (!row || !actual) {
+      failures.push(
+        `${label} queue row matching ${JSON.stringify(asFragments(expected.nameIncludes))} is missing`
+      );
+      continue;
+    }
+    if (row.role !== 'list-item')
+      failures.push(`${label} queue row ${actual.id} role is ${row.role}`);
+    if (actual.positionInSet !== index + 1) {
+      failures.push(
+        `${label} queue row ${actual.id} position is ${actual.positionInSet}, expected ${index + 1}`
+      );
+    }
+    matchedRows.add(index);
+    const id = actual.id;
+    for (const fragment of asFragments(expected.nameIncludes)) {
+      if (
+        !String(actual.name ?? '').includes(fragment) &&
+        !String(actual.summary ?? '').includes(fragment)
+      ) {
+        failures.push(`${label} queue row ${index + 1} (${id}) omits ${JSON.stringify(fragment)}`);
+      }
+    }
+    if (expected.status !== undefined && actual.status !== expected.status) {
+      failures.push(
+        `${label} queue row ${index + 1} (${id}) status is ${JSON.stringify(actual.status)}, expected ${JSON.stringify(expected.status)}`
+      );
+    }
+    for (const fragment of asFragments(expected.currentFileIncludes)) {
+      if (!String(actual.currentFile ?? '').includes(fragment)) {
+        failures.push(
+          `${label} queue row ${index + 1} (${id}) current file omits ${JSON.stringify(fragment)}`
+        );
+      }
+    }
+    for (const fragment of asFragments(expected.progressIncludes)) {
+      if (!String(actual.progress ?? '').includes(fragment)) {
+        failures.push(
+          `${label} queue row ${index + 1} (${id}) progress omits ${JSON.stringify(fragment)}`
+        );
+      }
+    }
+    for (const fragment of asFragments(expected.progressbarIncludes)) {
+      if (
+        actual.progressbar?.role !== 'progress-indicator' ||
+        !String(actual.progressbar?.value ?? '').includes(fragment)
+      ) {
+        failures.push(
+          `${label} queue row ${actual.id} progress bar omits ${JSON.stringify(fragment)}`
+        );
+      }
+    }
+    for (const fragment of asFragments(expected.errorIncludes)) {
+      if (!String(actual.currentFile ?? '').includes(fragment)) {
+        failures.push(
+          `${label} queue row ${index + 1} (${id}) failure details omit ${JSON.stringify(fragment)}`
+        );
+      }
+    }
+    for (const action of expected.requiredActions ?? []) {
+      const actionKey =
+        action === 'cancel' && expected.status === 'In progress'
+          ? actual.actionKeys.find(
+              (key) => key === 'file-cancel' || key === `operation-queue-cancel-${id}`
+            )
+          : `operation-queue-${action}-${id}`;
+      if (!actionKey || !actual.actionKeys.includes(actionKey)) {
+        failures.push(
+          `${label} queue row ${index + 1} (${id}) lacks its ${action} control ${actionKey}`
+        );
+      }
+    }
+    for (const action of expected.absentActions ?? []) {
+      const actionKey = `operation-queue-${action}-${id}`;
+      if (allNodes.some((candidate) => candidate.key === actionKey)) {
+        failures.push(`${label} terminal queue row ${id} still exposes ${actionKey}`);
+      }
+    }
+  }
+  for (const key of contract.actionKeysPresent ?? []) {
+    if (!allNodes.some((node) => node.key === key)) failures.push(`${label} is missing ${key}`);
+  }
+  for (const key of contract.actionKeysAbsent ?? []) {
+    if (allNodes.some((node) => node.key === key))
+      failures.push(`${label} unexpectedly exposes ${key}`);
+  }
+  if (contract.count !== undefined && count?.name !== contract.count) {
+    failures.push(
+      `${label} queue count is ${JSON.stringify(count?.name)}, expected ${JSON.stringify(contract.count)}`
+    );
+  }
+  if (contract.collapsed !== undefined) {
+    const collapse = findKey(accessibility, 'operation-queue-collapse');
+    const checked = (collapse?.states ?? []).includes('checked');
+    if (!collapse || checked === contract.collapsed) {
+      failures.push(`${label} collapse state does not match collapsed=${contract.collapsed}`);
+    }
+  }
+  return {
+    failures,
+    evidence: {
+      visible,
+      collapsed: contract.collapsed ?? null,
+      rows: evidenceRows,
+    },
+  };
+}
+
+function checkArchiveProgressBarrierEvidence(fixtureRoot, contract, label) {
+  const artifact = path.join(fixtureRoot, 'archive-progress-barrier.json');
+  try {
+    const evidence = JSON.parse(fs.readFileSync(artifact, 'utf8'));
+    const failures = [];
+    if (
+      evidence.schema !== 1 ||
+      evidence.current !== contract.current ||
+      evidence.total !== contract.total ||
+      evidence.current >= evidence.total
+    ) {
+      failures.push(`${label} did not capture the configured middle archive progress event`);
+    }
+    if (evidence.name !== contract.currentName) {
+      failures.push(`${label} barrier member is ${JSON.stringify(evidence.name)}`);
+    }
+    if (
+      evidence.early_member !== contract.earlyMember ||
+      evidence.early_member_exists !== true ||
+      !Number.isInteger(evidence.early_member_bytes) ||
+      evidence.early_member_bytes !== contract.earlyMemberBytes
+    ) {
+      failures.push(`${label} early member was not present at the progress barrier`);
+    }
+    if (evidence.late_member !== contract.lateMember || evidence.late_member_exists !== false) {
+      failures.push(`${label} later member was already present at the progress barrier`);
+    }
+    return {
+      evidence: { ...evidence, artifact: 'archive-progress-barrier.json' },
+      failures,
+    };
+  } catch (error) {
+    return {
+      evidence: null,
+      failures: [`${label} progress barrier evidence is unreadable: ${error.message}`],
+    };
+  }
+}
+
+function checkRecoveryTransferContract(fixtureRoot, contract, label) {
+  try {
+    const journalPath = path.join(fixtureRoot, 'profile', 'transfer-recovery', 'journal.json');
+    const journal = JSON.parse(fs.readFileSync(journalPath, 'utf8'));
+    const normalize = (value) => {
+      if (!path.isAbsolute(value) && !path.win32.isAbsolute(value)) return value;
+      return path.relative(fixtureRoot, value).split(path.sep).join('/');
+    };
+    const source = contract.source.split(path.sep).join('/');
+    const destination = contract.destination.split(path.sep).join('/');
+    const matches = (journal.records ?? []).filter(
+      (record) =>
+        record.kind === contract.kind &&
+        (record.sourcePaths ?? []).map(normalize).includes(source) &&
+        (record.destinationPaths ?? []).map(normalize).includes(destination)
+    );
+    const valid = matches.some(
+      (record) =>
+        typeof record.operationId === 'string' &&
+        record.operationId.length > 0 &&
+        ['complete', 'historyOwned', 'acknowledged'].includes(record.status)
+    );
+    return {
+      failures: valid
+        ? []
+        : [
+            `${label} recovery journal has no completed ${contract.kind} record for the queued paths`,
+          ],
+      evidence: {
+        path: 'profile/transfer-recovery/journal.json',
+        kind: contract.kind,
+        source,
+        destination,
+        records: matches.map((record) => ({
+          operationId: record.operationId ?? null,
+          status: record.status,
+          sourcePaths: (record.sourcePaths ?? []).map(normalize),
+          destinationPaths: (record.destinationPaths ?? []).map(normalize),
+        })),
+        valid,
+      },
+    };
+  } catch (error) {
+    return {
+      failures: [`${label} recovery journal is unreadable: ${error.message}`],
+      evidence: null,
+    };
+  }
+}
+
 function dashboardWidgetOrder(accessibility) {
   return collectA11yNodes(accessibility)
     .map((node) => node.key)
-    .filter((key) => /^utility-widget-(quick-info|recent-operations|storage-overview|favorites)$/.test(key ?? ''))
+    .filter((key) =>
+      /^utility-widget-(quick-info|recent-operations|storage-overview|favorites)$/.test(key ?? '')
+    )
     .map((key) => key.slice('utility-widget-'.length));
 }
 
@@ -1237,10 +1660,11 @@ function headlessOpenUrlRequests(run) {
 
 function checkMarkdownFixture(json, contract) {
   const failures = [];
-  const root = json.accessibility && findKey(json.accessibility, 'preview-rendered-content');
+  const rootKey = contract.rootKey ?? 'preview-rendered-content';
+  const root = json.accessibility && findKey(json.accessibility, rootKey);
   const renderedNodes = root ? collectA11yNodes(root) : [];
   const renderedText = renderedNodes.map((node) => String(node.name ?? '')).join('\n');
-  if (!root) failures.push('missing preview-rendered-content while checking formatted runs');
+  if (!root) failures.push(`missing ${rootKey} while checking formatted runs`);
   for (const expected of contract.nodes ?? []) {
     const node = json.accessibility && findKey(json.accessibility, expected.key);
     if (!node) {
@@ -1317,7 +1741,9 @@ function checkMarkdownFixture(json, contract) {
 }
 
 function markdownFixtureEvidence(json, contract) {
-  const root = json.accessibility && findKey(json.accessibility, 'preview-rendered-content');
+  const root =
+    json.accessibility &&
+    findKey(json.accessibility, contract.rootKey ?? 'preview-rendered-content');
   const renderedNodes = root ? collectA11yNodes(root) : [];
   const renderedText = renderedNodes.map((node) => String(node.name ?? '')).join('\n');
   return {
@@ -1365,39 +1791,132 @@ function markdownFixtureEvidence(json, contract) {
 
 function checkImagePreviewPixels(json, pngPath, contract) {
   const failures = [];
-  const imageNode = json.accessibility && findKey(json.accessibility, 'image-preview-canvas');
+  const imageKey = contract.imageKey ?? 'image-preview-canvas';
+  const dimensionsKey =
+    contract.dimensionsKey === null ? null : (contract.dimensionsKey ?? 'image-preview-dimensions');
+  const imageNode =
+    (json.accessibility && findKey(json.accessibility, imageKey)) ??
+    (json.elements ?? []).find((element) => element.key === imageKey);
   const dimensionsNode =
-    json.accessibility && findKey(json.accessibility, 'image-preview-dimensions');
+    dimensionsKey && json.accessibility && findKey(json.accessibility, dimensionsKey);
+  const imageBounds = imageNode?.bounds ?? imageNode?.rect ?? null;
   const [viewportWidth, viewportHeight] = json.viewport ?? [];
+  const containmentNode = contract.containedByKey
+    ? ((json.accessibility && findKey(json.accessibility, contract.containedByKey)) ??
+      (json.elements ?? []).find((element) => element.key === contract.containedByKey))
+    : null;
+  const containmentBounds = containmentNode?.bounds ?? containmentNode?.rect ?? null;
+  const clipNode = contract.clippedBy?.key
+    ? ((json.accessibility && findKey(json.accessibility, contract.clippedBy.key)) ??
+      (json.elements ?? []).find((element) => element.key === contract.clippedBy.key))
+    : null;
+  const clipBounds = clipNode?.bounds ?? clipNode?.rect ?? null;
+  const naturalDimensions =
+    contract.naturalDimensions ??
+    (Number.isFinite(contract.width) && Number.isFinite(contract.height)
+      ? `${contract.width} × ${contract.height} px`
+      : undefined);
   const observed = {
     dimensionsLabel: dimensionsNode?.name ?? null,
-    canvasBounds: imageNode?.bounds ?? null,
+    canvasBounds: imageBounds,
+    elementColor: imageNode?.color ?? null,
+    containmentKey: contract.containedByKey ?? null,
+    containmentBounds,
+    contained: null,
+    clipKey: contract.clippedBy?.key ?? null,
+    clipBounds,
+    clipOverflow: null,
+    clippedPixels: [],
     screenshot: null,
     pixels: [],
   };
   const expected = {
-    naturalDimensions: `${contract.width} × ${contract.height} px`,
+    ...(naturalDimensions ? { naturalDimensions } : {}),
     aspectRatio: contract.aspectRatio,
+    ...(contract.displayedSize ? { displayedSize: contract.displayedSize } : {}),
+    ...(contract.containedByKey ? { containedByKey: contract.containedByKey } : {}),
+    ...(contract.clippedBy ? { clippedBy: contract.clippedBy } : {}),
     quadrants: contract.quadrants,
   };
-  if (!dimensionsNode) failures.push('missing image-preview-dimensions');
-  else if (!String(dimensionsNode.name ?? '').includes(expected.naturalDimensions)) {
-    failures.push(
-      `natural dimensions label is ${JSON.stringify(dimensionsNode.name)}, expected ${expected.naturalDimensions}`
-    );
+  if (contract.requireDimensions !== false) {
+    if (!dimensionsNode) failures.push(`missing ${dimensionsKey}`);
+    else if (naturalDimensions && !String(dimensionsNode.name ?? '').includes(naturalDimensions)) {
+      failures.push(
+        `natural dimensions label is ${JSON.stringify(dimensionsNode.name)}, expected ${naturalDimensions}`
+      );
+    }
   }
-  if (!imageNode || !Array.isArray(imageNode.bounds) || imageNode.bounds.length !== 4) {
-    failures.push('image-preview-canvas has no displayed bitmap bounds');
+  if (!imageNode || !Array.isArray(imageBounds) || imageBounds.length !== 4) {
+    failures.push(`${imageKey} has no displayed bitmap bounds`);
   } else {
-    const [, , width, height] = imageNode.bounds;
+    const [, , width, height] = imageBounds;
     if (width <= 0 || height <= 0) {
-      failures.push(`image-preview-canvas bounds are ${JSON.stringify(imageNode.bounds)}`);
+      failures.push(`${imageKey} bounds are ${JSON.stringify(imageBounds)}`);
     } else {
       const aspectRatio = width / height;
       observed.aspectRatio = aspectRatio;
-      if (Math.abs(aspectRatio - contract.aspectRatio) > 0.03) {
+      observed.displayedSize = [width, height];
+      if (
+        contract.aspectRatio !== undefined &&
+        Math.abs(aspectRatio - contract.aspectRatio) > 0.03
+      ) {
         failures.push(
           `displayed bitmap aspect ratio is ${aspectRatio.toFixed(4)}, expected ${contract.aspectRatio}`
+        );
+      }
+      if (
+        contract.displayedSize &&
+        (Math.abs(width - contract.displayedSize[0]) > (contract.sizeTolerance ?? 2) ||
+          Math.abs(height - contract.displayedSize[1]) > (contract.sizeTolerance ?? 2))
+      ) {
+        failures.push(
+          `displayed bitmap size is ${width} × ${height}, expected ` +
+            `${contract.displayedSize.join(' × ')} within ${contract.sizeTolerance ?? 2}`
+        );
+      }
+      if (contract.containedByKey) {
+        if (!Array.isArray(containmentBounds) || containmentBounds.length !== 4) {
+          failures.push(`${contract.containedByKey} has no usable bounds for PDF page containment`);
+        } else {
+          const [left, top, containerWidth, containerHeight] = containmentBounds;
+          const [imageLeft, imageTop, imageWidth, imageHeight] = imageBounds;
+          const fits =
+            imageLeft >= left - 1 &&
+            imageTop >= top - 1 &&
+            imageLeft + imageWidth <= left + containerWidth + 1 &&
+            imageTop + imageHeight <= top + containerHeight + 1;
+          observed.contained = fits;
+          if (!fits) {
+            failures.push(
+              `${imageKey} bounds ${JSON.stringify(imageBounds)} exceed ${contract.containedByKey} bounds ${JSON.stringify(containmentBounds)}`
+            );
+          }
+        }
+      }
+    }
+  }
+  if (contract.clippedBy) {
+    if (!Array.isArray(imageBounds) || imageBounds.length !== 4) {
+      failures.push(`${imageKey} has no bounds for viewport clipping`);
+    } else if (!Array.isArray(clipBounds) || clipBounds.length !== 4) {
+      failures.push(`${contract.clippedBy.key} has no usable bounds for viewport clipping`);
+    } else {
+      const [imageLeft, imageTop, imageWidth, imageHeight] = imageBounds;
+      const [clipLeft, clipTop, clipWidth, clipHeight] = clipBounds;
+      const overflow = {
+        top: Math.max(0, clipTop - imageTop),
+        right: Math.max(0, imageLeft + imageWidth - clipLeft - clipWidth),
+        bottom: Math.max(0, imageTop + imageHeight - clipTop - clipHeight),
+        left: Math.max(0, clipLeft - imageLeft),
+      };
+      observed.clipOverflow = overflow;
+      const edge = contract.clippedBy.edge;
+      const minimum = contract.clippedBy.minimum ?? 1;
+      if (!['top', 'right', 'bottom', 'left'].includes(edge)) {
+        failures.push(`unsupported clipping edge ${JSON.stringify(edge)}`);
+      } else if (overflow[edge] < minimum) {
+        failures.push(
+          `${imageKey} overflows ${contract.clippedBy.key} by ${overflow[edge]} px at ${edge}, expected at least ${minimum}`
         );
       }
     }
@@ -1408,22 +1927,33 @@ function checkImagePreviewPixels(json, pngPath, contract) {
   try {
     const screenshot = decodeRgbaPng(fs.readFileSync(pngPath));
     observed.screenshot = { width: screenshot.width, height: screenshot.height };
-    if (viewportWidth > 0 && viewportHeight > 0 && imageNode?.bounds?.length === 4) {
+    if (viewportWidth > 0 && viewportHeight > 0 && imageBounds?.length === 4) {
       const scaleX = screenshot.width / viewportWidth;
       const scaleY = screenshot.height / viewportHeight;
-      const [left, top, width, height] = imageNode.bounds;
+      const [left, top, width, height] = imageBounds;
       observed.pixelScale = [scaleX, scaleY];
       for (const quadrant of contract.quadrants) {
+        const elementColorMatch = String(imageNode.color ?? '').match(
+          /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i
+        );
+        const expectedColor =
+          quadrant.expected === 'element-color'
+            ? elementColorMatch?.slice(1).map((channel) => Number.parseInt(channel, 16))
+            : quadrant.expected;
+        if (!Array.isArray(expectedColor) || expectedColor.length !== 4) {
+          failures.push(`${imageKey} has no valid element color for ${quadrant.name}`);
+          continue;
+        }
         const x = Math.floor((left + width * quadrant.position[0]) * scaleX);
         const y = Math.floor((top + height * quadrant.position[1]) * scaleY);
         const actual = rgbaPixelAt(screenshot, x, y);
         const maxChannelDelta = Math.max(
-          ...actual.map((channel, index) => Math.abs(channel - quadrant.expected[index]))
+          ...actual.map((channel, index) => Math.abs(channel - expectedColor[index]))
         );
         const pixel = {
           name: quadrant.name,
           at: [x, y],
-          expected: quadrant.expected,
+          expected: expectedColor,
           observed: actual,
           maxChannelDelta,
         };
@@ -1434,11 +1964,359 @@ function checkImagePreviewPixels(json, pngPath, contract) {
           );
         }
       }
+      for (const sample of contract.clippedPixels ?? []) {
+        const [clipLeft, clipTop, clipWidth, clipHeight] = clipBounds ?? [];
+        const x = Math.floor((left + width * sample.position[0]) * scaleX);
+        const y = Math.floor((top + height * sample.position[1]) * scaleY);
+        const logicalX = x / scaleX;
+        const logicalY = y / scaleY;
+        const outsideClip =
+          Array.isArray(clipBounds) &&
+          (logicalX < clipLeft ||
+            logicalX >= clipLeft + clipWidth ||
+            logicalY < clipTop ||
+            logicalY >= clipTop + clipHeight);
+        const actual = rgbaPixelAt(screenshot, x, y);
+        const maxChannelDelta = Math.max(
+          ...actual.map((channel, index) => Math.abs(channel - sample.expected[index]))
+        );
+        const evidence = {
+          name: sample.name,
+          at: [x, y],
+          expected: sample.expected,
+          observed: actual,
+          outsideClip,
+          maxChannelDelta,
+        };
+        observed.clippedPixels.push(evidence);
+        if (!outsideClip)
+          failures.push(`clip sample ${sample.name} is inside ${contract.clippedBy?.key}`);
+        if (maxChannelDelta > (sample.colorTolerance ?? contract.colorTolerance ?? 32)) {
+          failures.push(
+            `clipped image pixel ${sample.name} is ${JSON.stringify(actual)}, expected ${JSON.stringify(sample.expected)}`
+          );
+        }
+      }
     }
   } catch (error) {
     failures.push(`could not inspect rendered image screenshot pixels: ${error.message}`);
   }
   return { ok: failures.length === 0, expected, observed, failures };
+}
+
+function checkThemeColorPixels(json, pngPath, contract) {
+  const failures = [];
+  const [viewportWidth, viewportHeight] = json.viewport ?? [];
+  const observed = { screenshot: null, samples: [], regions: [] };
+  const expected = contract.samples ?? [];
+  const expectedRegions = contract.regions ?? [];
+  let screenshot;
+  try {
+    screenshot = decodeRgbaPng(fs.readFileSync(pngPath));
+    observed.screenshot = { width: screenshot.width, height: screenshot.height };
+  } catch (error) {
+    return {
+      ok: false,
+      expected,
+      expectedRegions,
+      observed,
+      failures: [`could not inspect theme screenshot pixels: ${error.message}`],
+    };
+  }
+  if (!Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight)) {
+    failures.push('theme screenshot tree has no viewport dimensions');
+    return { ok: false, expected, expectedRegions, observed, failures };
+  }
+
+  const scaleX = screenshot.width / viewportWidth;
+  const scaleY = screenshot.height / viewportHeight;
+  for (const sample of contract.samples ?? []) {
+    const node =
+      (json.accessibility && findKey(json.accessibility, sample.key)) ??
+      (json.elements ?? []).find((element) => element.key === sample.key);
+    const bounds = node?.bounds ?? node?.rect;
+    const color = String(sample.color ?? '').match(
+      /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i
+    );
+    const expected = color
+      ? [
+          Number.parseInt(color[1], 16),
+          Number.parseInt(color[2], 16),
+          Number.parseInt(color[3], 16),
+          color[4] ? Number.parseInt(color[4], 16) : 255,
+        ]
+      : null;
+    if (
+      !Array.isArray(bounds) ||
+      bounds.length !== 4 ||
+      !bounds.every(Number.isFinite) ||
+      bounds[2] <= 0 ||
+      bounds[3] <= 0
+    ) {
+      failures.push(`${sample.key} has no visible color-surface bounds`);
+      continue;
+    }
+    if (!expected) {
+      failures.push(`${sample.key} has an invalid expected color ${JSON.stringify(sample.color)}`);
+      continue;
+    }
+    const position = sample.position ?? [0.5, 0.5];
+    const x = Math.floor((bounds[0] + bounds[2] * position[0]) * scaleX);
+    const y = Math.floor((bounds[1] + bounds[3] * position[1]) * scaleY);
+    const actual = rgbaPixelAt(screenshot, x, y);
+    const maxChannelDelta = Math.max(
+      ...actual.map((channel, index) => Math.abs(channel - expected[index]))
+    );
+    const evidence = {
+      key: sample.key,
+      at: [x, y],
+      expected,
+      observed: actual,
+      maxChannelDelta,
+    };
+    observed.samples.push(evidence);
+    if (maxChannelDelta > (sample.tolerance ?? contract.tolerance ?? 8)) {
+      failures.push(
+        `${sample.key} pixel is ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)} within ${sample.tolerance ?? contract.tolerance ?? 8}`
+      );
+    }
+  }
+  for (const region of expectedRegions) {
+    const node =
+      (json.accessibility && findKey(json.accessibility, region.key)) ??
+      (json.elements ?? []).find((element) => element.key === region.key);
+    const bounds = node?.bounds ?? node?.rect;
+    const color = String(region.color ?? '').match(
+      /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i
+    );
+    const expectedColor = color
+      ? [
+          Number.parseInt(color[1], 16),
+          Number.parseInt(color[2], 16),
+          Number.parseInt(color[3], 16),
+          color[4] ? Number.parseInt(color[4], 16) : 255,
+        ]
+      : null;
+    if (
+      !Array.isArray(bounds) ||
+      bounds.length !== 4 ||
+      !bounds.every(Number.isFinite) ||
+      bounds[2] <= 0 ||
+      bounds[3] <= 0
+    ) {
+      failures.push(`${region.key} has no visible color-region bounds`);
+      continue;
+    }
+    if (!expectedColor) {
+      failures.push(
+        `${region.key} has an invalid expected region color ${JSON.stringify(region.color)}`
+      );
+      continue;
+    }
+    const sampleStepPx =
+      Number.isInteger(region.sampleStepPx) && region.sampleStepPx > 0
+        ? Math.min(region.sampleStepPx, 64)
+        : 4;
+    const tolerance = Number.isFinite(region.tolerance)
+      ? Math.max(0, region.tolerance)
+      : (contract.tolerance ?? 8);
+    const minimumFraction = Number.isFinite(region.minimumFraction) ? region.minimumFraction : 0.75;
+    const left = Math.max(0, Math.floor(bounds[0] * scaleX));
+    const top = Math.max(0, Math.floor(bounds[1] * scaleY));
+    const right = Math.min(screenshot.width, Math.ceil((bounds[0] + bounds[2]) * scaleX));
+    const bottom = Math.min(screenshot.height, Math.ceil((bounds[1] + bounds[3]) * scaleY));
+    let totalSamples = 0;
+    let opaqueSamples = 0;
+    let matchingSamples = 0;
+    for (let y = top; y < bottom; y += sampleStepPx) {
+      for (let x = left; x < right; x += sampleStepPx) {
+        const actual = rgbaPixelAt(screenshot, x, y);
+        totalSamples += 1;
+        if (actual[3] < 250) continue;
+        opaqueSamples += 1;
+        const maxChannelDelta = Math.max(
+          ...actual.map((channel, index) => Math.abs(channel - expectedColor[index]))
+        );
+        if (maxChannelDelta <= tolerance) matchingSamples += 1;
+      }
+    }
+    const matchingFraction = opaqueSamples === 0 ? 0 : matchingSamples / opaqueSamples;
+    const evidence = {
+      key: region.key,
+      bounds,
+      expected: expectedColor,
+      tolerance,
+      sampleStepPx,
+      totalSamples,
+      opaqueSamples,
+      matchingSamples,
+      matchingFraction,
+      minimumFraction,
+    };
+    observed.regions.push(evidence);
+    if (!Number.isFinite(minimumFraction) || minimumFraction < 0 || minimumFraction > 1) {
+      failures.push(`${region.key} has an invalid minimum fill fraction ${minimumFraction}`);
+    } else if (matchingFraction < minimumFraction) {
+      failures.push(
+        `${region.key} fill matched ${(matchingFraction * 100).toFixed(1)}% of opaque samples (${matchingSamples}/${opaqueSamples}); expected at least ${(minimumFraction * 100).toFixed(1)}%`
+      );
+    }
+  }
+  return { ok: failures.length === 0, expected, expectedRegions, observed, failures };
+}
+
+function checkPdfTextGeometry(json, contract) {
+  const failures = [];
+  const nodeFor = (key) =>
+    (json.accessibility && findKey(json.accessibility, key)) ??
+    (json.elements ?? []).find((element) => element.key === key);
+  const boundsFor = (node) => node?.bounds ?? node?.rect ?? null;
+  const image = nodeFor(contract.imageKey);
+  const imageBounds = boundsFor(image);
+  const observed = { imageBounds, spans: [] };
+  if (
+    !Array.isArray(imageBounds) ||
+    imageBounds.length !== 4 ||
+    imageBounds[2] <= 0 ||
+    imageBounds[3] <= 0
+  ) {
+    failures.push(`${contract.imageKey} has no usable rendered page bounds for PDF text placement`);
+  }
+
+  for (const spanContract of contract.spans ?? []) {
+    const span = nodeFor(spanContract.key);
+    const renderedSpan = (json.elements ?? []).find((element) => element.key === spanContract.key);
+    const spanBounds = boundsFor(span);
+    const label = String(span?.name ?? span?.label ?? span?.value ?? '');
+    if (!span) failures.push(`missing selectable PDF text span ${spanContract.key}`);
+    const expectedAccessibleRole = spanContract.accessibleRole ?? 'label';
+    if (span?.role !== expectedAccessibleRole) {
+      failures.push(
+        `${spanContract.key} has accessible role ${span?.role ?? 'none'}, expected ${expectedAccessibleRole}`
+      );
+    }
+    const expectedRenderedRole = spanContract.renderedRole ?? 'text';
+    if (renderedSpan?.role !== expectedRenderedRole) {
+      failures.push(
+        `${spanContract.key} has rendered role ${renderedSpan?.role ?? 'none'}, expected ${expectedRenderedRole}`
+      );
+    }
+    if (spanContract.includes && !label.includes(spanContract.includes)) {
+      failures.push(
+        `${spanContract.key} label ${JSON.stringify(label)} omits ${JSON.stringify(spanContract.includes)}`
+      );
+    }
+    if (
+      !Array.isArray(spanBounds) ||
+      spanBounds.length !== 4 ||
+      spanBounds[2] <= 0 ||
+      spanBounds[3] <= 0
+    ) {
+      failures.push(`${spanContract.key} has no usable selectable text bounds`);
+      continue;
+    }
+    if (
+      !Array.isArray(imageBounds) ||
+      imageBounds.length !== 4 ||
+      imageBounds[2] <= 0 ||
+      imageBounds[3] <= 0
+    ) {
+      continue;
+    }
+    const [pageLeft, pageTop, pageWidth, pageHeight] = imageBounds;
+    const [spanLeft, spanTop, spanWidth, spanHeight] = spanBounds;
+    const relativeBounds = {
+      left: (spanLeft - pageLeft) / pageWidth,
+      top: (spanTop - pageTop) / pageHeight,
+      width: spanWidth / pageWidth,
+      height: spanHeight / pageHeight,
+    };
+    const spanEvidence = {
+      key: spanContract.key,
+      accessibleRole: span?.role ?? null,
+      renderedRole: renderedSpan?.role ?? null,
+      label,
+      bounds: spanBounds,
+      relativeBounds,
+    };
+    observed.spans.push(spanEvidence);
+    for (const axis of ['left', 'top', 'width', 'height']) {
+      const range = spanContract.relativeBounds?.[axis];
+      if (!Array.isArray(range) || range.length !== 2) continue;
+      if (relativeBounds[axis] < range[0] || relativeBounds[axis] > range[1]) {
+        failures.push(
+          `${spanContract.key} ${axis} ratio ${relativeBounds[axis].toFixed(4)} is outside [${range.join(', ')}]`
+        );
+      }
+    }
+    const right = relativeBounds.left + relativeBounds.width;
+    const bottom = relativeBounds.top + relativeBounds.height;
+    if (
+      relativeBounds.left < -0.01 ||
+      relativeBounds.top < -0.01 ||
+      right > 1.01 ||
+      bottom > 1.01
+    ) {
+      failures.push(`${spanContract.key} falls outside its rendered PDF page`);
+    }
+  }
+  return { ok: failures.length === 0, expected: contract, observed, failures };
+}
+
+function checkPdfTextSelectionPixels(json, pngPath, baselinePath, contract) {
+  const failures = [];
+  const node =
+    (json.accessibility && findKey(json.accessibility, contract.spanKey)) ??
+    (json.elements ?? []).find((element) => element.key === contract.spanKey);
+  const bounds = node?.bounds ?? node?.rect ?? null;
+  const observed = { spanKey: contract.spanKey, spanBounds: bounds, changedPixels: 0 };
+  try {
+    if (!Array.isArray(bounds) || bounds.length !== 4 || bounds[2] <= 0 || bounds[3] <= 0) {
+      throw new Error(`${contract.spanKey} has no usable selectable text bounds`);
+    }
+    const actual = decodeRgbaPng(fs.readFileSync(pngPath));
+    const baseline = decodeRgbaPng(fs.readFileSync(baselinePath));
+    if (actual.width !== baseline.width || actual.height !== baseline.height) {
+      throw new Error('selection and baseline screenshots have different dimensions');
+    }
+    const [viewportWidth, viewportHeight] = json.viewport ?? [];
+    if (!(viewportWidth > 0 && viewportHeight > 0)) {
+      throw new Error('selection screenshot tree has no viewport dimensions');
+    }
+    const scaleX = actual.width / viewportWidth;
+    const scaleY = actual.height / viewportHeight;
+    const [left, top, width, height] = bounds;
+    const x0 = Math.max(0, Math.floor(left * scaleX));
+    const y0 = Math.max(0, Math.floor(top * scaleY));
+    const x1 = Math.min(actual.width, Math.ceil((left + width) * scaleX));
+    const y1 = Math.min(actual.height, Math.ceil((top + height) * scaleY));
+    let maxDelta = 0;
+    for (let y = y0; y < y1; y += 1) {
+      for (let x = x0; x < x1; x += 1) {
+        const offset = (y * actual.width + x) * 4;
+        const delta = Math.max(
+          Math.abs(actual.rgba[offset] - baseline.rgba[offset]),
+          Math.abs(actual.rgba[offset + 1] - baseline.rgba[offset + 1]),
+          Math.abs(actual.rgba[offset + 2] - baseline.rgba[offset + 2])
+        );
+        if (delta <= 12) continue;
+        observed.changedPixels += 1;
+        maxDelta = Math.max(maxDelta, delta);
+      }
+    }
+    observed.region = [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
+    observed.maxChannelDelta = maxDelta;
+    observed.baseline = path.basename(baselinePath);
+    if (observed.changedPixels < contract.minimumChangedPixels) {
+      failures.push(
+        `drag selection changed ${observed.changedPixels} pixels inside ${contract.spanKey}, ` +
+          `expected at least ${contract.minimumChangedPixels}`
+      );
+    }
+  } catch (error) {
+    failures.push(`could not inspect native PDF text selection pixels: ${error.message}`);
+  }
+  return { ok: failures.length === 0, expected: contract, observed, failures };
 }
 
 function checkArchivePreviewContract(accessibility, contract, label) {
@@ -1484,13 +2362,19 @@ function checkArchivePreviewContract(accessibility, contract, label) {
     }
   }
   const summaryNode = findKey(root, 'archive-preview-summary');
-  if (contract.summaryEquals !== undefined && String(summaryNode?.name ?? '') !== contract.summaryEquals) {
+  if (
+    contract.summaryEquals !== undefined &&
+    String(summaryNode?.name ?? '') !== contract.summaryEquals
+  ) {
     failures.push(
       `${label} summary is ${JSON.stringify(summaryNode?.name ?? null)}, expected ${JSON.stringify(contract.summaryEquals)}`
     );
   }
   const statusNode = findKey(root, contract.statusKey);
-  if (contract.statusEquals !== undefined && String(statusNode?.name ?? '') !== contract.statusEquals) {
+  if (
+    contract.statusEquals !== undefined &&
+    String(statusNode?.name ?? '') !== contract.statusEquals
+  ) {
     failures.push(
       `${label} state is ${JSON.stringify(statusNode?.name ?? null)}, expected ${JSON.stringify(contract.statusEquals)}`
     );
@@ -1508,7 +2392,8 @@ function checkArchivePreviewContract(accessibility, contract, label) {
   const staleLabels = (contract.absentNames ?? []).flatMap((name) =>
     entries.some((entry) => entry.label.includes(name)) ? [name] : []
   );
-  for (const name of staleLabels) failures.push(`${label} still lists stale archive member ${name}`);
+  for (const name of staleLabels)
+    failures.push(`${label} still lists stale archive member ${name}`);
   return {
     ok: failures.length === 0,
     summary: summaryNode?.name ?? null,
@@ -1847,7 +2732,9 @@ function checkInboundClipboardFixture(fixtureRoot, contract, label) {
         realRelativeTarget.startsWith(`..${path.sep}`) ||
         path.isAbsolute(realRelativeTarget)
       ) {
-        throw new Error(`clipboard source is not a regular file inside fixture root: ${relativePath}`);
+        throw new Error(
+          `clipboard source is not a regular file inside fixture root: ${relativePath}`
+        );
       }
       const bytes = fs.readFileSync(target);
       evidence.paths.push({
@@ -1931,6 +2818,136 @@ function prepareBrowserFixture(failures, fixtureRunRoot, caseName, inboundClipbo
   return error === null ? fixtureRoot : null;
 }
 
+function runWithFixtureSettingsWriteFailure(scenario, fixtureRoot, launch, preflight = null) {
+  if (scenario.fixtureSettingsWriteFailure !== true) {
+    return { run: launch(), settingsWriteFailureEvidence: null };
+  }
+  const profilePath = path.join(fixtureRoot, 'profile');
+  const requestedSettingsFile = scenario.fixtureSettingsWriteFailureFile ?? 'settings.v4.json';
+  const allowedSettingsFiles = new Set(['settings.v4.json', 'home-settings.v4.json']);
+  const settingsFile = allowedSettingsFiles.has(requestedSettingsFile)
+    ? requestedSettingsFile
+    : 'settings.v4.json';
+  const settingsPath = path.join(profilePath, settingsFile);
+  const targetPath = process.platform === 'win32' ? settingsPath : profilePath;
+  const targetName = process.platform === 'win32' ? `profile/${settingsFile}` : 'profile';
+  const evidence = {
+    target: targetName,
+    targetFile: `profile/${settingsFile}`,
+    platform: process.platform,
+    originalMode: null,
+    injectedMode: null,
+    applied: false,
+    restored: false,
+    preflight: null,
+  };
+  const profileSettingsHashes = () => {
+    const hashes = {};
+    for (const filename of ['settings.v4.json', 'home-settings.v4.json']) {
+      const filenamePath = path.join(profilePath, filename);
+      if (!fs.existsSync(filenamePath)) continue;
+      const fileStat = fs.lstatSync(filenamePath);
+      if (!fileStat.isFile() || fileStat.isSymbolicLink()) {
+        throw new Error(`private ${filename} is not a regular file`);
+      }
+      hashes[filename] = createHash('sha256').update(fs.readFileSync(filenamePath)).digest('hex');
+    }
+    return hashes;
+  };
+  let run;
+  let originalMode = null;
+  try {
+    if (!allowedSettingsFiles.has(requestedSettingsFile)) {
+      throw new Error(`unsupported settings failure target: ${requestedSettingsFile}`);
+    }
+    const profileStat = fs.lstatSync(profilePath);
+    if (!profileStat.isDirectory() || profileStat.isSymbolicLink()) {
+      throw new Error('private profile is not a real directory');
+    }
+    if (process.platform === 'win32' && !fs.lstatSync(settingsPath).isFile()) {
+      throw new Error('private settings file is not a regular file');
+    }
+    if (scenario.fixtureSettingsWriteFailurePreflightScript) {
+      if (typeof preflight !== 'function') {
+        throw new Error('settings write failure preflight runner was not provided');
+      }
+      const preflightRun = preflight(scenario.fixtureSettingsWriteFailurePreflightScript);
+      const preflightError = describeRunFailure(
+        preflightRun,
+        'settings profile migration preflight'
+      );
+      const homeSettingsPath = path.join(profilePath, 'home-settings.v4.json');
+      const initializedFiles = Object.fromEntries(
+        [
+          ['settings.v4.json', path.join(profilePath, 'settings.v4.json')],
+          ['home-settings.v4.json', homeSettingsPath],
+        ].map(([filename, filenamePath]) => {
+          let regularFile = false;
+          if (fs.existsSync(filenamePath)) {
+            const stat = fs.lstatSync(filenamePath);
+            regularFile = stat.isFile() && !stat.isSymbolicLink();
+          }
+          return [filename, regularFile];
+        })
+      );
+      const initialized = Object.values(initializedFiles).every(Boolean);
+      evidence.preflight = {
+        script: scenario.fixtureSettingsWriteFailurePreflightScript,
+        exitCode: preflightRun?.status ?? null,
+        initialized,
+        settingsFile: initializedFiles['settings.v4.json'],
+        homeSettingsFile: initializedFiles['home-settings.v4.json'],
+        files: initializedFiles,
+        ...(preflightError ? { error: preflightError } : {}),
+      };
+      if (preflightError || !initialized) {
+        throw new Error(preflightError ?? 'v4 settings profile was not initialized');
+      }
+    }
+    if (scenario.fixtureSettingsWriteFailurePreserveProfileBytes === true) {
+      evidence.profileSettingsSha256BeforeFailure = profileSettingsHashes();
+    }
+    originalMode = fs.statSync(targetPath).mode & 0o777;
+    const injectedMode = originalMode & ~0o222;
+    evidence.originalMode = `0${originalMode.toString(8)}`;
+    evidence.injectedMode = `0${injectedMode.toString(8)}`;
+    fs.chmodSync(targetPath, injectedMode);
+    evidence.applied = true;
+  } catch (error) {
+    evidence.setupError = error.message;
+  }
+  if (evidence.applied) {
+    try {
+      run = launch();
+    } catch (error) {
+      run = { error };
+      evidence.launchError = error.message;
+    } finally {
+      try {
+        fs.chmodSync(targetPath, originalMode);
+        evidence.restored = true;
+        evidence.restoredMode = `0${(fs.statSync(targetPath).mode & 0o777).toString(8)}`;
+      } catch (error) {
+        evidence.restoreError = error.message;
+      }
+      if (scenario.fixtureSettingsWriteFailurePreserveProfileBytes === true) {
+        try {
+          evidence.profileSettingsSha256AfterFailure = profileSettingsHashes();
+          evidence.profileBytesPreserved =
+            JSON.stringify(evidence.profileSettingsSha256AfterFailure) ===
+            JSON.stringify(evidence.profileSettingsSha256BeforeFailure);
+        } catch (error) {
+          evidence.profileBytesPreserved = false;
+          evidence.profileBytesError = error.message;
+        }
+      }
+    }
+  } else {
+    run = { error: new Error(evidence.setupError ?? 'permission change was not applied') };
+  }
+  return { run, settingsWriteFailureEvidence: evidence };
+}
+
 function normalizeFixturePaths(value, fixtureRoot) {
   if (typeof value === 'string') return value.split(fixtureRoot).join('<fixture-root>');
   if (Array.isArray(value)) return value.map((child) => normalizeFixturePaths(child, fixtureRoot));
@@ -1957,7 +2974,8 @@ function checkRuneDragTrace(tracePath, fixtureRoot, contract, label) {
       failures.push(`${label} trace line ${index + 1} is invalid JSON: ${error.message}`);
       continue;
     }
-    if (Array.isArray(line.ev)) events.push(...line.ev.filter((event) => typeof event === 'string'));
+    if (Array.isArray(line.ev))
+      events.push(...line.ev.filter((event) => typeof event === 'string'));
   }
   const expanded = (value) => expandFixtureSetting(value, fixtureRoot);
   for (const event of contract?.requiredEvents ?? []) {
@@ -1992,7 +3010,12 @@ function checkRuneDragTrace(tracePath, fixtureRoot, contract, label) {
         }
         for (const item of paths) {
           const relative = path.relative(fixtureRoot, path.resolve(item));
-          if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+          if (
+            !relative ||
+            relative === '..' ||
+            relative.startsWith(`..${path.sep}`) ||
+            path.isAbsolute(relative)
+          ) {
             throw new Error('offer path escapes the private fixture root');
           }
         }
@@ -2005,7 +3028,9 @@ function checkRuneDragTrace(tracePath, fixtureRoot, contract, label) {
     const unmatched = [...actualOffers];
     for (const expected of expectedOffers) {
       const wanted = canonicalPaths(expected);
-      const index = unmatched.findIndex((paths) => paths && JSON.stringify([...paths].sort()) === JSON.stringify(wanted));
+      const index = unmatched.findIndex(
+        (paths) => paths && JSON.stringify([...paths].sort()) === JSON.stringify(wanted)
+      );
       if (index < 0) {
         failures.push(`${label} drag offer paths do not match ${JSON.stringify(wanted)}`);
       } else {
@@ -2034,16 +3059,20 @@ function checkRuneDragTrace(tracePath, fixtureRoot, contract, label) {
         const operation = event.slice('iyeris-file-drop:'.length, separator);
         try {
           const payload = JSON.parse(event.slice(separator + 1));
-          return operation === expected.operation &&
+          return (
+            operation === expected.operation &&
             payload.destination === destination &&
             Array.isArray(payload.sources) &&
-            JSON.stringify([...payload.sources].sort()) === JSON.stringify(sources);
+            JSON.stringify([...payload.sources].sort()) === JSON.stringify(sources)
+          );
         } catch {
           return false;
         }
       });
       if (index < 0) {
-        failures.push(`${label} accepted drop differs from ${JSON.stringify({ operation: expected.operation, destination, sources })}`);
+        failures.push(
+          `${label} accepted drop differs from ${JSON.stringify({ operation: expected.operation, destination, sources })}`
+        );
       } else {
         unmatched.splice(index, 1);
       }
@@ -2139,6 +3168,28 @@ function compareSavedSettings(fixtureRoot, fileName, expected) {
     }
   }
   return differences;
+}
+
+function compareFolderIconSettings(fixtureRoot, expected) {
+  const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
+  const actualSettings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  const actual = Object.fromEntries(
+    Object.entries(actualSettings.folderIcons ?? {})
+      .map(([folderPath, icon]) => [
+        path.relative(fixtureRoot, folderPath).split(path.sep).join('/'),
+        icon,
+      ])
+      .sort(([left], [right]) => left.localeCompare(right))
+  );
+  const expectedSorted = Object.fromEntries(
+    Object.entries(expected).sort(([left], [right]) => left.localeCompare(right))
+  );
+  const failures = jsonValuesEqual(actual, expectedSorted)
+    ? []
+    : [
+        `folder icon settings are ${JSON.stringify(actual)}, expected ${JSON.stringify(expectedSorted)}`,
+      ];
+  return { ok: failures.length === 0, actual, expected: expectedSorted, failures };
 }
 
 function snapshotFixtureTree(fixtureRoot, relativeDirectory, { ignoreFileCtime = false } = {}) {
@@ -2729,6 +3780,57 @@ function checkListColumnGeometry(accessibilityRoot, contract, label, failures) {
   return evidence;
 }
 
+function checkRenderedElementGeometry(elements, contract, label, failures) {
+  const axes = { x: 0, y: 1, width: 2, height: 3 };
+  const validBounds = (bounds) =>
+    Array.isArray(bounds) &&
+    bounds.length === 4 &&
+    bounds.every(Number.isFinite) &&
+    bounds[2] > 0 &&
+    bounds[3] > 0;
+  const evidence = { alignedGroups: [] };
+
+  for (const group of contract.same ?? []) {
+    const nodes = group.keys.map((key) => ({
+      key,
+      bounds: elements.find((element) => element.key === key)?.rect ?? null,
+    }));
+    const baseline = nodes[0];
+    if (!nodes.every((node) => validBounds(node.bounds))) {
+      const invalid = nodes.filter((node) => !validBounds(node.bounds)).map((node) => node.key);
+      failures.push(
+        `${label} rendered geometry group has missing or invalid bounds: ${invalid.join(', ')}`
+      );
+      evidence.alignedGroups.push({
+        keys: group.keys,
+        bounds: nodes.map(({ key, bounds }) => ({ key, bounds })),
+      });
+      continue;
+    }
+
+    for (const node of nodes.slice(1)) {
+      for (const axis of group.axes ?? []) {
+        const index = axes[axis];
+        if (index === undefined) {
+          failures.push(`${label} rendered geometry group has unsupported axis ${axis}`);
+          continue;
+        }
+        const difference = Math.abs(node.bounds[index] - baseline.bounds[index]);
+        if (difference > (group.tolerance ?? 0.5)) {
+          failures.push(
+            `${label} rendered geometry differs for ${node.key} ${axis} by ${difference}, expected at most ${group.tolerance ?? 0.5}`
+          );
+        }
+      }
+    }
+    evidence.alignedGroups.push({
+      keys: group.keys,
+      bounds: nodes.map(({ key, bounds }) => ({ key, bounds })),
+    });
+  }
+  return evidence;
+}
+
 function checkSavedListColumnWidthsMatchGeometry(
   fixtureRoot,
   columns,
@@ -2773,6 +3875,157 @@ function checkSavedListColumnWidthsMatchGeometry(
   return evidence;
 }
 
+function checkContainedBounds(accessibility, entries, failures) {
+  for (const entry of entries ?? []) {
+    const node = accessibility && findKey(accessibility, entry.key);
+    const container = accessibility && findKey(accessibility, entry.container);
+    const nodeBounds = node?.bounds;
+    const containerBounds = container?.bounds;
+    const validBounds = (bounds) =>
+      Array.isArray(bounds) &&
+      bounds.length === 4 &&
+      bounds.every(Number.isFinite) &&
+      bounds[2] > 0 &&
+      bounds[3] > 0;
+    if (!validBounds(nodeBounds)) {
+      failures.push(`${entry.key} has missing or invalid bounds`);
+      continue;
+    }
+    if (!validBounds(containerBounds)) {
+      failures.push(`${entry.container} has missing or invalid bounds`);
+      continue;
+    }
+    const [x, y, width, height] = nodeBounds;
+    const [left, top, containerWidth, containerHeight] = containerBounds;
+    if (entry.minWidth !== undefined && width < entry.minWidth) {
+      failures.push(`${entry.key} width is ${width}, expected at least ${entry.minWidth}`);
+    }
+    if (entry.minHeight !== undefined && height < entry.minHeight) {
+      failures.push(`${entry.key} height is ${height}, expected at least ${entry.minHeight}`);
+    }
+    if (entry.maxHeight !== undefined && height > entry.maxHeight) {
+      failures.push(`${entry.key} height is ${height}, expected at most ${entry.maxHeight}`);
+    }
+    if (
+      entry.fullyContained &&
+      (x < left - 0.5 ||
+        y < top - 0.5 ||
+        x + width > left + containerWidth + 0.5 ||
+        y + height > top + containerHeight + 0.5)
+    ) {
+      failures.push(`${entry.key} is not fully inside ${entry.container}`);
+    }
+  }
+}
+
+function checkSavedTabState(fixtureRoot, expected, tabIds, failures) {
+  try {
+    const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
+    const actual = JSON.parse(fs.readFileSync(settingsPath, 'utf8')).tabState;
+    if (actual?.activeTabId !== expected.activeTabId) {
+      failures.push(`saved active tab is ${actual?.activeTabId}, expected ${expected.activeTabId}`);
+    }
+    const actualIds = actual?.tabs?.map((entry) => entry.id) ?? [];
+    if (tabIds && JSON.stringify(actualIds) !== JSON.stringify(tabIds)) {
+      failures.push(`saved tab ids are ${actualIds.join(', ')}`);
+    }
+    if (new Set(actualIds).size !== actualIds.length) {
+      failures.push('saved tab ids are not unique');
+    }
+    const evidence = {
+      activeTabId: actual?.activeTabId ?? null,
+      tabs: (actual?.tabs ?? []).map((entry) => ({
+        id: entry.id,
+        scrollPosition: entry.scrollPosition ?? null,
+      })),
+    };
+    for (const expectedTab of expected.tabs) {
+      const tab = actual?.tabs?.find((entry) => entry.id === expectedTab.id);
+      if (!tab) {
+        failures.push(`saved tab ${expectedTab.id} is missing`);
+        continue;
+      }
+      const relative = (value) => {
+        if (!path.isAbsolute(value) && !path.win32.isAbsolute(value)) return value;
+        return path.relative(fixtureRoot, value).split(path.sep).join('/');
+      };
+      if (relative(tab.path) !== expectedTab.path) {
+        failures.push(`saved ${expectedTab.id} path is ${relative(tab.path)}`);
+      }
+      if (JSON.stringify(tab.history.map(relative)) !== JSON.stringify(expectedTab.history)) {
+        failures.push(`saved ${expectedTab.id} history is incorrect`);
+      }
+      if (tab.historyIndex !== expectedTab.historyIndex) {
+        failures.push(`saved ${expectedTab.id} history index is ${tab.historyIndex}`);
+      }
+      if (
+        JSON.stringify(tab.selectedItems.map(relative)) !==
+        JSON.stringify(expectedTab.selectedItems)
+      ) {
+        failures.push(`saved ${expectedTab.id} selection is incorrect`);
+      }
+      if (
+        expectedTab.scrollPositionAtLeast !== undefined &&
+        (!Number.isFinite(tab.scrollPosition) ||
+          tab.scrollPosition < expectedTab.scrollPositionAtLeast)
+      ) {
+        failures.push(
+          `saved ${expectedTab.id} scroll position is ${tab.scrollPosition ?? 'missing'}, expected at least ${expectedTab.scrollPositionAtLeast}`
+        );
+      }
+      if (
+        expectedTab.scrollPositionAtMost !== undefined &&
+        (!Number.isFinite(tab.scrollPosition) ||
+          tab.scrollPosition > expectedTab.scrollPositionAtMost)
+      ) {
+        failures.push(
+          `saved ${expectedTab.id} scroll position is ${tab.scrollPosition ?? 'missing'}, expected at most ${expectedTab.scrollPositionAtMost}`
+        );
+      }
+    }
+    return evidence;
+  } catch (error) {
+    failures.push(`could not verify saved tab state: ${error.message}`);
+  }
+  return null;
+}
+
+function checkLayoutPlacement(accessibility, contract, failures) {
+  if (!contract) return null;
+  const panel = findKey(accessibility, contract.firstKey)?.bounds;
+  const browser = findKey(accessibility, contract.secondKey)?.bounds;
+  const valid = (rect) =>
+    Array.isArray(rect) &&
+    rect.length === 4 &&
+    rect.every(Number.isFinite) &&
+    rect[2] > 0 &&
+    rect[3] > 0;
+  if (!valid(panel) || !valid(browser) || !['right', 'below'].includes(contract.edge)) {
+    failures.push(
+      `Missing or invalid ${contract.edge} layout for ${contract.firstKey} and ${contract.secondKey}`
+    );
+    return null;
+  }
+  const axis = contract.edge === 'right' ? 0 : 1;
+  const cross = 1 - axis;
+  const gap = panel[axis] - (browser[axis] + browser[axis + 2]);
+  const commonExtent =
+    Math.min(panel[cross] + panel[cross + 2], browser[cross] + browser[cross + 2]) -
+    Math.max(panel[cross], browser[cross]);
+  const overlapFraction =
+    Math.max(0, commonExtent) / Math.min(panel[cross + 2], browser[cross + 2]);
+  if (
+    gap < -0.5 ||
+    gap > contract.maximumGap ||
+    overlapFraction < contract.minimumOverlapFraction
+  ) {
+    failures.push(
+      `${contract.firstKey} expected ${contract.edge} of ${contract.secondKey}, gap ${gap}, cross-axis overlap ${overlapFraction}`
+    );
+  }
+  return { edge: contract.edge, panel, browser, gap, overlapFraction };
+}
+
 function checkVisibleBounds(accessibilityRoot, entries, label, failures) {
   const observations = [];
   for (const entry of entries ?? []) {
@@ -2810,157 +4063,69 @@ function checkVisibleBounds(accessibilityRoot, entries, label, failures) {
   return observations;
 }
 
+function checkPointCoveredBy(accessibilityRoot, contract, label, failures) {
+  if (!contract) return null;
+  const target = accessibilityRoot && findKey(accessibilityRoot, contract.targetKey);
+  const overlay = accessibilityRoot && findKey(accessibilityRoot, contract.overlayKey);
+  const [targetX, targetY, targetWidth, targetHeight] = target?.bounds ?? [];
+  const [overlayX, overlayY, overlayWidth, overlayHeight] = overlay?.bounds ?? [];
+  const [pointX, pointY] = contract.point ?? [];
+  const valid =
+    [
+      pointX,
+      pointY,
+      targetX,
+      targetY,
+      targetWidth,
+      targetHeight,
+      overlayX,
+      overlayY,
+      overlayWidth,
+      overlayHeight,
+    ].every(Number.isFinite) &&
+    targetWidth > 0 &&
+    targetHeight > 0 &&
+    overlayWidth > 0 &&
+    overlayHeight > 0;
+  const insideTarget =
+    valid &&
+    pointX >= targetX &&
+    pointX <= targetX + targetWidth &&
+    pointY >= targetY &&
+    pointY <= targetY + targetHeight;
+  const underOverlay =
+    valid &&
+    pointX >= overlayX &&
+    pointX <= overlayX + overlayWidth &&
+    pointY >= overlayY &&
+    pointY <= overlayY + overlayHeight;
+  if (!insideTarget || !underOverlay) {
+    failures.push(
+      `${label} point ${JSON.stringify(contract.point)} is not inside both ${contract.targetKey} and ${contract.overlayKey}`
+    );
+  }
+  return {
+    point: contract.point,
+    targetKey: contract.targetKey,
+    overlayKey: contract.overlayKey,
+    targetBounds: target?.bounds ?? null,
+    overlayBounds: overlay?.bounds ?? null,
+    insideTarget,
+    underOverlay,
+    covered: insideTarget && underOverlay,
+  };
+}
+
 function runBrowserFixture(
   buildFailed,
   failures,
   onlyHome = false,
   onlyShellRegressions = false,
-  scenarioFilter = null
+  scenarioFilter = null,
+  backendUnavailableReason = null
 ) {
   const report = { ok: false, cases: [] };
   if (buildFailed) return report;
-  let fixtureRunRoot;
-  try {
-    const realOutDir = fs.realpathSync(outDir);
-    fixtureRunRoot = fs.mkdtempSync(path.join(realOutDir, 'browser-fixtures-'));
-  } catch (error) {
-    failures.push(`browser fixtures: could not allocate a private fixture root: ${error.message}`);
-    return report;
-  }
-  const initialFixtureRoot = prepareBrowserFixture(failures, fixtureRunRoot, 'initial-listing');
-  if (!initialFixtureRoot) return report;
-
-  const isolated = fixtureEnvironment(initialFixtureRoot);
-  const initialPng = path.join(outDir, 'browser-initial.png');
-  const initialTree = path.join(outDir, 'browser-initial.json');
-  const initialRun = runBuiltApp(
-    [
-      '--scene',
-      'browser-fixture',
-      '--script',
-      path.join(interactionScriptDir, 'wait-shell.json'),
-      '--realtime',
-      '--at',
-      'mark:ready+0.1',
-      '--snap',
-      initialPng,
-      '--tree',
-      initialTree,
-      '--iyeris-fixture-root',
-      initialFixtureRoot,
-    ],
-    isolated.env
-  );
-  const initialError = describeRunFailure(initialRun, 'browser initial fixture run');
-  if (initialError) failures.push(initialError);
-  let initial = null;
-  if (!initialError) {
-    const problem = pngProblem(initialPng);
-    if (problem) failures.push(`browser initial fixture: ${problem}`);
-    try {
-      initial = JSON.parse(fs.readFileSync(initialTree, 'utf8'));
-      normalizeFixturePaths(initial, initialFixtureRoot);
-      fs.writeFileSync(initialTree, `${JSON.stringify(initial, null, 2)}\n`);
-    } catch (error) {
-      failures.push(`browser initial fixture: tree JSON is unreadable: ${error.message}`);
-    }
-  }
-
-  const initialFailures = [];
-  if (initial?.accessibility) {
-    const rootNode = initial.accessibility;
-    const items = collectItems(rootNode);
-    const keys = items.map((item) => item.key);
-    const buttons = collectButtons(rootNode);
-    const listButton = buttons.find((button) => button.key === 'view-list');
-    const requiredKeys = [
-      'path-control',
-      'breadcrumb-bar',
-      'address-edit',
-      'nav-back',
-      'nav-forward',
-      'nav-up',
-      'nav-home',
-      'location-home',
-      'location-documents',
-      'command-palette-open',
-      'file-more-actions',
-      'view-list',
-      'view-grid',
-      'show-hidden',
-      'status-bar',
-    ];
-    for (const key of requiredKeys) {
-      if (!findKey(rootNode, key)) initialFailures.push(`missing ${key}`);
-    }
-    const toolbar = findKey(rootNode, 'browser-toolbar');
-    const windowBounds = rootNode.bounds;
-    const actionKeys = [
-      'nav-back',
-      'nav-forward',
-      'nav-up',
-      'nav-home',
-      'command-palette-open',
-      'show-hidden',
-      'view-list',
-      'view-grid',
-      'sidebar-toggle',
-      'inspector-toggle',
-      'file-more-actions',
-      'address-edit',
-    ];
-    for (const key of actionKeys) {
-      const action = findKey(rootNode, key);
-      if (!action?.bounds || !toolbar?.bounds || !windowBounds) {
-        initialFailures.push(`${key} has no accessible toolbar/window bounds`);
-        continue;
-      }
-      const [x, y, width, height] = action.bounds;
-      const within = ([left, top, parentWidth, parentHeight]) =>
-        x >= left - 0.5 &&
-        y >= top - 0.5 &&
-        x + width <= left + parentWidth + 0.5 &&
-        y + height <= top + parentHeight + 0.5;
-      if (!within(toolbar.bounds) || !within(windowBounds)) {
-        initialFailures.push(`${key} is outside the visible toolbar or window bounds`);
-      }
-    }
-    if (findKey(rootNode, 'browser-address')) {
-      initialFailures.push('path input is visible while breadcrumb navigation is active');
-    }
-    for (const key of ['entry-Project', 'entry-readme.txt']) {
-      if (!keys.includes(key)) initialFailures.push(`missing ${key}`);
-    }
-    if (keys.includes('entry-.hidden.txt')) {
-      initialFailures.push('hidden entry is visible while showHiddenFiles is false');
-    }
-    if (!listButton || !(listButton.states ?? []).includes('checked')) {
-      initialFailures.push('v4 viewMode=list was not applied');
-    }
-    for (const failure of initialFailures) failures.push(`browser initial fixture: ${failure}`);
-    report.cases.push({
-      name: 'initial-listing',
-      ok: initialFailures.length === 0,
-      keys: keys.sort(),
-    });
-  } else {
-    initialFailures.push('tree has no accessibility root');
-    if (!initialError) failures.push('browser initial fixture: tree has no accessibility root');
-    report.cases.push({ name: 'initial-listing', ok: false, keys: [] });
-  }
-
-  const profileCandidates = [
-    path.join(isolated.isolatedHome, 'Library', 'Application Support', 'run.rosie.iyeris'),
-    path.join(isolated.isolatedHome, '.local', 'share', 'run.rosie.iyeris'),
-    path.join(isolated.isolatedHome, 'AppData', 'Roaming', 'run.rosie.iyeris'),
-  ];
-  const profileUntouched = profileCandidates.every((candidate) => !fs.existsSync(candidate));
-  if (!profileUntouched)
-    failures.push(
-      'browser fixture created IYERIS state under isolated HOME instead of its explicit fixture provider'
-    );
-  report.isolatedProfileUntouched = profileUntouched;
-
   const fixtureIndexRoots = ['fixture-volume', 'isolated-home'];
   const globalSearchSettings = (overrides = {}) => ({
     startupPath: '<fixture-root>/isolated-home/Documents',
@@ -2973,11 +4138,13 @@ function runBrowserFixture(
     ...v3ReferenceCases,
     ...paletteParityCases,
     ...browserZoomCases,
+    ...browserToolbarIconCases,
     ...searchFilterCases,
     ...savedHistoryCases,
     ...indexerCases,
     ...tabMenuCases,
     ...tabScrollCases,
+    ...tabPreferenceCases,
     ...operationQueueCases,
     ...checksumChoiceCases,
     ...checksumSettingsCases,
@@ -2993,9 +4160,23 @@ function runBrowserFixture(
     ...duplicateFinderCases,
     ...archiveCases,
     ...archivePreviewCases,
+    ...previewFollowSelectionCases,
+    ...previewLayoutCases,
+    ...sidebarQuickAccessCases,
+    ...homeSidebarCustomizationCases,
+    ...quicklookCases,
+    ...pdfCases,
+    ...mediaPreviewCases,
+    ...hoverCardCases,
+    ...themeEditorCases,
+    ...folderIconCases,
+    ...filePreferencesCases,
     ...fileDropCases,
     ...fileMenuCases,
+    ...fileConflictBehaviorCases,
+    ...tourSettingsCases,
     ...desktopMenuCases,
+    ...createDefaultCases,
     ...permissionEditCases.map((scenario) => ({ ...scenario, permissionEditRunner: true })),
     ...homeDashboardCases.map((scenario) =>
       scenario.name === 'home-dashboard' ? { ...scenario, captureAtSize: '1200x800' } : scenario
@@ -3242,7 +4423,9 @@ function runBrowserFixture(
     {
       name: 'preview-selection-change',
       script: 'preview-selection-change.json',
-      absentKeys: ['preview-panel'],
+      requiredKeys: ['preview-panel', 'preview-empty-selection'],
+      absentKeys: ['preview-content'],
+      labelsEqual: [{ key: 'preview-empty-selection', equals: 'Select a file to preview.' }],
       present: ['entry-Project'],
       selected: ['entry-Project'],
       snapshotDirectory: 'isolated-home/Documents',
@@ -3250,9 +4433,49 @@ function runBrowserFixture(
     {
       name: 'preview-unsupported',
       script: 'preview-unsupported.json',
-      requiredKeys: ['preview-panel', 'preview-unsupported', 'preview-close'],
+      requiredKeys: [
+        'preview-panel',
+        'preview-unsupported',
+        'preview-close',
+        'preview-info-modified',
+        'preview-info-accessed',
+      ],
       absentKeys: ['preview-content'],
-      labelsInclude: { key: 'preview-unsupported', includes: ['.bin'] },
+      labelsInclude: [
+        { key: 'preview-unsupported', includes: ['.bin'] },
+        { key: 'preview-info-location', includes: ['binary.bin'] },
+      ],
+      labelsEqual: [
+        { key: 'preview-info-name', equals: 'Name: binary.bin' },
+        { key: 'preview-info-type', equals: 'Type: File' },
+        { key: 'preview-info-size', equals: 'Size: 5 B' },
+      ],
+      snapshotDirectory: 'isolated-home/Documents',
+    },
+    {
+      name: 'preview-text-read-limit',
+      fixtureName: 'text-surface-read-limits',
+      script: 'preview-text.json',
+      requiredKeys: ['preview-panel', 'preview-truncated', 'preview-content'],
+      labelsInclude: [
+        { key: 'preview-truncated', includes: ['50 KiB'] },
+        { key: 'preview-content', includes: ['PREVIEW_END'] },
+      ],
+      labelsExclude: [{ key: 'preview-content', excludes: ['AFTER_PREVIEW'] }],
+      labelLengthAtMost: [{ key: 'preview-content', max: 50 * 1024 }],
+      snapshotDirectory: 'isolated-home/Documents',
+    },
+    {
+      name: 'browser-quicklook-text-read-limit',
+      fixtureName: 'text-surface-read-limits',
+      script: 'browser-quicklook-space-text.json',
+      requiredKeys: ['quicklook-dialog', 'quicklook-truncated', 'quicklook-text-content'],
+      labelsInclude: [
+        { key: 'quicklook-truncated', includes: ['100 KiB'] },
+        { key: 'quicklook-text-content', includes: ['AFTER_PREVIEW', 'QUICK_LOOK_END'] },
+      ],
+      labelsExclude: [{ key: 'quicklook-text-content', excludes: ['AFTER_QUICK_LOOK'] }],
+      labelLengthAtMost: [{ key: 'quicklook-text-content', max: 100 * 1024 }],
       snapshotDirectory: 'isolated-home/Documents',
     },
     {
@@ -3487,7 +4710,9 @@ function runBrowserFixture(
       name: 'preview-markdown-stale-selection',
       fixtureName: 'preview-markdown-rendered',
       script: 'preview-markdown-stale-selection.json',
-      absentKeys: ['preview-panel', 'preview-rendered-content'],
+      requiredKeys: ['preview-panel', 'preview-empty-selection'],
+      absentKeys: ['preview-rendered-content', 'preview-content'],
+      labelsEqual: [{ key: 'preview-empty-selection', equals: 'Select a file to preview.' }],
       present: ['entry-Project'],
       selected: ['entry-Project'],
       urlRequestsExpected: [],
@@ -3589,10 +4814,10 @@ function runBrowserFixture(
       snapshotDirectory: 'isolated-home/Documents',
     },
     {
-      name: 'preview-image-800',
-      fixtureName: 'preview-image-800',
+      name: 'preview-image-920',
+      fixtureName: 'preview-image-920',
       script: 'preview-image-open.json',
-      captureAtSize: '800x600',
+      captureAtSize: '920x600',
       requiredKeys: [
         'image-preview-panel',
         'image-preview-canvas',
@@ -3677,7 +4902,10 @@ function runBrowserFixture(
       name: 'preview-image-stale-selection',
       fixtureName: 'preview-image-stale-selection',
       script: 'preview-image-stale-selection.json',
-      absentKeys: ['preview-panel', 'image-preview-panel', 'image-preview-canvas'],
+      requiredKeys: ['preview-panel', 'preview-content', 'preview-state'],
+      absentKeys: ['image-preview-panel', 'image-preview-canvas', 'image-preview-dimensions'],
+      labelsInclude: [{ key: 'preview-content', includes: ['visible fixture file'] }],
+      labelsExclude: [{ key: 'preview-content', excludes: ['preview-image-race.png'] }],
       selected: ['entry-readme.txt'],
       urlRequestsExpected: [],
       snapshotDirectory: 'isolated-home/Documents',
@@ -3953,17 +5181,19 @@ function runBrowserFixture(
       present: ['entry-keyboard-created.txt'],
       absentKeys: ['file-name-panel'],
       requiredKeys: ['action-status'],
-      statusIncludes: 'Create file completed',
+      statusIncludes: 'Rename completed',
       filesystem: [{ path: 'isolated-home/Documents/keyboard-created.txt', contents: '' }],
     },
     {
       name: 'shortcuts-new-file-conflict',
       script: 'fixture:shortcuts-new-file-conflict.json',
-      present: ['entry-readme.txt'],
-      requiredKeys: ['action-status'],
-      statusIncludes: 'Create file failed',
+      present: ['entry-readme.txt', 'entry-File.txt'],
+      requiredKeys: ['action-status', 'file-action-name'],
+      valuesEqual: [{ key: 'file-action-name', equals: 'readme' }],
+      statusIncludes: 'Rename failed',
       filesystem: [
         { path: 'isolated-home/Documents/readme.txt', contents: 'visible fixture file\n' },
+        { path: 'isolated-home/Documents/File.txt', contents: '' },
       ],
     },
     {
@@ -5570,13 +6800,22 @@ function runBrowserFixture(
       scenario.name.startsWith('browser-shortcut-editor-') ||
       scenario.name.startsWith('browser-column-view-') ||
       scenario.name.startsWith('browser-list-column-width-') ||
+      scenario.name.startsWith('browser-tabs-preference-') ||
       scenario.name.startsWith('browser-desktop-menu-') ||
+      scenario.name.startsWith('browser-create-default-') ||
       scenario.name.startsWith('saved-search-') ||
       scenario.name.startsWith('search-history-') ||
       scenario.name.startsWith('indexer-') ||
       scenario.name.startsWith('browser-git-status-') ||
       scenario.name.startsWith('browser-operation-queue-') ||
-      scenario.name.startsWith('browser-archive-')
+      scenario.name.startsWith('browser-archive-') ||
+      scenario.name.startsWith('browser-quicklook-') ||
+      scenario.name.startsWith('browser-pdf-') ||
+      scenario.name.startsWith('browser-media-') ||
+      scenario.name.startsWith('browser-hover-card-') ||
+      scenario.name.startsWith('browser-sidebar-quick-access-') ||
+      scenario.name.startsWith('browser-home-sidebar-customization-') ||
+      scenario.name.startsWith('browser-file-conflict-behavior-')
     ) {
       shellRegressionNames.add(scenario.name);
     }
@@ -5597,10 +6836,184 @@ function runBrowserFixture(
   if (scenarioFilter !== null && scriptedCases.length === 0) {
     failures.push(`browser scenario filter "${scenarioFilter}" matched no fixture cases`);
   }
+  const compactWidths = scopedRun ? [] : [640, 520];
+  if (backendUnavailableReason) {
+    const names = ['initial-listing', ...scriptedCases.map((scenario) => scenario.name)];
+    if (!scopedRun) {
+      names.push(...compactWidths.map((width) => `compact-toolbar-${width}`));
+      names.push('compact-toolbar-theme', 'compact-toolbar-dismiss', 'shell-appearance');
+    }
+    const unexecutedCases = names.map((name) => ({
+      name,
+      ok: false,
+      skipped: true,
+      status: 'not-run',
+      reason: backendUnavailableReason,
+    }));
+    report.status = 'not-run';
+    report.reason = backendUnavailableReason;
+    report.cases = unexecutedCases;
+    report.unexecutedScenarioIds = unexecutedCases.map((scenario) => `browser:${scenario.name}`);
+    return report;
+  }
+  let fixtureRunRoot;
+  try {
+    const realOutDir = fs.realpathSync(outDir);
+    fixtureRunRoot = fs.mkdtempSync(path.join(realOutDir, 'browser-fixtures-'));
+  } catch (error) {
+    failures.push(`browser fixtures: could not allocate a private fixture root: ${error.message}`);
+    return report;
+  }
+  const initialFixtureRoot = prepareBrowserFixture(failures, fixtureRunRoot, 'initial-listing');
+  if (!initialFixtureRoot) return report;
+
+  const isolated = fixtureEnvironment(initialFixtureRoot);
+  const initialPng = path.join(outDir, 'browser-initial.png');
+  const initialTree = path.join(outDir, 'browser-initial.json');
+  const initialRun = runBuiltApp(
+    [
+      '--scene',
+      'browser-fixture',
+      '--script',
+      path.join(interactionScriptDir, 'wait-shell.json'),
+      '--realtime',
+      '--at',
+      'mark:ready+0.1',
+      '--snap',
+      initialPng,
+      '--tree',
+      initialTree,
+      '--iyeris-fixture-root',
+      initialFixtureRoot,
+    ],
+    isolated.env
+  );
+  const initialError = describeRunFailure(initialRun, 'browser initial fixture run');
+  if (initialError) failures.push(initialError);
+  let initial = null;
+  if (!initialError) {
+    const problem = pngProblem(initialPng);
+    if (problem) failures.push(`browser initial fixture: ${problem}`);
+    try {
+      initial = JSON.parse(fs.readFileSync(initialTree, 'utf8'));
+      normalizeFixturePaths(initial, initialFixtureRoot);
+      fs.writeFileSync(initialTree, `${JSON.stringify(initial, null, 2)}\n`);
+    } catch (error) {
+      failures.push(`browser initial fixture: tree JSON is unreadable: ${error.message}`);
+    }
+  }
+
+  const initialFailures = [];
+  if (initial?.accessibility) {
+    const rootNode = initial.accessibility;
+    const items = collectItems(rootNode);
+    const keys = items.map((item) => item.key);
+    const buttons = collectButtons(rootNode);
+    const listButton = buttons.find((button) => button.key === 'view-list');
+    const requiredKeys = [
+      'path-control',
+      'breadcrumb-bar',
+      'address-edit',
+      'nav-back',
+      'nav-forward',
+      'nav-up',
+      'nav-home',
+      'location-home',
+      'location-documents',
+      'command-palette-open',
+      'file-more-actions',
+      'view-list',
+      'view-grid',
+      'show-hidden',
+      'status-bar',
+    ];
+    for (const key of requiredKeys) {
+      if (!findKey(rootNode, key)) initialFailures.push(`missing ${key}`);
+    }
+    const toolbar = findKey(rootNode, 'browser-toolbar');
+    const windowBounds = rootNode.bounds;
+    const actionKeys = [
+      'nav-back',
+      'nav-forward',
+      'nav-up',
+      'nav-home',
+      'command-palette-open',
+      'show-hidden',
+      'view-list',
+      'view-grid',
+      'sidebar-toggle',
+      'inspector-toggle',
+      'file-more-actions',
+      'address-edit',
+    ];
+    for (const key of actionKeys) {
+      const action = findKey(rootNode, key);
+      if (!action?.bounds || !toolbar?.bounds || !windowBounds) {
+        initialFailures.push(`${key} has no accessible toolbar/window bounds`);
+        continue;
+      }
+      const [x, y, width, height] = action.bounds;
+      const within = ([left, top, parentWidth, parentHeight]) =>
+        x >= left - 0.5 &&
+        y >= top - 0.5 &&
+        x + width <= left + parentWidth + 0.5 &&
+        y + height <= top + parentHeight + 0.5;
+      if (!within(toolbar.bounds) || !within(windowBounds)) {
+        initialFailures.push(`${key} is outside the visible toolbar or window bounds`);
+      }
+    }
+    if (findKey(rootNode, 'browser-address')) {
+      initialFailures.push('path input is visible while breadcrumb navigation is active');
+    }
+    for (const key of ['entry-Project', 'entry-readme.txt']) {
+      if (!keys.includes(key)) initialFailures.push(`missing ${key}`);
+    }
+    if (keys.includes('entry-.hidden.txt')) {
+      initialFailures.push('hidden entry is visible while showHiddenFiles is false');
+    }
+    if (!listButton || !(listButton.states ?? []).includes('checked')) {
+      initialFailures.push('v4 viewMode=list was not applied');
+    }
+    for (const failure of initialFailures) failures.push(`browser initial fixture: ${failure}`);
+    report.cases.push({
+      name: 'initial-listing',
+      ok: initialFailures.length === 0,
+      keys: keys.sort(),
+    });
+  } else {
+    initialFailures.push('tree has no accessibility root');
+    if (!initialError) failures.push('browser initial fixture: tree has no accessibility root');
+    report.cases.push({ name: 'initial-listing', ok: false, keys: [] });
+  }
+
+  const profileCandidates = [
+    path.join(isolated.isolatedHome, 'Library', 'Application Support', 'run.rosie.iyeris'),
+    path.join(isolated.isolatedHome, '.local', 'share', 'run.rosie.iyeris'),
+    path.join(isolated.isolatedHome, 'AppData', 'Roaming', 'run.rosie.iyeris'),
+  ];
+  const profileUntouched = profileCandidates.every((candidate) => !fs.existsSync(candidate));
+  if (!profileUntouched)
+    failures.push(
+      'browser fixture created IYERIS state under isolated HOME instead of its explicit fixture provider'
+    );
+  report.isolatedProfileUntouched = profileUntouched;
+
   let appearanceGridTree = null;
   let appearanceInvalidBookmarkTree = null;
   for (const scenario of scriptedCases) {
     if (scenario.permissionEditRunner) continue;
+    if (
+      (scenario.platform === 'windows' && process.platform !== 'win32') ||
+      (scenario.platform === 'posix' && process.platform === 'win32')
+    ) {
+      report.cases.push({
+        name: scenario.name,
+        ok: true,
+        skipped: true,
+        skipReason: `${scenario.platform}-specific fixture is not available on ${process.platform}`,
+      });
+      continue;
+    }
     if (
       scenario.fixtureInboundClipboardWithoutPayload === true &&
       scenario.fixtureInboundClipboard !== undefined
@@ -5608,10 +7021,6 @@ function runBrowserFixture(
       const message = 'no-payload fixture mode cannot include an inbound clipboard payload';
       failures.push(`browser ${scenario.name}: ${message}`);
       report.cases.push({ name: scenario.name, ok: false, failures: [message] });
-      continue;
-    }
-    if (scenario.requiresMac && process.platform !== 'darwin') {
-      report.cases.push({ name: scenario.name, ok: true, skipped: true });
       continue;
     }
     const fixtureRoot = prepareBrowserFixture(
@@ -5624,24 +7033,56 @@ function runBrowserFixture(
       report.cases.push({ name: scenario.name, ok: false });
       continue;
     }
+    if (scenario.requiresFixtureSymlink) {
+      let capability;
+      try {
+        const capabilitiesPath = path.join(fixtureRoot, 'fixture-capabilities.json');
+        const capabilityName = scenario.fixtureSymlinkCapability ?? 'quicklookSymlink';
+        capability = JSON.parse(fs.readFileSync(capabilitiesPath, 'utf8'))[capabilityName];
+      } catch (error) {
+        const message = `could not read fixture symlink capability: ${error.message}`;
+        failures.push(`browser ${scenario.name}: ${message}`);
+        report.cases.push({ name: scenario.name, ok: false, failures: [message] });
+        continue;
+      }
+      if (capability?.available === false) {
+        report.cases.push({
+          name: scenario.name,
+          ok: true,
+          skipped: true,
+          skipReason: capability.reason,
+        });
+        continue;
+      }
+      if (capability?.available !== true) {
+        const message = 'fixture did not confirm creation of its symlink';
+        failures.push(`browser ${scenario.name}: ${message}`);
+        report.cases.push({ name: scenario.name, ok: false, failures: [message] });
+        continue;
+      }
+    }
     const sensitiveValues = (scenario.sensitiveValuesAbsent ?? []).filter(
       (value) => typeof value === 'string' && value.length > 0
     );
     for (const value of sensitiveValues) sensitiveFixtureValues.add(value);
     const sensitiveLeakSources = [];
     const treePath = path.join(outDir, `browser-${scenario.name}.json`);
-    const duplicateFilesystemEvidencePath = scenario.name.startsWith('browser-duplicate-finder-') ||
+    const duplicateFilesystemEvidencePath =
+      scenario.name.startsWith('browser-duplicate-finder-') ||
       scenario.name.startsWith('browser-archive-') ||
       scenario.name.startsWith('browser-file-drop-') ||
       scenario.includeFilesystemEvidence === true ||
+      scenario.queueSourceMutation !== undefined ||
       scenario.fixtureInboundClipboard !== undefined ||
       scenario.fixtureInboundClipboardWithoutPayload === true
-      ? path.join(outDir, `browser-${scenario.name}-filesystem-evidence.json`)
-      : null;
+        ? path.join(outDir, `browser-${scenario.name}-filesystem-evidence.json`)
+        : null;
     if (duplicateFilesystemEvidencePath) {
       fs.rmSync(duplicateFilesystemEvidencePath, { force: true });
     }
     let legacySettingsSeed = null;
+    let legacyHomeSettingsSeed = null;
+    let settingsProfileBytesBeforeLaunch = null;
     let inboundClipboardPreflightEvidence = null;
     if (scenario.fixtureInboundClipboard !== undefined) {
       const preflight = checkInboundClipboardFixture(
@@ -5695,8 +7136,69 @@ function runBrowserFixture(
         continue;
       }
       scenarioEnv = {
-        ...fixture.env,
+        ...scenarioEnv,
         IYERIS_FIXTURE_CHECKSUM_DELAY_MS: String(scenario.fixtureChecksumDelayMs),
+      };
+    }
+    if (scenario.fixtureArchiveCompletionDelayMs !== undefined) {
+      if (
+        !Number.isInteger(scenario.fixtureArchiveCompletionDelayMs) ||
+        scenario.fixtureArchiveCompletionDelayMs < 1 ||
+        scenario.fixtureArchiveCompletionDelayMs > 5_000
+      ) {
+        failures.push(`browser ${scenario.name}: archive fixture delay is outside 1..5000 ms`);
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+      scenarioEnv = {
+        ...scenarioEnv,
+        IYERIS_FIXTURE_ARCHIVE_COMPLETION_DELAY_MS: String(
+          scenario.fixtureArchiveCompletionDelayMs
+        ),
+      };
+    }
+    if (scenario.fixtureArchiveProgressBarrier !== undefined) {
+      const barrier = scenario.fixtureArchiveProgressBarrier;
+      if (
+        !barrier ||
+        !Number.isInteger(barrier.current) ||
+        barrier.current < 1 ||
+        barrier.current > 10_000 ||
+        !Number.isInteger(barrier.total) ||
+        barrier.total <= barrier.current ||
+        typeof barrier.currentName !== 'string' ||
+        barrier.currentName.length < 1 ||
+        barrier.currentName.length > 1024 ||
+        !Number.isInteger(barrier.delayMs) ||
+        barrier.delayMs < 1 ||
+        barrier.delayMs > 5_000 ||
+        typeof barrier.earlyMember !== 'string' ||
+        typeof barrier.lateMember !== 'string' ||
+        !Number.isInteger(barrier.earlyMemberBytes) ||
+        barrier.earlyMemberBytes < 1 ||
+        barrier.earlyMember.length < 1 ||
+        barrier.earlyMember.length > 255 ||
+        barrier.lateMember.length < 1 ||
+        barrier.lateMember.length > 255 ||
+        barrier.earlyMember === '.' ||
+        barrier.earlyMember === '..' ||
+        barrier.lateMember === '.' ||
+        barrier.lateMember === '..' ||
+        /[\\/]/.test(barrier.earlyMember) ||
+        /[\\/]/.test(barrier.lateMember)
+      ) {
+        failures.push(
+          `browser ${scenario.name}: archive progress barrier is outside supported bounds`
+        );
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+      scenarioEnv = {
+        ...scenarioEnv,
+        IYERIS_FIXTURE_ARCHIVE_PROGRESS_BARRIER_CURRENT: String(barrier.current),
+        IYERIS_FIXTURE_ARCHIVE_PROGRESS_BARRIER_MS: String(barrier.delayMs),
+        IYERIS_FIXTURE_ARCHIVE_PROGRESS_EARLY_MEMBER: barrier.earlyMember,
+        IYERIS_FIXTURE_ARCHIVE_PROGRESS_LATE_MEMBER: barrier.lateMember,
       };
     }
     if (scenario.gitStatusContract) {
@@ -5706,6 +7208,29 @@ function runBrowserFixture(
         fs.mkdirSync(missingGitPath, { recursive: true });
         scenarioEnv = { ...scenarioEnv, PATH: missingGitPath };
       }
+    }
+    if (scenario.fixtureTimeZone) {
+      scenarioEnv = { ...scenarioEnv, TZ: scenario.fixtureTimeZone };
+    }
+    if (scenario.fixtureLocale) {
+      if (!/^[A-Za-z0-9_.@-]+$/.test(scenario.fixtureLocale)) {
+        failures.push(`browser ${scenario.name}: fixture locale contains unsupported characters`);
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+      scenarioEnv = {
+        ...scenarioEnv,
+        LANG: scenario.fixtureLocale,
+        LC_ALL: scenario.fixtureLocale,
+        LC_TIME: scenario.fixtureLocale,
+        IYERIS_FIXTURE_LOCALE: scenario.fixtureLocale,
+      };
+    }
+    if (scenario.fixtureForceDateFormatFallback === true) {
+      scenarioEnv = {
+        ...scenarioEnv,
+        IYERIS_FIXTURE_FORCE_DATE_FORMAT_FALLBACK: '1',
+      };
     }
     if (scenario.legacySettingsBeforeRun) {
       if (scenario.settingsBeforeRun) {
@@ -5728,6 +7253,24 @@ function runBrowserFixture(
         continue;
       }
     }
+    if (scenario.legacyHomeSettingsBeforeRun) {
+      try {
+        const legacyHomeSettingsPath = path.join(fixtureRoot, 'profile', 'home-settings.json');
+        legacyHomeSettingsSeed = `${JSON.stringify(
+          expandFixtureSetting(scenario.legacyHomeSettingsBeforeRun, fixtureRoot),
+          null,
+          2
+        )}\n`;
+        fs.writeFileSync(legacyHomeSettingsPath, legacyHomeSettingsSeed);
+        fs.rmSync(path.join(fixtureRoot, 'profile', 'home-settings.v4.json'), { force: true });
+      } catch (error) {
+        failures.push(
+          `browser ${scenario.name}: could not seed legacy Home profile: ${error.message}`
+        );
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+    }
     if (scenario.settingsBeforeRun) {
       try {
         const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
@@ -5737,6 +7280,46 @@ function runBrowserFixture(
       } catch (error) {
         failures.push(
           `browser ${scenario.name}: could not seed fixture settings: ${error.message}`
+        );
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+    }
+    if (scenario.settingsRawBeforeRun !== undefined) {
+      try {
+        if (typeof scenario.settingsRawBeforeRun !== 'string') {
+          throw new Error('raw settings seed must be a string');
+        }
+        const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
+        const stat = fs.lstatSync(settingsPath);
+        if (!stat.isFile() || stat.isSymbolicLink()) {
+          throw new Error('private v4 settings profile is not a regular file');
+        }
+        settingsProfileBytesBeforeLaunch = Buffer.from(scenario.settingsRawBeforeRun, 'utf8');
+        fs.writeFileSync(settingsPath, settingsProfileBytesBeforeLaunch);
+      } catch (error) {
+        failures.push(
+          `browser ${scenario.name}: could not seed raw fixture settings: ${error.message}`
+        );
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+    }
+    if (scenario.folderIconSettingsBeforeRun) {
+      try {
+        const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
+        const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+        const entries = Object.entries(scenario.folderIconSettingsBeforeRun).map(
+          ([relativePath, icon]) => [
+            path.resolve(fixtureRoot, relativePath.split('/').join(path.sep)),
+            icon,
+          ]
+        );
+        settings.folderIcons = { ...(settings.folderIcons ?? {}), ...Object.fromEntries(entries) };
+        fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+      } catch (error) {
+        failures.push(
+          `browser ${scenario.name}: could not seed folder icon settings: ${error.message}`
         );
         report.cases.push({ name: scenario.name, ok: false });
         continue;
@@ -5807,6 +7390,9 @@ function runBrowserFixture(
       ? path.join(fixtureRoot, 'scripts', scenario.script.slice('fixture:'.length))
       : path.join(interactionScriptDir, scenario.script);
     const fixtureOptions = [];
+    if (scenario.name.startsWith('browser-tour-')) {
+      fixtureOptions.push('--iyeris-fixture-tour');
+    }
     const pngPath = path.join(outDir, `browser-${scenario.name}.png`);
     if (scenario.captureAtSize || scenario.initialSize) {
       fs.rmSync(pngPath, { force: true });
@@ -5895,9 +7481,12 @@ function runBrowserFixture(
     const desktopMenuEvidencePath = scenario.desktopMenuFixture
       ? path.join(outDir, `browser-${scenario.name}-desktop-menu-evidence.json`)
       : null;
-    const watcherAuditPath = ['image-replace', 'tab-scroll-late-sibling', 'archive-replace'].includes(
-      scenario.watcherMutation
-    )
+    const watcherAuditPath = [
+      'image-replace',
+      'tab-scroll-late-sibling',
+      'archive-replace',
+      'right-preview-replace',
+    ].includes(scenario.watcherMutation)
       ? path.join(outDir, `browser-${scenario.name}-fixture-audit.json`)
       : null;
     if (watcherAuditPath) fs.rmSync(watcherAuditPath, { force: true });
@@ -5914,6 +7503,11 @@ function runBrowserFixture(
       ? path.join(outDir, `browser-${scenario.name}-git-mutation-evidence.json`)
       : null;
     if (gitStatusMutationEvidencePath) fs.rmSync(gitStatusMutationEvidencePath, { force: true });
+    const queueSourceMutationEvidencePath = scenario.queueSourceMutation
+      ? path.join(outDir, `browser-${scenario.name}-queue-mutation-evidence.json`)
+      : null;
+    if (queueSourceMutationEvidencePath)
+      fs.rmSync(queueSourceMutationEvidencePath, { force: true });
     const runeDragTracePath = scenario.runeTraceContract
       ? path.join(outDir, `browser-${scenario.name}-rune-trace.jsonl`)
       : null;
@@ -6025,101 +7619,148 @@ function runBrowserFixture(
         }
       }
     }
-    const run = scenario.gitStatusExternalMutation
-      ? runGitStatusFixture(
-          appBinaryPath,
-          fixtureRoot,
-          treePath,
-          scriptPath,
-          gitStatusMutationEvidencePath,
-          scenario.gitStatusExternalMutation,
-          fixtureOptions,
-          scenarioEnv,
-          scenario.timeoutMs ?? runTimeoutMs
-        )
-      : scenario.fixtureChecksumMutation
-        ? runChecksumInvalidationFixture(
-            appBinaryPath,
-            fixtureRoot,
-            treePath,
-            scriptPath,
-            scenario.fixtureChecksumMutation,
-            checksumInvalidationEvidencePath,
-            scenarioEnv,
-            scenario.timeoutMs ?? runTimeoutMs
-          )
-        : scenario.fixtureDuplicateStaleMutation
-          ? runDuplicateStaleFixture(
+    const { run, settingsWriteFailureEvidence } = runWithFixtureSettingsWriteFailure(
+      scenario,
+      fixtureRoot,
+      () =>
+        scenario.gitStatusExternalMutation
+          ? runGitStatusFixture(
               appBinaryPath,
               fixtureRoot,
               treePath,
               scriptPath,
-              scenario.fixtureDuplicateStaleMutation,
-              duplicateStaleEvidencePath,
+              gitStatusMutationEvidencePath,
+              scenario.gitStatusExternalMutation,
               fixtureOptions,
-              fixture.env,
+              scenarioEnv,
               scenario.timeoutMs ?? runTimeoutMs
             )
-          : scenario.fixtureDeleteMutation
-            ? runDeleteConsentFixture(
+          : scenario.fixtureChecksumMutation
+            ? runChecksumInvalidationFixture(
                 appBinaryPath,
                 fixtureRoot,
                 treePath,
                 scriptPath,
-                scenario,
-                fixtureOptions,
-                fixture.env,
+                scenario.fixtureChecksumMutation,
+                checksumInvalidationEvidencePath,
+                scenarioEnv,
                 scenario.timeoutMs ?? runTimeoutMs
               )
-            : scenario.externalWatcher
-              ? runWatcherFixture(
+            : scenario.fixtureDuplicateStaleMutation
+              ? runDuplicateStaleFixture(
                   appBinaryPath,
                   fixtureRoot,
                   treePath,
-                  scenario.watcherMutation,
-                  scenario.timeoutMs ?? runTimeoutMs,
-                  scenario.captureAtSize ? pngPath : null,
-                  scenario.captureAtSize ?? null,
-                  watcherAuditPath,
-                  scenarioEnv
+                  scriptPath,
+                  scenario.fixtureDuplicateStaleMutation,
+                  duplicateStaleEvidencePath,
+                  fixtureOptions,
+                  fixture.env,
+                  scenario.timeoutMs ?? runTimeoutMs
                 )
-              : scenario.desktopMenuFixture
-                ? runDesktopMenuFixture(
+              : scenario.fixtureDeleteMutation
+                ? runDeleteConsentFixture(
                     appBinaryPath,
                     fixtureRoot,
                     treePath,
                     scriptPath,
-                    desktopMenuEvidencePath,
-                    {
-                      ...scenario,
-                      statusIncludes: scenario.statusIncludes
-                        ? expandFixtureSetting(scenario.statusIncludes, fixtureRoot)
-                        : null,
-                    },
+                    scenario,
                     fixtureOptions,
-                    pngPath,
                     fixture.env,
                     scenario.timeoutMs ?? runTimeoutMs
                   )
-                : runBuiltApp(
-                    [
-                      '--scene',
-                      'browser-fixture',
-                      '--script',
-                      scriptPath,
-                      '--realtime',
-                      '--at',
-                      'mark:done+0.1',
-                      '--tree',
-                      treePath,
-                      ...runeDragTraceOptions,
-                      ...fixtureOptions,
-                      '--iyeris-fixture-root',
+                : scenario.queueSourceMutation
+                  ? runOperationQueueFixture(
+                      appBinaryPath,
                       fixtureRoot,
-                    ],
-                    scenarioEnv,
-                    scenario.timeoutMs ?? runTimeoutMs
-                  );
+                      treePath,
+                      scriptPath,
+                      queueSourceMutationEvidencePath,
+                      scenario,
+                      fixtureOptions,
+                      scenarioEnv,
+                      scenario.timeoutMs ?? runTimeoutMs
+                    )
+                  : scenario.externalWatcher
+                    ? runWatcherFixture(
+                        appBinaryPath,
+                        fixtureRoot,
+                        treePath,
+                        scenario.watcherMutation,
+                        scenario.timeoutMs ?? runTimeoutMs,
+                        scenario.captureAtSize ? pngPath : null,
+                        scenario.captureAtSize ?? null,
+                        watcherAuditPath,
+                        scenarioEnv
+                      )
+                    : scenario.desktopMenuFixture
+                      ? runDesktopMenuFixture(
+                          appBinaryPath,
+                          fixtureRoot,
+                          treePath,
+                          scriptPath,
+                          desktopMenuEvidencePath,
+                          {
+                            ...scenario,
+                            statusIncludes: scenario.statusIncludes
+                              ? expandFixtureSetting(scenario.statusIncludes, fixtureRoot)
+                              : null,
+                          },
+                          fixtureOptions,
+                          pngPath,
+                          fixture.env,
+                          scenario.timeoutMs ?? runTimeoutMs
+                        )
+                      : runBuiltApp(
+                          [
+                            '--scene',
+                            'browser-fixture',
+                            '--script',
+                            scriptPath,
+                            '--realtime',
+                            '--at',
+                            `mark:${scenario.captureAtMarker ?? 'done'}+0.1`,
+                            '--tree',
+                            treePath,
+                            ...runeDragTraceOptions,
+                            ...fixtureOptions,
+                            '--iyeris-fixture-root',
+                            fixtureRoot,
+                          ],
+                          scenarioEnv,
+                          scenario.timeoutMs ?? runTimeoutMs
+                        ),
+      (preflightScript) => {
+        const preflightTreePath = path.join(
+          fixtureRoot,
+          'settings-write-failure-preflight-tree.json'
+        );
+        return runBuiltApp(
+          [
+            '--scene',
+            'browser-fixture',
+            '--script',
+            path.join(interactionScriptDir, preflightScript),
+            '--realtime',
+            '--at',
+            'mark:done+0.1',
+            '--tree',
+            preflightTreePath,
+            '--iyeris-fixture-root',
+            fixtureRoot,
+          ],
+          scenarioEnv,
+          scenario.timeoutMs ?? runTimeoutMs
+        );
+      }
+    );
+    const archiveProgressBarrierCheck = scenario.fixtureArchiveProgressBarrier
+      ? checkArchiveProgressBarrierEvidence(
+          fixtureRoot,
+          scenario.fixtureArchiveProgressBarrier,
+          `browser ${scenario.name}`
+        )
+      : null;
     const runeTraceCheck = scenario.runeTraceContract
       ? checkRuneDragTrace(
           runeDragTracePath,
@@ -6177,6 +7818,43 @@ function runBrowserFixture(
         }
       } catch (evidenceError) {
         gitStatusMutationEvidenceFailure = `Git refresh mutation evidence is unreadable: ${evidenceError.message}`;
+      }
+    }
+    let queueSourceMutationEvidence = null;
+    let queueSourceMutationEvidenceFailure = null;
+    if (queueSourceMutationEvidencePath) {
+      try {
+        queueSourceMutationEvidence = JSON.parse(
+          fs.readFileSync(queueSourceMutationEvidencePath, 'utf8')
+        );
+        const expectedMarkers = [scenario.queueSourceMutation.hideAtMarker];
+        if (scenario.queueSourceMutation.restoreAtMarker) {
+          expectedMarkers.push(scenario.queueSourceMutation.restoreAtMarker);
+        }
+        if (
+          queueSourceMutationEvidence.schema !== 1 ||
+          queueSourceMutationEvidence.ok !== true ||
+          queueSourceMutationEvidence.source !== scenario.queueSourceMutation.source ||
+          expectedMarkers.some(
+            (marker) =>
+              queueSourceMutationEvidence.markers.filter((item) => item === marker).length !== 1
+          ) ||
+          queueSourceMutationEvidence.sourceSha256Before !==
+            queueSourceMutationEvidence.sourceSha256After ||
+          (queueSourceMutationEvidence.sourceIdentityBefore &&
+            queueSourceMutationEvidence.sourceIdentityBefore !==
+              queueSourceMutationEvidence.sourceIdentityAfter) ||
+          (scenario.queueSourceMutation.restoreAtMarker &&
+            queueSourceMutationEvidence.restoredAtMarker !==
+              scenario.queueSourceMutation.restoreAtMarker) ||
+          (!scenario.queueSourceMutation.restoreAtMarker &&
+            queueSourceMutationEvidence.restoredByCleanup !== true)
+        ) {
+          queueSourceMutationEvidenceFailure =
+            'fixture source mutation evidence does not prove one bounded failure injection and exact source restoration';
+        }
+      } catch (evidenceError) {
+        queueSourceMutationEvidenceFailure = `operation queue source mutation evidence is unreadable: ${evidenceError.message}`;
       }
     }
     const checksumAuditFailures = [];
@@ -6262,6 +7940,7 @@ function runBrowserFixture(
     }
     if (error) {
       failures.push(error);
+      failures.push(...(archiveProgressBarrierCheck?.failures ?? []));
       if (sensitiveLeakSources.length > 0) {
         const leakFailure = 'a synthetic archive credential appeared in application output';
         failures.push(`browser ${scenario.name}: ${leakFailure}`);
@@ -6273,15 +7952,20 @@ function runBrowserFixture(
       if (gitStatusMutationEvidenceFailure) {
         failures.push(`browser ${scenario.name}: ${gitStatusMutationEvidenceFailure}`);
       }
+      if (queueSourceMutationEvidenceFailure) {
+        failures.push(`browser ${scenario.name}: ${queueSourceMutationEvidenceFailure}`);
+      }
       report.cases.push({
         name: scenario.name,
         ok: false,
         failures: [
           error,
+          ...(archiveProgressBarrierCheck?.failures ?? []),
           ...checksumAuditFailures,
           ...(gitStatusFinal?.failures ?? []),
           ...(runeTraceCheck?.failures ?? []),
           ...(gitStatusMutationEvidenceFailure ? [gitStatusMutationEvidenceFailure] : []),
+          ...(queueSourceMutationEvidenceFailure ? [queueSourceMutationEvidenceFailure] : []),
           ...(duplicateStaleEvidenceFailure ? [duplicateStaleEvidenceFailure] : []),
           ...(checksumInvalidationEvidenceFailure ? [checksumInvalidationEvidenceFailure] : []),
           ...(sensitiveLeakSources.length > 0
@@ -6289,10 +7973,18 @@ function runBrowserFixture(
             : []),
         ],
         ...(sensitiveValues.length > 0
-          ? { secretLeakChecks: { checkedValues: sensitiveValues.length, leaks: sensitiveLeakSources } }
+          ? {
+              secretLeakChecks: {
+                checkedValues: sensitiveValues.length,
+                leaks: sensitiveLeakSources,
+              },
+            }
           : {}),
         urlRequests,
         ...(checksumAuditEvidence ? { checksumAudit: checksumAuditEvidence } : {}),
+        ...(archiveProgressBarrierCheck?.evidence
+          ? { archiveProgressBarrier: archiveProgressBarrierCheck.evidence }
+          : {}),
         ...(duplicateFilesystemEvidencePath ? { treeArtifact: treePath } : {}),
         ...(duplicateFilesystemEvidencePath
           ? { filesystemEvidence: duplicateFilesystemEvidencePath }
@@ -6307,6 +7999,12 @@ function runBrowserFixture(
         ...(gitStatusPreflightEvidence ? { gitStatusPreflight: gitStatusPreflightEvidence } : {}),
         ...(gitStatusFinal?.evidence ? { gitStatus: gitStatusFinal.evidence } : {}),
         ...(gitStatusMutationEvidence ? { gitStatusMutation: gitStatusMutationEvidence } : {}),
+        ...(queueSourceMutationEvidence
+          ? {
+              queueSourceMutation: queueSourceMutationEvidence,
+              queueSourceMutationArtifact: queueSourceMutationEvidencePath,
+            }
+          : {}),
         ...(scenario.urlRequestsExpected
           ? { expectedUrlRequests: scenario.urlRequestsExpected }
           : {}),
@@ -6362,16 +8060,58 @@ function runBrowserFixture(
     const keys = items.map((item) => item.key);
     const caseFailures = [
       ...checksumAuditFailures,
+      ...(archiveProgressBarrierCheck?.failures ?? []),
       ...(runeTraceCheck?.failures ?? []),
       ...(gitStatusFinal?.failures ?? []),
       ...(gitStatusMutationEvidenceFailure ? [gitStatusMutationEvidenceFailure] : []),
+      ...(queueSourceMutationEvidenceFailure ? [queueSourceMutationEvidenceFailure] : []),
       ...indexerPreflightFailures,
       ...(duplicateStaleEvidenceFailure ? [duplicateStaleEvidenceFailure] : []),
       ...(checksumInvalidationEvidenceFailure ? [checksumInvalidationEvidenceFailure] : []),
     ];
+    if (scenario.fixtureSettingsWriteFailure && !settingsWriteFailureEvidence?.applied) {
+      const detail = settingsWriteFailureEvidence?.setupError;
+      caseFailures.push(
+        `could not apply the private settings write-failure fixture${detail ? `: ${detail}` : ''}`
+      );
+    }
+    if (settingsWriteFailureEvidence?.restoreError) {
+      caseFailures.push(
+        `could not restore private settings profile permissions: ${settingsWriteFailureEvidence.restoreError}`
+      );
+    }
+    if (
+      scenario.fixtureSettingsWriteFailurePreserveProfileBytes === true &&
+      settingsWriteFailureEvidence?.profileBytesPreserved !== true
+    ) {
+      caseFailures.push('original profile settings bytes changed or could not be verified');
+    }
+    let operationQueueEvidence = null;
+    if (scenario.operationQueueContract) {
+      const result = checkOperationQueueContract(
+        json.accessibility,
+        scenario.operationQueueContract,
+        `browser ${scenario.name}`
+      );
+      operationQueueEvidence = result.evidence;
+      caseFailures.push(...result.failures);
+    }
+    let recoveryTransferEvidence = null;
+    if (scenario.recoveryTransferContract) {
+      const result = checkRecoveryTransferContract(
+        fixtureRoot,
+        scenario.recoveryTransferContract,
+        `browser ${scenario.name}`
+      );
+      recoveryTransferEvidence = result.evidence;
+      caseFailures.push(...result.failures);
+    }
     if (scenario.nativeDragSourceKeys || scenario.nativeDragSourceKeysExactly) {
       const sourceElements = (json.elements ?? []).filter((element) => element.dragOut === true);
-      const actualKeys = sourceElements.map((element) => element.key).filter(Boolean).sort();
+      const actualKeys = sourceElements
+        .map((element) => element.key)
+        .filter(Boolean)
+        .sort();
       const expectedKeys = [...(scenario.nativeDragSourceKeys ?? [])].sort();
       const exactKeys = scenario.nativeDragSourceKeysExactly
         ? [...scenario.nativeDragSourceKeysExactly].sort()
@@ -6408,7 +8148,9 @@ function runBrowserFixture(
       }
     }
     if (sensitiveLeakSources.length > 0) {
-      caseFailures.push('a synthetic archive credential appeared in application output or its captured tree');
+      caseFailures.push(
+        'a synthetic archive credential appeared in application output or its captured tree'
+      );
     }
     let duplicateFilesystemEvidence = duplicateFilesystemEvidencePath
       ? {
@@ -6440,6 +8182,14 @@ function runBrowserFixture(
       }
     }
     let imageRenderingEvidence;
+    let themeColorEvidence;
+    let folderIconPixelsEvidence;
+    let filePreferencesPixelEvidence;
+    let folderIconSettingsEvidence;
+    let pdfTextGeometryEvidence;
+    let pdfTextSelectionEvidence;
+    let toolbarIconEvidence;
+    let syntaxColorEvidence;
     let zoomScaleEvidence;
     let zoomPixelGeometryEvidence;
     let zoomRasterEvidence;
@@ -6447,6 +8197,9 @@ function runBrowserFixture(
     let nativeScrollGeometryEvidence;
     let visibleGeometryEvidence;
     let listColumnGeometryEvidence;
+    let renderedElementGeometryEvidence;
+    let restartLayoutPlacement;
+    let restartSavedTabState;
     let persistedTabScrollEvidence;
     let isolatedProfileEvidence;
     let profileConsistencyEvidence;
@@ -6454,16 +8207,52 @@ function runBrowserFixture(
     let archivePreviewEvidence;
     let fixtureAudit;
     let globalIndexEvidence;
+    let globalIndexUnchangedEvidence;
+    let settingsProfileBytesEvidence;
     let indexerContractEvidence;
     let resultPathEvidence;
     let searchHistoryEvidence;
     let savedSearchEvidence;
     let legacyProfileEvidence;
+    let legacyHomeProfileEvidence;
     let settingsListColumnWidthEvidence;
     if (scenario.globalIndexContract) {
       const indexCheck = checkGlobalIndexFixture(fixtureRoot, scenario.globalIndexContract);
       globalIndexEvidence = indexCheck.evidence;
       if (!indexCheck.ok) caseFailures.push(indexCheck.failure);
+    }
+    if (scenario.globalIndexUnchanged) {
+      const beforeSha256 = globalIndexPreconditionEvidence?.sha256 ?? null;
+      const afterSha256 = globalIndexEvidence?.sha256 ?? null;
+      const unchanged = beforeSha256 !== null && beforeSha256 === afterSha256;
+      globalIndexUnchangedEvidence = { beforeSha256, afterSha256, unchanged };
+      if (!unchanged) {
+        caseFailures.push(
+          'cached index bytes changed while handling an unreadable settings profile'
+        );
+      }
+    }
+    if (scenario.settingsProfileBytesUnchanged) {
+      try {
+        const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
+        const afterBytes = fs.readFileSync(settingsPath);
+        const beforeBytes = settingsProfileBytesBeforeLaunch;
+        const unchanged = beforeBytes !== null && beforeBytes.equals(afterBytes);
+        settingsProfileBytesEvidence = {
+          path: 'profile/settings.v4.json',
+          beforeBytes: beforeBytes?.length ?? null,
+          afterBytes: afterBytes.length,
+          beforeSha256: beforeBytes ? createHash('sha256').update(beforeBytes).digest('hex') : null,
+          afterSha256: createHash('sha256').update(afterBytes).digest('hex'),
+          unchanged,
+        };
+        if (!unchanged) {
+          caseFailures.push('raw settings.v4.json bytes changed after profile load failed');
+        }
+      } catch (error) {
+        settingsProfileBytesEvidence = { unchanged: false, error: error.message };
+        caseFailures.push(`could not verify raw settings.v4.json bytes: ${error.message}`);
+      }
     }
     if (scenario.indexerContract) {
       const result = checkIndexerContract(
@@ -6700,14 +8489,68 @@ function runBrowserFixture(
       imageRenderingEvidence = checkImagePreviewPixels(json, pngPath, scenario.imagePixels);
       caseFailures.push(...imageRenderingEvidence.failures);
     }
+    if (scenario.themeColorPixels) {
+      themeColorEvidence = checkThemeColorPixels(json, pngPath, scenario.themeColorPixels);
+      caseFailures.push(...themeColorEvidence.failures);
+    }
+    if (scenario.pdfTextGeometry) {
+      pdfTextGeometryEvidence = checkPdfTextGeometry(json, scenario.pdfTextGeometry);
+      caseFailures.push(...pdfTextGeometryEvidence.failures);
+    }
+    if (scenario.pdfTextSelectionPixelsFrom) {
+      const baselinePath = path.join(
+        outDir,
+        `browser-${scenario.pdfTextSelectionPixelsFrom.scenario}.png`
+      );
+      pdfTextSelectionEvidence = checkPdfTextSelectionPixels(
+        json,
+        pngPath,
+        baselinePath,
+        scenario.pdfTextSelectionPixelsFrom
+      );
+      caseFailures.push(...pdfTextSelectionEvidence.failures);
+    }
+    if (scenario.toolbarIconPixels) {
+      toolbarIconEvidence = checkToolbarIconPixels(json, pngPath, scenario.toolbarIconPixels);
+      caseFailures.push(...toolbarIconEvidence.failures);
+    }
+    if (scenario.folderIconPixels) {
+      folderIconPixelsEvidence = checkFolderIconPixels(
+        json,
+        pngPath,
+        scenario.folderIconPixels,
+        outDir
+      );
+      caseFailures.push(...folderIconPixelsEvidence.failures);
+    }
+    if (scenario.filePreferencesPixels) {
+      filePreferencesPixelEvidence = checkFilePreferencesPixels(
+        json,
+        pngPath,
+        scenario.filePreferencesPixels,
+        outDir
+      );
+      caseFailures.push(...filePreferencesPixelEvidence.failures);
+    }
+    if (scenario.syntaxColorComparisonFrom) {
+      const comparison = scenario.syntaxColorComparisonFrom;
+      const baselineStem = `browser-${comparison.scenario}`;
+      const comparisonResult = checkSyntaxColorEvidence({
+        enabledTree: json,
+        enabledPngPath: pngPath,
+        plainTreePath: path.join(outDir, `${baselineStem}.json`),
+        plainPngPath: path.join(outDir, `${baselineStem}.png`),
+        contract: comparison,
+      });
+      syntaxColorEvidence = comparisonResult.evidence;
+      caseFailures.push(...comparisonResult.failures);
+    }
     if (watcherAuditPath) {
       try {
         fixtureAudit = JSON.parse(fs.readFileSync(watcherAuditPath, 'utf8'));
         if (!fixtureAudit.ok) caseFailures.push('watcher fixture audit failed');
       } catch (error) {
-        caseFailures.push(
-          `watcher fixture audit is unreadable: ${error.message}`
-        );
+        caseFailures.push(`watcher fixture audit is unreadable: ${error.message}`);
       }
     }
     if (scenario.firstSearchSnippet !== undefined) {
@@ -6737,6 +8580,17 @@ function runBrowserFixture(
     for (const key of scenario.requiredKeys ?? []) {
       if (!json.accessibility || !findKey(json.accessibility, key)) {
         caseFailures.push(`missing ${key}`);
+      }
+    }
+    checkKeysInOrder(json.accessibility, scenario.keysInOrder, 'Sidebar/Home', caseFailures);
+    for (const key of scenario.requiredElementKeys ?? []) {
+      if (!(json.elements ?? []).some((element) => element.key === key)) {
+        caseFailures.push(`missing element ${key}`);
+      }
+    }
+    for (const key of scenario.absentElementKeys ?? []) {
+      if ((json.elements ?? []).some((element) => element.key === key)) {
+        caseFailures.push(`unexpected element ${key}`);
       }
     }
     for (const prefix of scenario.uniqueKeyPrefixes ?? []) {
@@ -6793,46 +8647,12 @@ function runBrowserFixture(
       `browser ${scenario.name}`,
       caseFailures
     );
-    for (const entry of scenario.boundsWithin ?? []) {
-      const node = json.accessibility && findKey(json.accessibility, entry.key);
-      const container = json.accessibility && findKey(json.accessibility, entry.container);
-      const nodeBounds = node?.bounds;
-      const containerBounds = container?.bounds;
-      const validBounds = (bounds) =>
-        Array.isArray(bounds) &&
-        bounds.length === 4 &&
-        bounds.every(Number.isFinite) &&
-        bounds[2] > 0 &&
-        bounds[3] > 0;
-      if (!validBounds(nodeBounds)) {
-        caseFailures.push(`${entry.key} has missing or invalid bounds`);
-        continue;
-      }
-      if (!validBounds(containerBounds)) {
-        caseFailures.push(`${entry.container} has missing or invalid bounds`);
-        continue;
-      }
-      const [x, y, width, height] = nodeBounds;
-      const [left, top, containerWidth, containerHeight] = containerBounds;
-      if (entry.minWidth !== undefined && width < entry.minWidth) {
-        caseFailures.push(`${entry.key} width is ${width}, expected at least ${entry.minWidth}`);
-      }
-      if (entry.minHeight !== undefined && height < entry.minHeight) {
-        caseFailures.push(`${entry.key} height is ${height}, expected at least ${entry.minHeight}`);
-      }
-      if (entry.maxHeight !== undefined && height > entry.maxHeight) {
-        caseFailures.push(`${entry.key} height is ${height}, expected at most ${entry.maxHeight}`);
-      }
-      if (
-        entry.fullyContained &&
-        (x < left - 0.5 ||
-          y < top - 0.5 ||
-          x + width > left + containerWidth + 0.5 ||
-          y + height > top + containerHeight + 0.5)
-      ) {
-        caseFailures.push(`${entry.key} is not fully inside ${entry.container}`);
-      }
-    }
+    checkContainedBounds(json.accessibility, scenario.boundsWithin, caseFailures);
+    const layoutPlacement = checkLayoutPlacement(
+      json.accessibility,
+      scenario.layoutPlacement,
+      caseFailures
+    );
     for (const key of scenario.boundsWithinViewport ?? []) {
       const node = json.accessibility && findKey(json.accessibility, key);
       const [x, y, width, height] = node?.bounds ?? [];
@@ -6849,6 +8669,76 @@ function runBrowserFixture(
         caseFailures.push(`${key} is missing, clipped, or outside the viewport`);
       }
     }
+    for (const key of scenario.elementBoundsWithinViewport ?? []) {
+      const element = (json.elements ?? []).find((candidate) => candidate.key === key);
+      const [x, y, width, height] = element?.rect ?? [];
+      const [viewportWidth, viewportHeight] = json.viewport ?? [];
+      if (
+        ![x, y, width, height, viewportWidth, viewportHeight].every(Number.isFinite) ||
+        width <= 0 ||
+        height <= 0 ||
+        x < -0.5 ||
+        y < -0.5 ||
+        x + width > viewportWidth + 0.5 ||
+        y + height > viewportHeight + 0.5
+      ) {
+        caseFailures.push(`${key} rendered element is missing, clipped, or outside the viewport`);
+      }
+    }
+    for (const entry of scenario.boundsAtMost ?? []) {
+      const node = json.accessibility && findKey(json.accessibility, entry.key);
+      const [, , width, height] = node?.bounds ?? [];
+      if (
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        (entry.maxWidth !== undefined && width > entry.maxWidth) ||
+        (entry.maxHeight !== undefined && height > entry.maxHeight)
+      ) {
+        caseFailures.push(
+          `${entry.key} bounds are ${width}×${height}, expected at most ${entry.maxWidth}×${entry.maxHeight}`
+        );
+      }
+    }
+    const centeredBoundsEvidence = [];
+    for (const entry of scenario.boundsCenteredInViewport ?? []) {
+      const node = json.accessibility && findKey(json.accessibility, entry.key);
+      const bounds = node?.bounds;
+      const [viewportWidth, viewportHeight] = json.viewport ?? [];
+      const valid =
+        Array.isArray(bounds) &&
+        bounds.length === 4 &&
+        bounds.every(Number.isFinite) &&
+        Number.isFinite(viewportWidth) &&
+        Number.isFinite(viewportHeight) &&
+        bounds[2] > 0 &&
+        bounds[3] > 0;
+      if (!valid) {
+        caseFailures.push(`${entry.key} has no usable bounds for viewport-center check`);
+        continue;
+      }
+      const actualCenter = [bounds[0] + bounds[2] * 0.5, bounds[1] + bounds[3] * 0.5];
+      const viewportCenter = [viewportWidth * 0.5, viewportHeight * 0.5];
+      const delta = actualCenter.map((value, index) => Math.abs(value - viewportCenter[index]));
+      const tolerance = entry.tolerance ?? 8;
+      centeredBoundsEvidence.push({
+        key: entry.key,
+        actualCenter,
+        viewportCenter,
+        delta,
+        tolerance,
+      });
+      if (delta.some((value) => value > tolerance)) {
+        caseFailures.push(
+          `${entry.key} center is ${JSON.stringify(actualCenter)}, expected viewport center ${JSON.stringify(viewportCenter)} within ${tolerance}`
+        );
+      }
+    }
+    const pointCoveredEvidence = checkPointCoveredBy(
+      json.accessibility,
+      scenario.pointCoveredBy,
+      `browser ${scenario.name}`,
+      caseFailures
+    );
     nativeScrollGeometryEvidence = checkNativeScrollGeometry(
       json.accessibility,
       scenario,
@@ -6859,6 +8749,14 @@ function runBrowserFixture(
       listColumnGeometryEvidence = checkListColumnGeometry(
         json.accessibility,
         scenario.listColumnGeometry,
+        `browser ${scenario.name}`,
+        caseFailures
+      );
+    }
+    if (scenario.renderedElementGeometry) {
+      renderedElementGeometryEvidence = checkRenderedElementGeometry(
+        json.elements ?? [],
+        scenario.renderedElementGeometry,
         `browser ${scenario.name}`,
         caseFailures
       );
@@ -7023,6 +8921,19 @@ function runBrowserFixture(
         caseFailures.push(`could not verify saved settings: ${error.message}`);
       }
     }
+    if (scenario.folderIconSettingsExpected) {
+      try {
+        folderIconSettingsEvidence = compareFolderIconSettings(
+          fixtureRoot,
+          scenario.folderIconSettingsExpected
+        );
+        caseFailures.push(...folderIconSettingsEvidence.failures);
+      } catch (error) {
+        const failure = `could not verify folder icon settings: ${error.message}`;
+        folderIconSettingsEvidence = { ok: false, failures: [failure] };
+        caseFailures.push(failure);
+      }
+    }
     if (scenario.settingsListColumnWidthsMatchGeometry) {
       settingsListColumnWidthEvidence = checkSavedListColumnWidthsMatchGeometry(
         fixtureRoot,
@@ -7108,6 +9019,26 @@ function runBrowserFixture(
         caseFailures.push(`legacy v3 settings.json is missing: ${error.message}`);
       }
     }
+    if (scenario.legacyHomeSettingsUnchanged && legacyHomeSettingsSeed !== null) {
+      const legacyHomeSettingsPath = path.join(fixtureRoot, 'profile', 'home-settings.json');
+      try {
+        const actual = fs.readFileSync(legacyHomeSettingsPath, 'utf8');
+        legacyHomeProfileEvidence = {
+          path: 'profile/home-settings.json',
+          unchanged: actual === legacyHomeSettingsSeed,
+          bytes: Buffer.byteLength(actual),
+        };
+        if (actual !== legacyHomeSettingsSeed) {
+          caseFailures.push('legacy v3 home-settings.json changed during import or use');
+        }
+      } catch (error) {
+        legacyHomeProfileEvidence = {
+          path: 'profile/home-settings.json',
+          unchanged: false,
+        };
+        caseFailures.push(`legacy v3 home-settings.json is missing: ${error.message}`);
+      }
+    }
     if (scenario.fixtureIsolatedProfile) {
       const isolatedProfileCandidates = [
         path.join(fixture.isolatedHome, 'Library', 'Application Support', 'run.rosie.iyeris'),
@@ -7134,75 +9065,12 @@ function runBrowserFixture(
       }
     }
     if (scenario.tabState) {
-      try {
-        const settingsPath = path.join(fixtureRoot, 'profile', 'settings.v4.json');
-        const actual = JSON.parse(fs.readFileSync(settingsPath, 'utf8')).tabState;
-        if (actual?.activeTabId !== scenario.tabState.activeTabId) {
-          caseFailures.push(
-            `saved active tab is ${actual?.activeTabId}, expected ${scenario.tabState.activeTabId}`
-          );
-        }
-        const actualIds = actual?.tabs?.map((entry) => entry.id) ?? [];
-        if (scenario.tabIds && JSON.stringify(actualIds) !== JSON.stringify(scenario.tabIds)) {
-          caseFailures.push(`saved tab ids are ${actualIds.join(', ')}`);
-        }
-        if (new Set(actualIds).size !== actualIds.length) {
-          caseFailures.push('saved tab ids are not unique');
-        }
-        persistedTabScrollEvidence = {
-          activeTabId: actual?.activeTabId ?? null,
-          tabs: (actual?.tabs ?? []).map((entry) => ({
-            id: entry.id,
-            scrollPosition: entry.scrollPosition ?? null,
-          })),
-        };
-        for (const expectedTab of scenario.tabState.tabs) {
-          const tab = actual?.tabs?.find((entry) => entry.id === expectedTab.id);
-          if (!tab) {
-            caseFailures.push(`saved tab ${expectedTab.id} is missing`);
-            continue;
-          }
-          const relative = (value) => {
-            if (!path.isAbsolute(value) && !path.win32.isAbsolute(value)) return value;
-            return path.relative(fixtureRoot, value).split(path.sep).join('/');
-          };
-          if (relative(tab.path) !== expectedTab.path) {
-            caseFailures.push(`saved ${expectedTab.id} path is ${relative(tab.path)}`);
-          }
-          if (JSON.stringify(tab.history.map(relative)) !== JSON.stringify(expectedTab.history)) {
-            caseFailures.push(`saved ${expectedTab.id} history is incorrect`);
-          }
-          if (tab.historyIndex !== expectedTab.historyIndex) {
-            caseFailures.push(`saved ${expectedTab.id} history index is ${tab.historyIndex}`);
-          }
-          if (
-            JSON.stringify(tab.selectedItems.map(relative)) !==
-            JSON.stringify(expectedTab.selectedItems)
-          ) {
-            caseFailures.push(`saved ${expectedTab.id} selection is incorrect`);
-          }
-          if (
-            expectedTab.scrollPositionAtLeast !== undefined &&
-            (!Number.isFinite(tab.scrollPosition) ||
-              tab.scrollPosition < expectedTab.scrollPositionAtLeast)
-          ) {
-            caseFailures.push(
-              `saved ${expectedTab.id} scroll position is ${tab.scrollPosition ?? 'missing'}, expected at least ${expectedTab.scrollPositionAtLeast}`
-            );
-          }
-          if (
-            expectedTab.scrollPositionAtMost !== undefined &&
-            (!Number.isFinite(tab.scrollPosition) ||
-              tab.scrollPosition > expectedTab.scrollPositionAtMost)
-          ) {
-            caseFailures.push(
-              `saved ${expectedTab.id} scroll position is ${tab.scrollPosition ?? 'missing'}, expected at most ${expectedTab.scrollPositionAtMost}`
-            );
-          }
-        }
-      } catch (error) {
-        caseFailures.push(`could not verify saved tab state: ${error.message}`);
-      }
+      persistedTabScrollEvidence = checkSavedTabState(
+        fixtureRoot,
+        scenario.tabState,
+        scenario.tabIds,
+        caseFailures
+      );
     }
     const filesystemSymlinksChecked = new Set();
     for (const expected of scenario.filesystem ?? []) {
@@ -7446,6 +9314,25 @@ function runBrowserFixture(
         );
       }
     }
+    if (scenario.selectedKeysInElementsExactly) {
+      const selectedKeys = (json.elements ?? [])
+        .filter(
+          (element) =>
+            element.itemSelected === true &&
+            (itemRoles.has(element.role) ||
+              element.role === 'option' ||
+              element.role === 'list-box-option')
+        )
+        .map((element) => element.key)
+        .filter((key) => typeof key === 'string')
+        .sort();
+      const expected = [...scenario.selectedKeysInElementsExactly].sort();
+      if (JSON.stringify(selectedKeys) !== JSON.stringify(expected)) {
+        caseFailures.push(
+          `selected element keys are ${JSON.stringify(selectedKeys)}, expected ${JSON.stringify(expected)}`
+        );
+      }
+    }
     if (
       scenario.role &&
       !items.some((item) => item.key === scenario.present[0] && item.role === scenario.role)
@@ -7463,10 +9350,13 @@ function runBrowserFixture(
       : scenario.labelsInclude
         ? [scenario.labelsInclude]
         : [];
+    const comparableLabel = scenario.normalizeNoBreakSpaces
+      ? (value) => String(value ?? '').replace(/[\u00a0\u202f]/g, ' ')
+      : (value) => String(value ?? '');
     for (const entry of labelExpectations) {
       const node = json.accessibility && findKey(json.accessibility, entry.key);
       for (const fragment of entry.includes) {
-        if (!String(node?.name ?? '').includes(fragment)) {
+        if (!comparableLabel(node?.name).includes(comparableLabel(fragment))) {
           caseFailures.push(`${entry.key} label does not include ${fragment}`);
         }
       }
@@ -7481,8 +9371,21 @@ function runBrowserFixture(
     }
     for (const entry of scenario.labelsEqual ?? []) {
       const node = json.accessibility && findKey(json.accessibility, entry.key);
-      if (String(node?.name ?? '') !== entry.equals) {
+      if (comparableLabel(node?.name) !== comparableLabel(entry.equals)) {
         caseFailures.push(`${entry.key} label is not exactly ${entry.equals}`);
+      }
+    }
+    for (const entry of scenario.renderedTextEqual ?? []) {
+      const nodes = (json.elements ?? []).filter((node) => node.key === entry.key);
+      if (nodes.length !== 1) {
+        caseFailures.push(`${entry.key} rendered element count is ${nodes.length}, expected 1`);
+        continue;
+      }
+      const renderedText = String(nodes[0].text ?? nodes[0].label ?? '');
+      if (renderedText !== entry.equals) {
+        caseFailures.push(
+          `${entry.key} rendered text is ${JSON.stringify(renderedText)}, expected ${JSON.stringify(entry.equals)}`
+        );
       }
     }
     for (const entry of scenario.labelsNotEqual ?? []) {
@@ -7520,6 +9423,9 @@ function runBrowserFixture(
     let restartScrollGeometryEvidence;
     let restartListColumnGeometryEvidence;
     let restartSettingsListColumnWidthEvidence;
+    let restartThemeColorEvidence;
+    let restartFolderIconPixelsEvidence;
+    let restartFolderIconSettingsEvidence;
     let restartVisibleGeometryEvidence;
     let restartResultPathEvidence;
     let restartSearchHistoryEvidence;
@@ -7530,6 +9436,7 @@ function runBrowserFixture(
     let restartChecksumAuditEvidence;
     let restartPreflightArtifact;
     let restartPreflightIndexerEvidence;
+    let restartFilePreferencesPixelEvidence;
     let restartWidgetOrderEvidence;
     if (scenario.restartScript) {
       const restartEnv = scenario.fixtureGitMissingExecutable
@@ -7648,6 +9555,9 @@ function runBrowserFixture(
         '--tree',
         restartTreePath,
       ];
+      if (scenario.name.startsWith('browser-tour-')) {
+        restartArgs.push('--iyeris-fixture-tour');
+      }
       if (scenario.restartCaptureAtSize) {
         fs.rmSync(restartPngPath, { force: true });
         restartArgs.push('--size', scenario.restartCaptureAtSize, '--snap', restartPngPath);
@@ -7715,6 +9625,32 @@ function runBrowserFixture(
             if (restartJson.viewport?.join('x') !== scenario.restartCaptureAtSize) {
               caseFailures.push('restart screenshot tree has an unexpected viewport size');
             }
+            if (scenario.restartThemeColorPixels) {
+              restartThemeColorEvidence = checkThemeColorPixels(
+                restartJson,
+                restartPngPath,
+                scenario.restartThemeColorPixels
+              );
+              caseFailures.push(...restartThemeColorEvidence.failures);
+            }
+            if (scenario.restartFolderIconPixels) {
+              restartFolderIconPixelsEvidence = checkFolderIconPixels(
+                restartJson,
+                restartPngPath,
+                scenario.restartFolderIconPixels,
+                outDir
+              );
+              caseFailures.push(...restartFolderIconPixelsEvidence.failures);
+            }
+            if (scenario.restartFilePreferencesPixels) {
+              restartFilePreferencesPixelEvidence = checkFilePreferencesPixels(
+                restartJson,
+                restartPngPath,
+                scenario.restartFilePreferencesPixels,
+                outDir
+              );
+              caseFailures.push(...restartFilePreferencesPixelEvidence.failures);
+            }
           }
           const restartAddress =
             findKey(restartJson.accessibility, 'browser-address') ??
@@ -7732,6 +9668,12 @@ function runBrowserFixture(
               caseFailures.push(`restart missing ${key}`);
             }
           }
+          checkKeysInOrder(
+            restartJson.accessibility,
+            scenario.restartKeysInOrder,
+            'restart Sidebar/Home',
+            caseFailures
+          );
           if (scenario.restartIndexerContract) {
             const result = checkIndexerContract(
               restartJson.accessibility,
@@ -7765,6 +9707,29 @@ function runBrowserFixture(
             `browser ${scenario.name} restart`,
             caseFailures
           );
+          checkContainedBounds(
+            restartJson.accessibility,
+            scenario.restartBoundsWithin,
+            caseFailures
+          );
+          restartLayoutPlacement = checkLayoutPlacement(
+            restartJson.accessibility,
+            scenario.restartLayoutPlacement,
+            caseFailures
+          );
+          if (scenario.restartTabState) {
+            restartSavedTabState = checkSavedTabState(
+              fixtureRoot,
+              scenario.restartTabState,
+              scenario.tabIds,
+              caseFailures
+            );
+          }
+          for (const key of scenario.restartSelectedKeys ?? []) {
+            if (!findKey(restartJson.accessibility, key)?.states?.includes('selected')) {
+              caseFailures.push(`restart ${key} is not selected`);
+            }
+          }
           restartVisibleGeometryEvidence = checkVisibleBounds(
             restartJson.accessibility,
             scenario.restartVisibleWithin,
@@ -7826,6 +9791,19 @@ function runBrowserFixture(
                 scenario.restartSettingsValues
               ).map((difference) => `restart saved setting ${difference}`)
             );
+          }
+          if (scenario.restartFolderIconSettingsExpected) {
+            try {
+              restartFolderIconSettingsEvidence = compareFolderIconSettings(
+                fixtureRoot,
+                scenario.restartFolderIconSettingsExpected
+              );
+              caseFailures.push(...restartFolderIconSettingsEvidence.failures);
+            } catch (error) {
+              const failure = `could not verify restart folder icon settings: ${error.message}`;
+              restartFolderIconSettingsEvidence = { ok: false, failures: [failure] };
+              caseFailures.push(failure);
+            }
           }
           if (scenario.restartSettingsListColumnWidthsMatchGeometry) {
             restartSettingsListColumnWidthEvidence = checkSavedListColumnWidthsMatchGeometry(
@@ -7937,15 +9915,21 @@ function runBrowserFixture(
     if (sensitiveValues.length > 0) {
       try {
         const fixtureSecretPaths = findFixtureSecretPaths(fixtureRoot, sensitiveValues);
-        sensitiveLeakSources.push(...fixtureSecretPaths.map((filePath) => `fixture file ${filePath}`));
+        sensitiveLeakSources.push(
+          ...fixtureSecretPaths.map((filePath) => `fixture file ${filePath}`)
+        );
       } catch {
-        caseFailures.push('could not inspect fixture files for synthetic archive credential leakage');
+        caseFailures.push(
+          'could not inspect fixture files for synthetic archive credential leakage'
+        );
       }
       if (
         sensitiveLeakSources.length > 0 &&
         !caseFailures.some((failure) => failure.includes('synthetic archive credential'))
       ) {
-        caseFailures.push('a synthetic archive credential appeared in runtime output or a fixture file');
+        caseFailures.push(
+          'a synthetic archive credential appeared in runtime output or a fixture file'
+        );
       }
     }
     let sevenZipMethodEvidence;
@@ -7961,7 +9945,12 @@ function runBrowserFixture(
       failures: caseFailures,
       keys: keys.sort(),
       ...(sensitiveValues.length > 0
-        ? { secretLeakChecks: { checkedValues: sensitiveValues.length, leaks: sensitiveLeakSources } }
+        ? {
+            secretLeakChecks: {
+              checkedValues: sensitiveValues.length,
+              leaks: sensitiveLeakSources,
+            },
+          }
         : {}),
       ...(sevenZipMethodEvidence ? { sevenZipMethod: sevenZipMethodEvidence } : {}),
       ...(scenario.urlRequestsExpected
@@ -7969,7 +9958,23 @@ function runBrowserFixture(
         : {}),
       ...(markdownEvidence ? { markdown: markdownEvidence } : {}),
       ...(archivePreviewEvidence ? { archivePreview: archivePreviewEvidence } : {}),
+      ...(archiveProgressBarrierCheck?.evidence
+        ? { archiveProgressBarrier: archiveProgressBarrierCheck.evidence }
+        : {}),
       ...(imageRenderingEvidence ? { imageRendering: imageRenderingEvidence } : {}),
+      ...(themeColorEvidence ? { themeColorPixels: themeColorEvidence } : {}),
+      ...(settingsWriteFailureEvidence
+        ? { settingsWriteFailure: settingsWriteFailureEvidence }
+        : {}),
+      ...(folderIconPixelsEvidence ? { folderIconPixels: folderIconPixelsEvidence } : {}),
+      ...(filePreferencesPixelEvidence
+        ? { filePreferencesPixels: filePreferencesPixelEvidence }
+        : {}),
+      ...(folderIconSettingsEvidence ? { folderIconSettings: folderIconSettingsEvidence } : {}),
+      ...(pdfTextGeometryEvidence ? { pdfTextGeometry: pdfTextGeometryEvidence } : {}),
+      ...(pdfTextSelectionEvidence ? { pdfTextSelection: pdfTextSelectionEvidence } : {}),
+      ...(toolbarIconEvidence ? { toolbarIcons: toolbarIconEvidence } : {}),
+      ...(syntaxColorEvidence ? { syntaxColorRendering: syntaxColorEvidence } : {}),
       ...(zoomScaleEvidence ? { zoomScale: zoomScaleEvidence } : {}),
       ...(zoomPixelGeometryEvidence ? { zoomPixelGeometry: zoomPixelGeometryEvidence } : {}),
       ...(zoomRasterEvidence ? { zoomRaster: zoomRasterEvidence } : {}),
@@ -7978,11 +9983,26 @@ function runBrowserFixture(
         ? { nativeScrollGeometry: nativeScrollGeometryEvidence }
         : {}),
       ...(listColumnGeometryEvidence ? { listColumnGeometry: listColumnGeometryEvidence } : {}),
+      ...(renderedElementGeometryEvidence
+        ? { renderedElementGeometry: renderedElementGeometryEvidence }
+        : {}),
+      ...(centeredBoundsEvidence.length ? { centeredBounds: centeredBoundsEvidence } : {}),
       ...(visibleGeometryEvidence?.length ? { visibleGeometry: visibleGeometryEvidence } : {}),
+      ...(pointCoveredEvidence ? { pointCoveredBy: pointCoveredEvidence } : {}),
+      ...(layoutPlacement ? { layoutPlacement } : {}),
+      ...(restartLayoutPlacement ? { restartLayoutPlacement } : {}),
+      ...(restartSavedTabState ? { restartSavedTabState } : {}),
       ...(persistedTabScrollEvidence ? { persistedTabScroll: persistedTabScrollEvidence } : {}),
       ...(isolatedProfileEvidence ? { isolatedProfile: isolatedProfileEvidence } : {}),
       ...(profileConsistencyEvidence ? { profileConsistency: profileConsistencyEvidence } : {}),
       ...(legacyProfileEvidence ? { legacyProfile: legacyProfileEvidence } : {}),
+      ...(settingsProfileBytesEvidence
+        ? { settingsProfileBytes: settingsProfileBytesEvidence }
+        : {}),
+      ...(globalIndexUnchangedEvidence
+        ? { globalIndexUnchanged: globalIndexUnchangedEvidence }
+        : {}),
+      ...(legacyHomeProfileEvidence ? { legacyHomeProfile: legacyHomeProfileEvidence } : {}),
       ...(settingsListColumnWidthEvidence
         ? { settingsListColumnWidths: settingsListColumnWidthEvidence }
         : {}),
@@ -7997,6 +10017,16 @@ function runBrowserFixture(
       ...(restartWidgetOrderEvidence ? { restartWidgetOrder: restartWidgetOrderEvidence } : {}),
       ...(restartCaptureArtifact
         ? { restartViewport: scenario.restartCaptureAtSize, restartCapture: restartCaptureArtifact }
+        : {}),
+      ...(restartThemeColorEvidence ? { restartThemeColorPixels: restartThemeColorEvidence } : {}),
+      ...(restartFolderIconPixelsEvidence
+        ? { restartFolderIconPixels: restartFolderIconPixelsEvidence }
+        : {}),
+      ...(restartFilePreferencesPixelEvidence
+        ? { restartFilePreferencesPixels: restartFilePreferencesPixelEvidence }
+        : {}),
+      ...(restartFolderIconSettingsEvidence
+        ? { restartFolderIconSettings: restartFolderIconSettingsEvidence }
         : {}),
       ...(restartScrollGeometryEvidence?.length
         ? { restartNativeScrollGeometry: restartScrollGeometryEvidence }
@@ -8036,6 +10066,14 @@ function runBrowserFixture(
       ...(gitStatusPreflightEvidence ? { gitStatusPreflight: gitStatusPreflightEvidence } : {}),
       ...(gitStatusFinal?.evidence ? { gitStatus: gitStatusFinal.evidence } : {}),
       ...(gitStatusMutationEvidence ? { gitStatusMutation: gitStatusMutationEvidence } : {}),
+      ...(operationQueueEvidence ? { operationQueue: operationQueueEvidence } : {}),
+      ...(recoveryTransferEvidence ? { recoveryTransfer: recoveryTransferEvidence } : {}),
+      ...(queueSourceMutationEvidence
+        ? {
+            queueSourceMutation: queueSourceMutationEvidence,
+            queueSourceMutationArtifact: queueSourceMutationEvidencePath,
+          }
+        : {}),
       ...(globalIndexEvidence ? { globalIndex: globalIndexEvidence } : {}),
       ...(globalIndexPreconditionEvidence
         ? { globalIndexPrecondition: globalIndexPreconditionEvidence }
@@ -8117,7 +10155,7 @@ function runBrowserFixture(
   }
 
   const compactFixtureRoots = new Map();
-  for (const width of scopedRun ? [] : [640, 520]) {
+  for (const width of compactWidths) {
     const caseName = `compact-toolbar-${width}`;
     const fixtureRoot = prepareBrowserFixture(failures, fixtureRunRoot, caseName);
     if (!fixtureRoot) {
@@ -8452,6 +10490,27 @@ function runPermissionEditFixtureSuite(browserFixture, failures, buildError) {
 function main() {
   const scopedRun = onlyHomeRun || onlyShellRegressionsRun || onlyScenarioRun;
   const failures = [];
+  const modifierFixtureCheck = spawnSync(
+    process.execPath,
+    [path.join(root, 'scripts', 'check-preview-follow-selection-fixtures.mjs')],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      shell: false,
+      stdio: 'pipe',
+      windowsHide: true,
+      timeout: helperTimeoutMs,
+      maxBuffer: maxOutputBytes,
+      env: process.env,
+    }
+  );
+  if (modifierFixtureCheck.stdout) process.stdout.write(modifierFixtureCheck.stdout);
+  if (modifierFixtureCheck.stderr) process.stderr.write(modifierFixtureCheck.stderr);
+  const modifierFixtureError = describeRunFailure(
+    modifierFixtureCheck,
+    'Preview follow-selection modifier fixture generation'
+  );
+  if (modifierFixtureError) failures.push(modifierFixtureError);
   fs.mkdirSync(outDir, { recursive: true });
   let rev = null;
   try {
@@ -8479,43 +10538,108 @@ function main() {
   }
   if (buildError) failures.push(buildError);
 
-  const elevatedHelper = runElevatedHelper(Boolean(buildError), failures);
+  let backendUnavailableReason = null;
+  let backendPreflight = { status: buildError ? 'not-run' : 'unconfirmed', exitCode: null };
+  if (!buildError) {
+    const preflightTree = path.join(outDir, 'backend-preflight.json');
+    fs.rmSync(preflightTree, { force: true });
+    const preflight = runBuiltApp(['--tree', preflightTree, '--scene', 'list']);
+    const diagnostic = `${preflight.stderr ?? ''}\n${preflight.stdout ?? ''}`.match(
+      metalBackendUnavailablePattern
+    )?.[0];
+    fs.rmSync(preflightTree, { force: true });
+    backendPreflight = {
+      status: diagnostic ? 'unavailable' : preflight.status === 0 ? 'available' : 'unconfirmed',
+      exitCode: preflight.status ?? null,
+      ...(diagnostic ? { diagnostic } : {}),
+    };
+    if (diagnostic) {
+      backendUnavailableReason = diagnostic;
+      failures.push(`native backend unavailable: ${diagnostic}`);
+    }
+  }
 
-  const sceneEntries = (scopedRun ? [] : scenes).map((scene) => {
-    if (buildError) return failedScene(scene);
-    try {
-      return runScene(scene, failures);
-    } catch (error) {
-      failures.push(`${scene.name}: ${error.message}`);
-      return failedScene(scene);
-    }
-  });
+  const elevatedHelper = backendUnavailableReason
+    ? { ok: false, status: 'not-run', reason: backendUnavailableReason }
+    : runElevatedHelper(Boolean(buildError), failures);
 
-  const interactionEntries = (scopedRun ? [] : interactions).map((interaction) => {
-    if (buildError) {
-      return { name: interaction.name, ok: false, selected: [], view: null };
-    }
-    try {
-      return runInteraction(interaction, failures);
-    } catch (error) {
-      failures.push(`${interaction.name}: ${error.message}`);
-      return { name: interaction.name, ok: false, selected: [], view: null };
-    }
-  });
+  const sceneEntries = backendUnavailableReason
+    ? (scopedRun ? [] : scenes).map((scene) => ({
+        name: scene.name,
+        ok: false,
+        skipped: true,
+        status: 'not-run',
+        reason: backendUnavailableReason,
+      }))
+    : (scopedRun ? [] : scenes).map((scene) => {
+        if (buildError) return failedScene(scene);
+        try {
+          return runScene(scene, failures);
+        } catch (error) {
+          failures.push(`${scene.name}: ${error.message}`);
+          return failedScene(scene);
+        }
+      });
+
+  const interactionEntries = backendUnavailableReason
+    ? (scopedRun ? [] : interactions).map((interaction) => ({
+        name: interaction.name,
+        ok: false,
+        skipped: true,
+        status: 'not-run',
+        reason: backendUnavailableReason,
+      }))
+    : (scopedRun ? [] : interactions).map((interaction) => {
+        if (buildError) {
+          return { name: interaction.name, ok: false, selected: [], view: null };
+        }
+        try {
+          return runInteraction(interaction, failures);
+        } catch (error) {
+          failures.push(`${interaction.name}: ${error.message}`);
+          return { name: interaction.name, ok: false, selected: [], view: null };
+        }
+      });
 
   const browserFixture = runBrowserFixture(
     Boolean(buildError),
     failures,
     onlyHomeRun,
     onlyShellRegressionsRun,
-    requestedScenarioFilter
+    requestedScenarioFilter,
+    backendUnavailableReason
   );
-  runPermissionEditFixtureSuite(browserFixture, failures, buildError);
+  if (!backendUnavailableReason) {
+    runPermissionEditFixtureSuite(browserFixture, failures, buildError);
+  }
+
+  const unexecutedScenarios = backendUnavailableReason
+    ? [
+        ...sceneEntries.map((scenario) => ({
+          id: `scene:${scenario.name}`,
+          status: 'not-run',
+          reason: backendUnavailableReason,
+        })),
+        ...interactionEntries.map((scenario) => ({
+          id: `interaction:${scenario.name}`,
+          status: 'not-run',
+          reason: backendUnavailableReason,
+        })),
+        ...browserFixture.cases.map((scenario) => ({
+          id: `browser:${scenario.name}`,
+          status: 'not-run',
+          reason: backendUnavailableReason,
+        })),
+      ]
+    : [];
 
   // The artifact is written before the exit code, so a failing run still leaves evidence.
   fs.mkdirSync(path.dirname(artifactPath), { recursive: true });
   const artifact = {
     schema: 1,
+    platform: process.platform,
+    status: backendUnavailableReason ? 'backend-unavailable' : 'completed',
+    backend: backendPreflight,
     phase: preFeatureRedRun ? 'prefeature-red' : 'integrated',
     appBinary: appBinaryPath,
     appBinarySha256:
@@ -8536,18 +10660,27 @@ function main() {
                 ? `scenario:${requestedScenarioFilter}`
                 : 'full',
     rev,
-    failureModes: FAILURE_MODES,
+    failureModes: [...FAILURE_MODES, ...folderIconFailureModes, ...filePreferencesFailureModes],
+    fixtureGeneration: {
+      previewFollowSelectionPrimaryModifiers: {
+        ok: modifierFixtureError === null,
+        status: modifierFixtureCheck.status,
+      },
+    },
     elevatedHelper,
     scenes: sceneEntries,
     interactions: interactionEntries,
     browserFixture,
+    unexecutedScenarios,
+    failures: [...failures],
   };
   let artifactJson = `${JSON.stringify(artifact, null, 2)}\n`;
   const leakedArtifactValues = [...sensitiveFixtureValues].filter((value) =>
     artifactJson.includes(value)
   );
   if (leakedArtifactValues.length > 0) {
-    const leakFailure = 'the app headless evidence artifact contained a synthetic archive credential; the artifact was redacted';
+    const leakFailure =
+      'the app headless evidence artifact contained a synthetic archive credential; the artifact was redacted';
     failures.push(leakFailure);
     browserFixture.ok = false;
     browserFixture.cases.push({
@@ -8558,6 +10691,16 @@ function main() {
     artifact.browserFixture = browserFixture;
     artifactJson = `${redactSensitiveValues(JSON.stringify(artifact, null, 2), leakedArtifactValues)}\n`;
   }
+  artifact.failures = [...failures];
+  artifact.status = backendUnavailableReason
+    ? 'backend-unavailable'
+    : failures.length > 0
+      ? 'failed'
+      : 'passed';
+  artifactJson = `${JSON.stringify(artifact, null, 2)}\n`;
+  if (leakedArtifactValues.length > 0) {
+    artifactJson = `${redactSensitiveValues(artifactJson, leakedArtifactValues)}\n`;
+  }
   fs.writeFileSync(artifactPath, artifactJson);
 
   if (failures.length > 0) {
@@ -8566,9 +10709,9 @@ function main() {
     return 1;
   }
   console.log(
-    `App headless check passed (${scenes.length} scenes, ${interactions.length} interactions, ${browserFixture.cases.length} browser fixture cases).`
+    `App headless check passed (${sceneEntries.length} scenes, ${interactionEntries.length} interactions, ${browserFixture.cases.length} browser fixture cases).`
   );
   return 0;
 }
 
-process.exitCode = main();
+if (shouldRun) process.exitCode = main();

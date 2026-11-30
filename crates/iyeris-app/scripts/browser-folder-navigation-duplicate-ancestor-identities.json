@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "breadcrumb-collapsed-menu-button" },
+    { "t": 2.0, "type": "tap", "key": "breadcrumb-ancestor-item-3-archive" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

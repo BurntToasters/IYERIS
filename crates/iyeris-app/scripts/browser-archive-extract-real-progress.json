@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-Progress.zip" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 4.8, "type": "tap", "key": "archive-extract-submit" },
+    { "t": 5.8, "type": "mark", "name": "progress" }
+  ]
+}

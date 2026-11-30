@@ -4,7 +4,7 @@
     { "t": 1.2, "type": "tap", "key": "context-copy" },
     { "t": 2.6, "type": "secondary-click", "key": "entry-move-me.txt" },
     { "t": 3.0, "type": "tap", "key": "context-copy-path" },
-    { "t": 4.2, "type": "tap", "key": "location-downloads" },
+    { "t": 4.2, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 5.0, "type": "tap", "key": "file-more-actions" },
     { "t": 5.4, "type": "tap", "key": "file-paste" },
     { "t": 8.5, "type": "mark", "name": "done" }

@@ -1,0 +1,44 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "type": "tap",
+      "key": "entry-preview-image-race.png"
+    },
+    {
+      "t": 1.0,
+      "type": "secondary-click",
+      "key": "entry-preview-image-race.png"
+    },
+    {
+      "t": 1.3,
+      "type": "tap",
+      "key": "context-quicklook"
+    },
+    {
+      "t": 1.6,
+      "type": "key",
+      "name": "Escape"
+    },
+    {
+      "t": 1.9,
+      "type": "tap",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 2.1,
+      "type": "secondary-click",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 2.4,
+      "type": "tap",
+      "key": "context-quicklook"
+    },
+    {
+      "t": 5.0,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

@@ -113,7 +113,7 @@ fn activate(command: PaletteCommand, state: &mut BrowserState, tx: &mut Tx) -> b
 
 fn filtered_commands(state: &BrowserState, query: &str) -> Vec<PaletteCommand> {
     let query = query.trim().to_lowercase();
-    let commands = if state.is_home() {
+    let commands = if crate::shell_home::is_home_path(state.active_pane_path()) {
         shell_shortcuts::palette_commands(state)
             .into_iter()
             .filter(|command| {
@@ -144,6 +144,19 @@ fn filtered_commands(state: &BrowserState, query: &str) -> Vec<PaletteCommand> {
             .collect()
     } else {
         shell_shortcuts::palette_commands(state)
+    };
+    let commands = if state.settings.enable_tabs {
+        commands
+    } else {
+        commands
+            .into_iter()
+            .filter(|command| {
+                !matches!(
+                    command.id,
+                    "new-tab" | "close-tab" | "next-tab" | "prev-tab" | "restore-closed-tab"
+                )
+            })
+            .collect()
     };
     if query.is_empty() {
         return commands;

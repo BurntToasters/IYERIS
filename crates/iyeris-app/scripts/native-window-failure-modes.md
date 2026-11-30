@@ -52,4 +52,39 @@ independent macOS window-server and accessibility evidence from the real app pro
     subtraction panics, or an uncontended reorder is lost. Exercise history back/forward and
     profile save after navigation, using checked count deltas and direct-copy on unchanged shared
     fields.
+22. A Preview or Inspector width edit from a stale sibling overwrites the other panel's latest
+    width, fails to persist on restart, or reuses the other panel's preference field.
+23. The enabled workspace merge combines one window's active path with another window's tab
+    list or active pane. Keep separate left/right paths and tab identities, then verify each
+    profile write preserves one coherent window snapshot.
+24. A stale window with Tabs disabled overwrites a newer shared `tabState`, or preserved tabs
+    fail to reappear after restart. Navigate and save an unrelated preference while Tabs are
+    disabled, restart, then re-enable and compare IDs, order, paths, history, selection, and panes.
+25. A stale sibling whose local Tabs mode differs from the latest shared setting publishes an
+    obsolete workspace: an enabled child can overwrite the frozen snapshot after another window
+    disables Tabs, or a disabled child can overwrite the restored workspace after another window
+    re-enables them. Exercise at least two successive navigation/settings flushes from both stale
+    modes.
+26. A restarted fixture process reuses a native window key and the runner mistakes the previous
+    process's creation or state event for the new window. Bound each lookup to events emitted after
+    the triggering command.
 
+## Independent Tabs workspace phases
+
+Run the Tabs profile proof in separately launched fixture-owned processes so unavailable host
+activation or close gates cannot skip it. The failure modes are:
+
+1. The enabled workspace merge pairs one window's active pane or tab snapshot with another
+   window's path. The root and child must retain distinct native windows and pane paths.
+2. A disabled stale child writes its temporary path or an unrelated setting over the source
+   window's saved tab IDs, ordering, history, selection, active tab, or pane configuration.
+3. Terminating the exact fixture process does not bound the phase or leaves fixture-owned
+   windows attached to that process after restart preparation.
+4. A new process with Tabs disabled loses either its live startup path or the saved tab
+   workspace captured before the disabled child wrote changes.
+5. Re-enabling Tabs after restart fails to restore the source workspace while preserving the
+   distinct pane path and active pane.
+6. An enabled stale child makes two workspace writes after the root disables Tabs and replaces
+   the frozen saved tab snapshot or disabled live workspace on its second write.
+7. A disabled stale child makes two workspace writes after the root re-enables Tabs and replaces
+   the restored atomic enabled workspace with the child's stale path or tab state on its second write.

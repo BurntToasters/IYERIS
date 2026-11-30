@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "search-open" },
+    { "t": 1.1, "type": "type", "text": "readme.txt", "every": 0.02 },
+    { "t": 2.0, "type": "key", "name": "Enter" },
+    { "t": 2.8, "type": "tap", "key": "settings-open" },
+    { "t": 3.38, "type": "tap", "key": "settings-category-startup" },
+    { "t": 3.5, "type": "tap", "key": "settings-enable-tabs-toggle" },
+    { "t": 4.2, "type": "tap", "key": "settings-open" },
+    { "t": 5.5, "type": "mark", "name": "done" }
+  ]
+}

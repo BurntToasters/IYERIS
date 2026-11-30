@@ -2,8 +2,8 @@
 //!
 //! - Malformed delimiters, nesting, or fences can lose text or panic; use a tolerant parser,
 //!   cap depth, and preserve unsupported/raw HTML as inert text.
-//! - Markdown past 64 KiB can be lost, while data past 100 KiB can leak into the preview; keep
-//!   its 100 KiB byte cap, retain the 64 KiB text/code cap, and expose truncation in both modes.
+//! - Markdown past 100 KiB can be lost or excess data can leak; keep its 100 KiB byte cap,
+//!   retain surface-specific 50/100 KiB text/code caps, and expose truncation in both modes.
 //! - A read can split UTF-8 or admit binary data; retain the existing bounded reader's checks.
 //! - Stale completions, replacement, refresh, selection changes, or close can revive old content;
 //!   keep existing request/owner/tab checks and watcher lifecycle as the source of truth.

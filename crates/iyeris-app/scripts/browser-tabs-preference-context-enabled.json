@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.9, "type": "secondary-click", "key": "entry-Project" },
+    { "t": 1.5, "type": "tap", "key": "context-open-in-new-tab" },
+    { "t": 2.8, "type": "mark", "name": "done" }
+  ]
+}

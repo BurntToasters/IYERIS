@@ -4,12 +4,14 @@
 //! Every completion carries a generation and captured folder/tab; stale work cannot change the
 //! current panel. Listing is bounded in the core and uses the same generation guard.
 
-use std::path::Path;
-use std::sync::{Arc, mpsc};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use iyeris_core::CoreError;
 use iyeris_core::archive::{self, ArchiveEntry};
-use iyeris_core::seams::NullSink;
+use iyeris_core::seams::EventSink;
 use rune::{TextEdit, Waker};
 
 const MAX_VISIBLE_ENTRIES: usize = 200;
@@ -91,12 +93,161 @@ enum ArchiveResult {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArchiveJobKind {
+    Create,
+    Extract,
+}
+
+struct ArchiveJob {
+    operation_id: String,
+    kind: ArchiveJobKind,
+    name: String,
+    refresh_paths: Vec<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ArchiveJobCompletion {
+    pub(crate) operation_id: String,
+    pub(crate) kind: ArchiveJobKind,
+    pub(crate) name: String,
+    pub(crate) succeeded: bool,
+    pub(crate) cancelled: bool,
+    pub(crate) status: String,
+    pub(crate) refresh_paths: Vec<String>,
+}
+
 struct ArchiveCompletion {
     generation: u64,
     owner_path: String,
     tab_id: String,
     redaction_secrets: Vec<String>,
+    job: Option<ArchiveJob>,
     result: Result<ArchiveResult, CoreError>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ArchiveProgress {
+    pub(crate) generation: u64,
+    pub(crate) operation_id: String,
+    pub(crate) current: u64,
+    pub(crate) total: u64,
+    pub(crate) name: String,
+}
+
+#[derive(Default)]
+pub(crate) struct ArchiveFixtureTiming {
+    pub(crate) completion_delay_ms: u64,
+    pub(crate) progress_barrier: Option<ArchiveProgressBarrier>,
+}
+
+pub(crate) struct ArchiveProgressBarrier {
+    pub(crate) current: u64,
+    pub(crate) delay_ms: u64,
+    pub(crate) snapshot: Option<ArchiveProgressBarrierSnapshot>,
+}
+
+pub(crate) struct ArchiveProgressBarrierSnapshot {
+    pub(crate) output_path: PathBuf,
+    pub(crate) early_member_path: PathBuf,
+    pub(crate) late_member_path: PathBuf,
+}
+
+#[derive(Default)]
+struct ArchiveProgressSlot {
+    generation: u64,
+    operation_id: Option<String>,
+    latest: Option<ArchiveProgress>,
+}
+
+struct ArchiveProgressSink {
+    slot: Arc<Mutex<ArchiveProgressSlot>>,
+    generation: u64,
+    operation_id: String,
+    progress_barrier: Option<ArchiveProgressBarrier>,
+    progress_barrier_triggered: AtomicBool,
+}
+
+impl EventSink for ArchiveProgressSink {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        if !matches!(event, "compress-progress" | "extract-progress")
+            || payload
+                .get("operationId")
+                .and_then(serde_json::Value::as_str)
+                != Some(self.operation_id.as_str())
+        {
+            return;
+        }
+        let (Some(current), Some(total)) = (
+            payload.get("current").and_then(serde_json::Value::as_u64),
+            payload.get("total").and_then(serde_json::Value::as_u64),
+        ) else {
+            return;
+        };
+        let accepted = {
+            let mut slot = self
+                .slot
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if slot.generation == self.generation
+                && slot.operation_id.as_deref() == Some(self.operation_id.as_str())
+            {
+                slot.latest = Some(ArchiveProgress {
+                    generation: self.generation,
+                    operation_id: self.operation_id.clone(),
+                    current,
+                    total,
+                    name: payload
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(1024)
+                        .collect(),
+                });
+                true
+            } else {
+                false
+            }
+        };
+        if accepted
+            && self
+                .progress_barrier
+                .as_ref()
+                .is_some_and(|barrier| barrier.current == current)
+            && !self.progress_barrier_triggered.swap(true, Ordering::AcqRel)
+            && let Some(barrier) = self.progress_barrier.as_ref()
+        {
+            if let Some(snapshot) = barrier.snapshot.as_ref() {
+                let early_metadata = std::fs::metadata(&snapshot.early_member_path).ok();
+                let late_metadata = std::fs::metadata(&snapshot.late_member_path).ok();
+                let evidence = serde_json::json!({
+                    "schema": 1,
+                    "current": current,
+                    "total": total,
+                    "name": payload
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                    "early_member": snapshot
+                        .early_member_path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned()),
+                    "early_member_exists": early_metadata.as_ref().is_some_and(|metadata| metadata.is_file()),
+                    "early_member_bytes": early_metadata.map(|metadata| metadata.len()),
+                    "late_member": snapshot
+                        .late_member_path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned()),
+                    "late_member_exists": late_metadata.as_ref().is_some_and(|metadata| metadata.is_file()),
+                });
+                if let Ok(encoded) = serde_json::to_vec(&evidence) {
+                    let _ = std::fs::write(&snapshot.output_path, encoded);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(barrier.delay_ms));
+        }
+    }
 }
 
 pub(crate) struct ArchiveUiState {
@@ -104,6 +255,8 @@ pub(crate) struct ArchiveUiState {
     pub(crate) mode: ArchiveMode,
     pub(crate) name_input: TextEdit,
     pub(crate) destination_input: TextEdit,
+    pub(crate) destination_parent: TextEdit,
+    pub(crate) reuse_existing_destination: bool,
     pub(crate) format: ArchiveFormat,
     pub(crate) compression_level: u32,
     pub(crate) method: String,
@@ -124,7 +277,9 @@ pub(crate) struct ArchiveUiState {
     source_paths: Vec<String>,
     operation_id: Option<String>,
     generation: u64,
-    refresh_listing: bool,
+    progress_slot: Arc<Mutex<ArchiveProgressSlot>>,
+    progress_update: Option<ArchiveProgress>,
+    job_completion_update: Option<ArchiveJobCompletion>,
     sender: mpsc::Sender<ArchiveCompletion>,
     receiver: mpsc::Receiver<ArchiveCompletion>,
 }
@@ -137,6 +292,8 @@ impl ArchiveUiState {
             mode: ArchiveMode::Create,
             name_input: TextEdit::new(""),
             destination_input: TextEdit::new(""),
+            destination_parent: TextEdit::new(""),
+            reuse_existing_destination: false,
             format: ArchiveFormat::Zip,
             compression_level: 5,
             method: "Deflate".into(),
@@ -157,7 +314,9 @@ impl ArchiveUiState {
             source_paths: Vec::new(),
             operation_id: None,
             generation: 0,
-            refresh_listing: false,
+            progress_slot: Arc::new(Mutex::new(ArchiveProgressSlot::default())),
+            progress_update: None,
+            job_completion_update: None,
             sender,
             receiver,
         }
@@ -293,6 +452,8 @@ impl ArchiveUiState {
         self.mode = ArchiveMode::Browse;
         self.archive_path = Some(archive_path.clone());
         self.destination_input = TextEdit::new(suggested_destination(&archive_path));
+        self.destination_parent = TextEdit::new(archive_parent(&archive_path, &self.owner_path));
+        self.reuse_existing_destination = false;
         self.status = "Reading archive contents…".into();
         self.start_listing(archive_path, None, waker);
     }
@@ -359,7 +520,11 @@ impl ArchiveUiState {
         );
     }
 
-    pub(crate) fn submit_extract(&mut self, waker: Option<Waker>) {
+    pub(crate) fn submit_extract(
+        &mut self,
+        waker: Option<Waker>,
+        fixture_timing: ArchiveFixtureTiming,
+    ) {
         if !self.open || self.busy || self.mode != ArchiveMode::Browse {
             return;
         }
@@ -381,13 +546,59 @@ impl ArchiveUiState {
                 return;
             }
         };
-        let parent = Path::new(&archive_path)
-            .parent()
-            .unwrap_or_else(|| Path::new(&self.owner_path));
-        let destination_path = parent.join(name).to_string_lossy().into_owned();
-        self.status = "Extracting archive to a new folder…".into();
+        let parent = Path::new(self.destination_parent.text.trim());
+        if !parent.is_absolute() {
+            self.fail("Choose an absolute parent folder.".into());
+            return;
+        }
+        let destination = parent.join(name);
+        let destination_path = destination.to_string_lossy().into_owned();
+        self.status = format!("Preparing extraction to {destination_path}…");
         self.status_is_error = false;
-        self.start_extract(archive_path, destination_path, password, waker);
+        self.start_extract(
+            archive_path,
+            destination_path,
+            password,
+            self.reuse_existing_destination,
+            fixture_timing,
+            waker,
+        );
+    }
+
+    pub(crate) fn toggle_reuse_existing_destination(&mut self) {
+        if self.busy || self.mode != ArchiveMode::Browse {
+            return;
+        }
+        if !self.reuse_existing_destination && !self.reuse_destination_is_available() {
+            return;
+        }
+        self.reuse_existing_destination = !self.reuse_existing_destination;
+    }
+
+    pub(crate) fn toggle_extract_password_visibility(&mut self) {
+        if self.busy || self.mode != ArchiveMode::Browse {
+            return;
+        }
+        self.extract_password
+            .set_revealed(!self.extract_password.is_revealed());
+    }
+
+    pub(crate) fn set_destination_parent(&mut self, path: String) {
+        if self.busy || self.mode != ArchiveMode::Browse {
+            return;
+        }
+        self.destination_parent = TextEdit::new(path);
+        self.reuse_existing_destination = false;
+    }
+
+    pub(crate) fn destination_path(&self) -> Option<std::path::PathBuf> {
+        let parent = Path::new(self.destination_parent.text.trim());
+        let name = safe_child_name(self.destination_input.text.trim()).ok()?;
+        parent.is_absolute().then(|| parent.join(name))
+    }
+
+    pub(crate) fn reuse_destination_is_available(&self) -> bool {
+        self.destination_path().is_some()
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -406,6 +617,12 @@ impl ArchiveUiState {
     }
 
     pub(crate) fn close(&mut self) {
+        if self.busy && self.operation_id.is_some() {
+            self.open = false;
+            self.entries.clear();
+            self.clear_secrets();
+            return;
+        }
         self.invalidate();
         self.open = false;
         self.clear_secrets();
@@ -423,28 +640,73 @@ impl ArchiveUiState {
         }
 
         let mut changed = false;
-        while let Ok(completion) = self.receiver.try_recv() {
-            if !self.open
-                || completion.generation != self.generation
-                || completion.owner_path != self.owner_path
-                || completion.tab_id != self.owner_tab_id
-                || completion.owner_path != current_path
-                || completion.tab_id != current_tab_id
+        let progress = {
+            let mut slot = self
+                .progress_slot
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if slot.generation == self.generation
+                && slot.operation_id.as_deref() == self.operation_id.as_deref()
             {
+                slot.latest.take()
+            } else {
+                None
+            }
+        };
+        if let Some(progress) = progress {
+            self.progress_update = Some(progress);
+            changed = true;
+        }
+        while let Ok(completion) = self.receiver.try_recv() {
+            let current_job = completion.job.as_ref().is_some_and(|job| {
+                completion.generation == self.generation
+                    && self.operation_id.as_deref() == Some(job.operation_id.as_str())
+            });
+            let terminal_notice = if current_job {
+                completion.job.as_ref().map(|job| {
+                    archive_job_completion(job, &completion.result, &completion.redaction_secrets)
+                })
+            } else {
+                None
+            };
+            if let Some(notice) = terminal_notice {
+                self.job_completion_update = Some(notice);
+            }
+            let owner_matches = completion.owner_path == self.owner_path
+                && completion.tab_id == self.owner_tab_id
+                && completion.owner_path == current_path
+                && completion.tab_id == current_tab_id;
+            let apply_to_panel = self.open
+                && completion.generation == self.generation
+                && owner_matches
+                && (completion.job.is_none() || current_job);
+
+            if current_job {
+                self.busy = false;
+                self.operation_id = None;
+                self.cancel_requested = false;
+                self.deactivate_progress(completion.generation);
+            }
+
+            if !apply_to_panel {
+                changed |= current_job;
                 continue;
             }
             self.busy = false;
             self.operation_id = None;
             self.cancel_requested = false;
+            self.deactivate_progress(completion.generation);
             match completion.result {
                 Ok(ArchiveResult::Created {
                     archive_path,
                     password,
                 }) => {
-                    self.refresh_listing = true;
                     self.mode = ArchiveMode::Browse;
                     self.archive_path = Some(archive_path.clone());
                     self.destination_input = TextEdit::new(suggested_destination(&archive_path));
+                    self.destination_parent =
+                        TextEdit::new(archive_parent(&archive_path, &self.owner_path));
+                    self.reuse_existing_destination = false;
                     self.extract_password = secure_text_edit(password.clone().unwrap_or_default());
                     clear_text_edit(&mut self.password);
                     clear_text_edit(&mut self.password_confirm);
@@ -461,7 +723,6 @@ impl ArchiveUiState {
                     self.status_is_error = false;
                 }
                 Ok(ArchiveResult::Extracted { destination_path }) => {
-                    self.refresh_listing = true;
                     self.status = format!("Extraction completed to {destination_path}");
                     self.status_is_error = false;
                 }
@@ -485,8 +746,21 @@ impl ArchiveUiState {
         changed
     }
 
-    pub(crate) fn take_refresh_listing(&mut self) -> bool {
-        std::mem::take(&mut self.refresh_listing)
+    pub(crate) fn take_progress_update(&mut self) -> Option<ArchiveProgress> {
+        self.progress_update.take()
+    }
+
+    pub(crate) fn is_current_progress(&self, progress: &ArchiveProgress) -> bool {
+        self.generation == progress.generation
+            && self.operation_id.as_deref() == Some(progress.operation_id.as_str())
+    }
+
+    pub(crate) fn take_job_completion(&mut self) -> Option<ArchiveJobCompletion> {
+        self.job_completion_update.take()
+    }
+
+    pub(crate) fn operation_id(&self) -> Option<&str> {
+        self.operation_id.as_deref()
     }
 
     pub(crate) fn can_cancel(&self) -> bool {
@@ -553,6 +827,8 @@ impl ArchiveUiState {
         self.owner_tab_id = tab_id;
         self.source_paths.clear();
         self.archive_path = None;
+        self.destination_parent = TextEdit::new("");
+        self.reuse_existing_destination = false;
         self.entries.clear();
         self.status.clear();
         self.status_is_error = false;
@@ -568,7 +844,7 @@ impl ArchiveUiState {
     }
 
     fn invalidate(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+        self.next_generation();
         if let Some(operation_id) = self.operation_id.take() {
             tokio::spawn(async move {
                 let _ = archive::cancel_archive_operation(operation_id).await;
@@ -576,7 +852,6 @@ impl ArchiveUiState {
         }
         self.busy = false;
         self.cancel_requested = false;
-        self.refresh_listing = false;
     }
 
     fn start_listing(
@@ -602,6 +877,7 @@ impl ArchiveUiState {
                     owner_path,
                     tab_id,
                     redaction_secrets,
+                    job: None,
                     result,
                 }),
                 waker,
@@ -622,22 +898,42 @@ impl ArchiveUiState {
     ) {
         let generation = self.next_generation();
         let operation_id = crate::shell_windows::next_operation_id("iyeris-shell-archive");
+        self.activate_progress(generation, operation_id.clone());
         self.operation_id = Some(operation_id.clone());
         self.busy = true;
         self.cancel_requested = false;
         let owner_path = self.owner_path.clone();
         let tab_id = self.owner_tab_id.clone();
         let sender = self.sender.clone();
+        let progress_sink = Arc::new(ArchiveProgressSink {
+            slot: self.progress_slot.clone(),
+            generation,
+            operation_id: operation_id.clone(),
+            progress_barrier: None,
+            progress_barrier_triggered: AtomicBool::new(false),
+        });
+        let job = ArchiveJob {
+            operation_id: operation_id.clone(),
+            kind: ArchiveJobKind::Create,
+            name: Path::new(&archive_path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "archive".into()),
+            refresh_paths: Path::new(&archive_path)
+                .parent()
+                .map(|parent| parent.to_string_lossy().into_owned())
+                .into_iter()
+                .collect(),
+        };
         let redaction_secrets = password.iter().cloned().collect::<Vec<_>>();
         tokio::spawn(async move {
-            let sink = Arc::new(NullSink);
             let result = archive::compress_files_new(
                 source_paths,
                 archive_path.clone(),
                 Some(format.core_name().into()),
                 Some(operation_id),
                 advanced_options,
-                sink,
+                progress_sink,
             )
             .await
             .map(|()| ArchiveResult::Created {
@@ -650,6 +946,7 @@ impl ArchiveUiState {
                     owner_path,
                     tab_id,
                     redaction_secrets,
+                    job: Some(job),
                     result,
                 }),
                 waker,
@@ -664,34 +961,76 @@ impl ArchiveUiState {
         archive_path: String,
         destination_path: String,
         password: Option<String>,
+        reuse_existing_destination: bool,
+        fixture_timing: ArchiveFixtureTiming,
         waker: Option<Waker>,
     ) {
         let generation = self.next_generation();
         let operation_id = crate::shell_windows::next_operation_id("iyeris-shell-archive");
+        self.activate_progress(generation, operation_id.clone());
         self.operation_id = Some(operation_id.clone());
         self.busy = true;
         self.cancel_requested = false;
         let owner_path = self.owner_path.clone();
         let tab_id = self.owner_tab_id.clone();
         let sender = self.sender.clone();
+        let completion_delay_ms = fixture_timing.completion_delay_ms;
+        let progress_sink = Arc::new(ArchiveProgressSink {
+            slot: self.progress_slot.clone(),
+            generation,
+            operation_id: operation_id.clone(),
+            progress_barrier: fixture_timing.progress_barrier,
+            progress_barrier_triggered: AtomicBool::new(false),
+        });
+        let job = ArchiveJob {
+            operation_id: operation_id.clone(),
+            kind: ArchiveJobKind::Extract,
+            name: Path::new(&destination_path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "archive contents".into()),
+            refresh_paths: if reuse_existing_destination {
+                vec![destination_path.clone()]
+            } else {
+                Path::new(&destination_path)
+                    .parent()
+                    .map(|parent| parent.to_string_lossy().into_owned())
+                    .into_iter()
+                    .collect()
+            },
+        };
         let redaction_secrets = password.iter().cloned().collect::<Vec<_>>();
         tokio::spawn(async move {
-            let sink = Arc::new(NullSink);
-            let result = archive::extract_archive_new(
-                archive_path,
-                destination_path.clone(),
-                Some(operation_id),
-                password,
-                sink,
-            )
-            .await
+            let result = if reuse_existing_destination {
+                archive::extract_archive_into_existing(
+                    archive_path,
+                    destination_path.clone(),
+                    Some(operation_id),
+                    password,
+                    progress_sink,
+                )
+                .await
+            } else {
+                archive::extract_archive_new(
+                    archive_path,
+                    destination_path.clone(),
+                    Some(operation_id),
+                    password,
+                    progress_sink,
+                )
+                .await
+            }
             .map(|()| ArchiveResult::Extracted { destination_path });
+            if completion_delay_ms > 0 {
+                tokio::time::sleep(Duration::from_millis(completion_delay_ms)).await;
+            }
             if let (Ok(()), Some(waker)) = (
                 sender.send(ArchiveCompletion {
                     generation,
                     owner_path,
                     tab_id,
                     redaction_secrets,
+                    job: Some(job),
                     result,
                 }),
                 waker,
@@ -703,7 +1042,37 @@ impl ArchiveUiState {
 
     fn next_generation(&mut self) -> u64 {
         self.generation = self.generation.wrapping_add(1);
+        self.progress_update = None;
+        let mut slot = self
+            .progress_slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        slot.generation = self.generation;
+        slot.operation_id = None;
+        slot.latest = None;
         self.generation
+    }
+
+    fn activate_progress(&mut self, generation: u64, operation_id: String) {
+        let mut slot = self
+            .progress_slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.generation == generation {
+            slot.operation_id = Some(operation_id);
+            slot.latest = None;
+        }
+    }
+
+    fn deactivate_progress(&mut self, generation: u64) {
+        let mut slot = self
+            .progress_slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.generation == generation {
+            slot.operation_id = None;
+            slot.latest = None;
+        }
     }
 
     fn fail(&mut self, message: String) {
@@ -813,7 +1182,37 @@ fn safe_child_name(input: &str) -> Result<String, String> {
 }
 
 fn suggested_destination(archive_path: &str) -> String {
-    format!("{} Extracted", archive_base_name(archive_path))
+    let normalized = archive_base_name(archive_path)
+        .replace(['/', '\\'], "_")
+        .trim()
+        .to_owned();
+    let cleaned = normalized
+        .chars()
+        .map(|character| {
+            if (character as u32) < 0x20 || "<>:\"|?*".contains(character) {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect::<String>()
+        .trim_end_matches('.')
+        .trim()
+        .to_owned();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "extracted".into()
+    } else {
+        cleaned
+    }
+}
+
+fn archive_parent(archive_path: &str, fallback: &str) -> String {
+    Path::new(archive_path)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new(fallback))
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn nonempty_password(password: String) -> Option<String> {
@@ -861,5 +1260,55 @@ fn destination_exists(error: &CoreError) -> bool {
         CoreError::DestinationConflict(_) => true,
         CoreError::Io { source, .. } => source.kind() == std::io::ErrorKind::AlreadyExists,
         _ => false,
+    }
+}
+
+fn archive_job_completion(
+    job: &ArchiveJob,
+    result: &Result<ArchiveResult, CoreError>,
+    secrets: &[String],
+) -> ArchiveJobCompletion {
+    let (succeeded, cancelled, status) = match result {
+        Ok(ArchiveResult::Created { .. }) if job.kind == ArchiveJobKind::Create => (
+            true,
+            false,
+            format!("Archive {} created successfully", job.name),
+        ),
+        Ok(ArchiveResult::Extracted { destination_path })
+            if job.kind == ArchiveJobKind::Extract =>
+        {
+            (
+                true,
+                false,
+                format!("Extraction completed to {destination_path}"),
+            )
+        }
+        Err(error) if matches!(error, &CoreError::Cancelled) => {
+            (false, true, "Archive operation cancelled.".into())
+        }
+        Err(error) if destination_exists(error) => (
+            false,
+            false,
+            "The destination already exists; existing bytes were left unchanged.".into(),
+        ),
+        Err(error) => {
+            let secret_refs = secrets.iter().map(String::as_str).collect::<Vec<_>>();
+            let message = redact_secrets(&error.to_string(), &secret_refs);
+            (false, false, format!("Archive operation failed: {message}"))
+        }
+        _ => (
+            false,
+            false,
+            "Archive operation returned an unexpected result.".into(),
+        ),
+    };
+    ArchiveJobCompletion {
+        operation_id: job.operation_id.clone(),
+        kind: job.kind,
+        name: job.name.clone(),
+        succeeded,
+        cancelled,
+        status,
+        refresh_paths: job.refresh_paths.clone(),
     }
 }

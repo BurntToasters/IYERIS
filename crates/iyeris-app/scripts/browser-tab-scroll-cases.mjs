@@ -360,16 +360,16 @@ export default [
     tabState: {
       activeTabId: 'tab-1',
       tabs: [
-        tab('tab-1', 'iyeris://home', { scrollPositionAtLeast: 50 }),
+        tab('tab-1', 'iyeris://home', { scrollPositionAtLeast: 240 }),
         tab('tab-2', 'iyeris://home', { scrollPositionAtLeast: 100 }),
       ],
     },
-    scrollOffsetAtLeast: [{ key: 'home-sections', axis: 'vertical', minimum: 50 }],
+    scrollOffsetAtLeast: [{ key: 'home-sections', axis: 'vertical', minimum: 240 }],
     visibleWithin: [{ key: 'home-recent-1', container: 'home-sections' }],
     restartAddressValueEquals: 'Home',
     restartActiveTabKey: 'tab-1',
     restartRequiredKeys: ['tab-strip', 'tab-1', 'tab-2', 'home-sections', 'home-recent-1'],
-    restartScrollOffsetAtLeast: [{ key: 'home-sections', axis: 'vertical', minimum: 50 }],
+    restartScrollOffsetAtLeast: [{ key: 'home-sections', axis: 'vertical', minimum: 240 }],
     restartVisibleWithin: [{ key: 'home-recent-1', container: 'home-sections' }],
   },
 ];

@@ -133,6 +133,7 @@ async function run() {
       throw new Error('Operation queue source identity changed before failure injection');
     }
     fs.renameSync(source.target, hiddenPath);
+    hidden = true;
     const held = fs.lstatSync(hiddenPath);
     if (!held.isFile() || held.isSymbolicLink() || (before.ino > 0 && held.ino !== before.ino)) {
       throw new Error('Operation queue fixture did not preserve the hidden source identity');
@@ -142,7 +143,6 @@ async function run() {
     if (evidence.hiddenSha256 !== evidence.sourceSha256Before) {
       throw new Error('Hidden source bytes changed during failure injection');
     }
-    hidden = true;
     events.hide.changed = true;
   };
 
@@ -160,6 +160,7 @@ async function run() {
       throw new Error('Operation queue source changed while hidden');
     }
     fs.renameSync(hiddenPath, source.target);
+    hidden = false;
     const restored = fs.lstatSync(source.target);
     if (
       !restored.isFile() ||
@@ -169,7 +170,6 @@ async function run() {
     ) {
       throw new Error('Operation queue fixture source bytes or identity were not restored');
     }
-    hidden = false;
     evidence.restoredAtMarker = markerName;
     events.restore && (events.restore.changed = true);
   };
@@ -254,10 +254,13 @@ async function run() {
     });
   } finally {
     clearTimeout(timeout);
-    if (lineBuffer) processLine(lineBuffer);
-    if (hidden && fs.existsSync(hiddenPath) && !fs.existsSync(source.target)) {
-      restoreSource(null);
-      evidence.restoredByCleanup = true;
+    try {
+      if (lineBuffer) processLine(lineBuffer);
+    } finally {
+      if (hidden && fs.existsSync(hiddenPath) && !fs.existsSync(source.target)) {
+        restoreSource(null);
+        evidence.restoredByCleanup = true;
+      }
     }
   }
 

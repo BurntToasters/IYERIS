@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 2.4, "type": "mark", "name": "done" }
+  ]
+}

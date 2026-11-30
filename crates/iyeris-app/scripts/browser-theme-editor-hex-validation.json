@@ -1,0 +1,78 @@
+{
+  "events": [
+    {
+      "t": 0.45,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 0.75,
+      "type": "tap",
+      "key": "theme-picker"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "theme-editor-open"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "theme-editor-hex-accent"
+    },
+    {
+      "t": 1.6,
+      "type": "key",
+      "name": "End"
+    },
+    {
+      "t": 1.7,
+      "type": "key",
+      "name": "Home",
+      "shift": true
+    },
+    {
+      "t": 1.8,
+      "type": "type",
+      "text": "abc",
+      "every": 0.02
+    },
+    {
+      "t": 2.2,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.6,
+      "type": "tap",
+      "key": "theme-editor-hex-bg-primary"
+    },
+    {
+      "t": 2.7,
+      "type": "key",
+      "name": "End"
+    },
+    {
+      "t": 2.8,
+      "type": "key",
+      "name": "Home",
+      "shift": true
+    },
+    {
+      "t": 2.9,
+      "type": "type",
+      "text": "#12GG56",
+      "every": 0.02
+    },
+    {
+      "t": 3.3,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.5,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

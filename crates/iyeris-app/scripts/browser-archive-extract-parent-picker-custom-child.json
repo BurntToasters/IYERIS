@@ -1,0 +1,15 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-Picker.zip" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 4.3, "type": "tap", "key": "archive-destination" },
+    { "t": 4.4, "type": "key", "name": "a", "cmd": true },
+    { "t": 4.5, "type": "type", "text": "Chosen Child", "every": 0.015 },
+    { "t": 5.3, "type": "tap", "key": "archive-extract-parent-browse" },
+    { "t": 5.9, "type": "tap", "key": "destination-picker-folder-0" },
+    { "t": 6.5, "type": "tap", "key": "destination-picker-confirm" },
+    { "t": 7.2, "type": "tap", "key": "archive-extract-submit" },
+    { "t": 10.0, "type": "mark", "name": "done" }
+  ]
+}

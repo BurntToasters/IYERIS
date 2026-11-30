@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "file-checkbox-entry-alpha.txt" },
+    { "t": 2.4, "type": "mark", "name": "done" }
+  ]
+}

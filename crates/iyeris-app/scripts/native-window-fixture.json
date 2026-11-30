@@ -17,26 +17,95 @@
     "settings": {
       "viewMode": "grid",
       "showHiddenFiles": true,
+      "previewPanelWidth": 260,
+      "inspectorWidth": 280,
       "new-window-shortcut": ["Meta", "Shift", "O"]
     }
   },
   "acceptance": [
-    { "id": "one-native-root", "expect": "one unique native app window at fixture A, correlated by Rune native number to CGWindowList" },
-    { "id": "default-shortcut-replaced", "action": "Rune key callback Meta+N", "expect": "still one native window" },
-    { "id": "remapped-new-window", "action": "Rune key callback Meta+Shift+O", "expect": "two native windows; child inherits A" },
-    { "id": "independent-child-navigation", "action": "navigate active child to B", "expect": "root remains A and child is B" },
-    { "id": "root-bookmark-edit", "action": "activate the existing bookmark-current state action in root at A", "expect": "shared bookmarks contain A" },
-    { "id": "stale-child-bookmark-edit", "action": "activate bookmark-current in child at B using its older preference baseline", "expect": "the merged shared bookmarks contain A then B" },
-    { "id": "concurrent-home-list-edits", "action": "root hides Quick Access desktop, then stale child hides Quick Access documents", "expect": "shared Home settings retain both hidden list entries" },
-    { "id": "frontmost-window-order", "action": "request root then child focus through Rune window handles", "expect": "when the app is active, Rune on_window_focus(true) fires for each requested window and PID-scoped CGWindow order puts each first; otherwise preserve callback, order and activation diagnostics as an unavailable host focus gate" },
-    { "id": "child-of-child", "action": "Rune key callback Meta+Shift+O from child", "expect": "three unique native windows; grandchild inherits B, bookmarks A and B, and hidden Quick Access desktop and documents" },
-    { "id": "palette-new-window", "action": "Rune Meta+K; text New Window; Enter through app callbacks", "expect": "four unique native windows; new child inherits B" },
-    { "id": "close-middle", "action": "focus and close original child", "expect": "three other windows remain native and navigable" },
-    { "id": "independent-root-navigation", "action": "navigate root to C", "expect": "surviving B windows remain at B" },
-    { "id": "close-root", "action": "close root by its AppHandle", "expect": "two non-root windows remain usable" },
-    { "id": "settings-preserved", "expect": "seeded view mode, hidden-file setting, remapped shortcut, merged bookmarks A/B, and merged Home hidden items desktop/documents remain in isolated profile" },
-    { "id": "close-nonlast", "action": "close one surviving child", "expect": "one native window remains and accepts navigation" },
-    { "id": "close-last", "action": "close final native window", "expect": "zero native app windows and spawned app exits" }
+    {
+      "id": "one-native-root",
+      "expect": "one unique native app window at fixture A, correlated by Rune native number to CGWindowList"
+    },
+    {
+      "id": "default-shortcut-replaced",
+      "action": "Rune key callback Meta+N",
+      "expect": "still one native window"
+    },
+    {
+      "id": "remapped-new-window",
+      "action": "Rune key callback Meta+Shift+O",
+      "expect": "two native windows; child inherits A"
+    },
+    {
+      "id": "independent-child-navigation",
+      "action": "navigate active child to B",
+      "expect": "root remains A and child is B"
+    },
+    {
+      "id": "root-bookmark-edit",
+      "action": "activate the existing bookmark-current state action in root at A",
+      "expect": "shared bookmarks contain A"
+    },
+    {
+      "id": "stale-child-bookmark-edit",
+      "action": "activate bookmark-current in child at B using its older preference baseline",
+      "expect": "the merged shared bookmarks contain A then B"
+    },
+    {
+      "id": "concurrent-home-list-edits",
+      "action": "root hides Quick Access desktop, then stale child hides Quick Access documents",
+      "expect": "shared Home settings retain both hidden list entries"
+    },
+    {
+      "id": "independent-panel-width-edits",
+      "action": "root sets Preview width to 400, then stale child sets Inspector width to 360",
+      "expect": "shared settings retain previewPanelWidth 400 and inspectorWidth 360"
+    },
+    {
+      "id": "frontmost-window-order",
+      "action": "request root then child focus through Rune window handles",
+      "expect": "when the app is active, Rune on_window_focus(true) fires for each requested window and PID-scoped CGWindow order puts each first; otherwise preserve callback, order and activation diagnostics as an unavailable host focus gate"
+    },
+    {
+      "id": "child-of-child",
+      "action": "Rune key callback Meta+Shift+O from child",
+      "expect": "three unique native windows; grandchild inherits B, bookmarks A and B, and hidden Quick Access desktop and documents"
+    },
+    {
+      "id": "palette-new-window",
+      "action": "Rune Meta+K; text New Window; Enter through app callbacks",
+      "expect": "four unique native windows; new child inherits B"
+    },
+    {
+      "id": "close-middle",
+      "action": "focus and close original child",
+      "expect": "three other windows remain native and navigable"
+    },
+    {
+      "id": "independent-root-navigation",
+      "action": "navigate root to C",
+      "expect": "surviving B windows remain at B"
+    },
+    {
+      "id": "close-root",
+      "action": "close root by its AppHandle",
+      "expect": "two non-root windows remain usable"
+    },
+    {
+      "id": "settings-preserved",
+      "expect": "seeded view mode, hidden-file setting, remapped shortcut, separate Preview/Inspector widths 400/360, merged bookmarks A/B, and merged Home hidden items desktop/documents remain in isolated profile"
+    },
+    {
+      "id": "close-nonlast",
+      "action": "close one surviving child",
+      "expect": "one native window remains and accepts navigation"
+    },
+    {
+      "id": "close-last",
+      "action": "close final native window",
+      "expect": "zero native app windows and spawned app exits"
+    }
   ],
   "artifact": "target/e2e/native-window-artifact-<run timestamp>.json; pass --artifact=<path> to choose a fixed destination"
 }

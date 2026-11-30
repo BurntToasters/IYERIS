@@ -66,6 +66,31 @@
       "expected": "Normal inventory still emits fresh hashes and reports changed/untracked sources without modifying them."
     },
     {
+      "id": "dynamic-input-source-drift",
+      "failure": "A generated Home control, Sidebar action, or renderer command changes its source expression while an old classification continues to apply.",
+      "expected": "The classifier reports the source as unrecognized and the affected inputs remain open."
+    },
+    {
+      "id": "dynamic-input-finite-set-drift",
+      "failure": "A new or removed Home/Sidebar action or file-operation command silently inherits an existing workflow mapping.",
+      "expected": "The observed finite set must exactly match the reviewed ledger set; additions, removals, and duplicates remain open."
+    },
+    {
+      "id": "dynamic-input-unmapped-value",
+      "failure": "A source-checked dynamic input value has no explicit workflow mapping.",
+      "expected": "The unmapped value is reported as open and cannot inherit the nearest mapped workflow."
+    },
+    {
+      "id": "dynamic-input-static-behavior-overclaim",
+      "failure": "Finite source classification is treated as proof that the generated control or command works at runtime.",
+      "expected": "Dynamic classifications remain inventory-only; the existing runner/host evidence gates still determine workflow completion."
+    },
+    {
+      "id": "dynamic-input-verifier-fixtures",
+      "failure": "The dynamic source checker accepts changed expressions, widened domains, or generated invocations without an explicit mapping.",
+      "expected": "node scripts/check-v3-parity-dynamic-input-fixtures.mjs passes all 14 cases, including catalog spreads, Home loop/filter bypasses, a missing Sidebar guard, and a dynamic call outside its typed function. The TypeScript AST proof file is included in candidateFingerprintSha256 inputs."
+    },
+    {
       "id": "known-open-audit",
       "failure": "The current ledger contains open workflows, missing platform runs, or unmatched behavior.",
       "expected": "node scripts/check-v3-parity.mjs --require-complete exits nonzero and names remaining gates."
@@ -79,21 +104,15 @@
       "v3EntryPoints": [
         {
           "path": "src/home.ts",
-          "symbols": [
-            "createHomeController"
-          ]
+          "symbols": ["createHomeController"]
         },
         {
           "path": "src/homeSettings.ts",
-          "symbols": [
-            "sanitizeHomeSettings"
-          ]
+          "symbols": ["sanitizeHomeSettings"]
         },
         {
           "path": "src/rendererControllerWiring.ts",
-          "symbols": [
-            "createHomeController"
-          ]
+          "symbols": ["createHomeController"]
         }
       ],
       "v4Equivalent": {
@@ -107,7 +126,7 @@
           "crates/iyeris-app/scripts/home-dashboard-cases.mjs",
           "scripts/check-app-headless.mjs"
         ],
-        "note": "Home is an integrated iyeris://home dashboard with Quick Access, recents, bookmarks, and drives. The v4 shell supports section visibility/order, Quick Access visibility/order, customization, saved Home settings, and generation-guarded dashboard results. Named candidate cases cover home-dashboard, home-settings-persistence including restart, home-navigation-history, home-recent-navigation, home-stale-route-result, home-stale-dashboard-result, home-command-palette, and shell-home-1200/shell-home-800. These require exact-candidate passes; real OS folder and volume behavior remains a native gate."
+        "note": "Home is an integrated iyeris://home dashboard with Quick Access, recents, bookmarks, and drives. The v4 shell supports section visibility/order, Quick Access visibility/order, customization, saved Home settings, and generation-guarded dashboard results. Sidebar Quick Access now has independent saved visibility/order, migrates legacy v3 Home settings without rewriting them, keeps Home fixed first even if legacy settings hide or reorder the home token, and routes keyboard, Browse, and Trash actions. The focused main-tree macOS run passed initial listing plus browser-sidebar-quick-access-v3-migration, browser-sidebar-quick-access-controls-persist-independently, browser-sidebar-quick-access-keyboard-navigation, browser-sidebar-quick-access-browse-navigates-fixture-folder, and browser-sidebar-quick-access-trash-is-fixture-only. Artifact: target/e2e/app-browser-sidebar-quick-access--artifact.json; app binary SHA-256 e562fd390a36882dd4d5e2052724dbc487399d9b3af0443a810ec5687a64df99. Root also reports main strict Clippy/build and 213 tests passed. Windows/Linux runs and real special-folder/volume checks remain required. v3 pointer drag-to-reorder and draft Save/Cancel/Reset customization are not covered by this slice and remain open."
       },
       "inputMethods": [
         {
@@ -130,18 +149,16 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:full-app-310-redesign",
-            "suite:command-palette-and-bookmarks"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:full-app-310-redesign", "suite:command-palette-and-bookmarks"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
             "browser:home-dashboard",
+            "browser:browser-home-bookmark-locations-presentation",
+            "browser:browser-home-bookmark-locations-client-navigation",
+            "browser:browser-home-bookmark-locations-archive-navigation",
             "browser:home-settings-persistence",
             "browser:home-navigation-history",
             "browser:home-recent-navigation",
@@ -149,42 +166,62 @@
             "browser:home-stale-dashboard-result",
             "browser:home-command-palette",
             "browser:shell-home-1200",
-            "browser:shell-home-800"
+            "browser:shell-home-800",
+            "browser:home-quick-access-card-presentation-standard",
+            "browser:home-quick-access-card-presentation-wide",
+            "browser:home-quick-access-card-presentation-narrow-large-text",
+            "browser:home-quick-access-card-presentation-compact",
+            "browser:browser-sidebar-quick-access-v3-migration",
+            "browser:browser-sidebar-quick-access-controls-persist-independently",
+            "browser:browser-sidebar-quick-access-keyboard-navigation",
+            "browser:browser-sidebar-quick-access-browse-navigates-fixture-folder",
+            "browser:browser-sidebar-quick-access-trash-is-fixture-only",
+            "browser:browser-home-sidebar-customization-draft-visible",
+            "browser:browser-home-sidebar-customization-cancel-discards",
+            "browser:browser-home-sidebar-customization-clean-cancel-closes",
+            "browser:browser-home-sidebar-customization-unsaved-cancel-keep-editing",
+            "browser:browser-home-sidebar-customization-unsaved-cancel-prompt",
+            "browser:browser-home-sidebar-customization-unsaved-header-close-discard",
+            "browser:browser-home-sidebar-customization-unsaved-escape-keep-editing",
+            "browser:browser-home-sidebar-customization-save-restart",
+            "browser:browser-home-sidebar-customization-settings-apply-after-load",
+            "browser:browser-home-sidebar-customization-reset-cancel",
+            "browser:browser-home-sidebar-customization-reset-save-defaults",
+            "browser:browser-home-sidebar-customization-keyboard-reorder",
+            "browser:browser-home-sidebar-customization-pointer-reorder",
+            "browser:browser-home-sidebar-customization-save-failure-retains-draft",
+            "browser:browser-home-sidebar-customization-save-failure-cancel-discards",
+            "browser:browser-home-sidebar-customization-scroll-context-restores-dashboard",
+            "browser:browser-home-sidebar-customization-editor-scroll-does-not-persist"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-home-destinations",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "On each OS, verify real Home, Desktop, Documents, Downloads, and other special-folder providers, path normalization, missing or unreadable locations, and navigation from Home cards."
         },
         {
           "id": "native-volume-enumeration",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify native mounted/removable volume enumeration, labels, capacity usage when available, permission failures, and refresh behavior; fixture drives do not prove host integration."
         },
         {
           "id": "native-home-profile-restart",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Close and relaunch the actual desktop app with a real profile, then confirm Home customization and the startup Home route persist without changing legacy v3 data."
+        },
+        {
+          "id": "native-sidebar-quick-access",
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Verify separate Sidebar order/visibility in the real profile, fixed Home placement, keyboard navigation, Browse destination behavior, Trash availability, and accessible focus on each host."
+        },
+        {
+          "id": "home-customization-drag-and-draft",
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Match v3 pointer drag-to-reorder and draft Save/Cancel/Reset behavior for Home customization; the current focused Sidebar cases prove button-based ordering and persistence only."
         }
       ],
       "inventoryCoverage": {
@@ -220,27 +257,19 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererNavigation.ts",
-          "symbols": [
-            "createNavigationController"
-          ]
+          "symbols": ["createNavigationController"]
         },
         {
           "path": "src/rendererSidebar.ts",
-          "symbols": [
-            "createSidebarController"
-          ]
+          "symbols": ["createSidebarController"]
         },
         {
           "path": "src/rendererLayout.ts",
-          "symbols": [
-            "createLayoutController"
-          ]
+          "symbols": ["createLayoutController"]
         },
         {
           "path": "src/rendererBookmarks.ts",
-          "symbols": [
-            "createBookmarksController"
-          ]
+          "symbols": ["createBookmarksController"]
         }
       ],
       "v4Equivalent": {
@@ -254,7 +283,7 @@
           "crates/iyeris-app/scripts/home-dashboard-cases.mjs",
           "scripts/check-app-headless.mjs"
         ],
-        "note": "The integrated shell routes iyeris://home and filesystem paths through per-tab history, address entry, breadcrumbs, lazy sidebar navigation, bookmarks, and recent items. It generation-guards stale Home and directory results. Named candidate cases cover home-navigation-history, home-recent-navigation, home-stale-route-result, home-stale-dashboard-result, folder-navigation/history, sidebar-tree-navigation/collapsed, bookmark/recent navigation, shell-breadcrumb-navigation, shell-address-edit, shell-sidebar-resize/collapse, shell-inspector-1200/800/collapse/resize, shell-list-800/1200, and shell-narrow-access. Exact-candidate passes remain required; native input, path providers, and window geometry remain open."
+        "note": "The integrated shell routes iyeris://home and filesystem paths through per-tab history, address entry, breadcrumbs, lazy sidebar navigation, bookmarks, and recent items. The native toolbar uses fixed Rune vector icons for navigation, search, view modes, sidebar, inspector, address editing, and overflow while retaining existing labels and button state behavior. Two focused 800px cases cover compact Home and address submission, including enabled, disabled, selected, bounds, and raster legibility checks; the focused macOS cases pass; the full exact-candidate rerun remains pending. Existing navigation, sidebar, inspector, and Home cases remain registered. Native input, path providers, and window geometry remain open."
       },
       "inputMethods": [
         {
@@ -277,12 +306,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:tabs-and-navigation"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:tabs-and-navigation"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -312,61 +337,60 @@
             "browser:shell-narrow-access",
             "browser:browser-zoom-sidebar-shortcut",
             "browser:browser-zoom-sidebar-palette-result",
-            "browser:browser-zoom-sidebar-palette"
+            "browser:browser-zoom-sidebar-palette",
+            "browser:browser-folder-navigation-sidebar-tree-icons",
+            "browser:browser-folder-navigation-collapsed-ancestor-menu",
+            "browser:browser-folder-navigation-collapsed-ancestor-navigation",
+            "browser:browser-folder-navigation-duplicate-ancestor-identities",
+            "browser:browser-folder-navigation-duplicate-ancestor-navigation",
+            "browser:browser-folder-navigation-repeated-visible-crumb-identities",
+            "browser:browser-folder-navigation-repeated-visible-crumbs",
+            "browser:browser-folder-navigation-repeated-visible-crumb-navigation",
+            "browser:browser-folder-navigation-child-folder-menu",
+            "browser:browser-folder-navigation-child-folder-navigation",
+            "browser:browser-folder-navigation-skip-link-keyboard-focus",
+            "browser:browser-folder-navigation-skip-link-preserves-selection-and-restores-dialog-focus",
+            "browser:browser-folder-navigation-skip-link-right-active-pane",
+            "browser:browser-folder-navigation-skip-link-hidden-pointer-clickthrough",
+            "browser:browser-folder-navigation-skip-selected-virtual-row",
+            "browser:browser-folder-navigation-outside-home-ancestors",
+            "browser:browser-folder-navigation-skip-link-home-dashboard",
+            "browser:browser-folder-navigation-skip-link-empty-folder",
+            "browser:browser-toolbar-icons-compact-home",
+            "browser:browser-toolbar-icons-address-submit",
+            "browser:browser-home-sidebar-customization-sidebar-default-order",
+            "browser:browser-home-sidebar-customization-sidebar-drives-with-tree-visible",
+            "browser:browser-home-sidebar-customization-sidebar-section-collapse",
+            "browser:browser-home-sidebar-customization-sidebar-section-keyboard",
+            "browser:browser-home-sidebar-customization-folder-tree-hidden-current-access"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
-          "scenarios": [
-            "step:directory-listing"
-          ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "scenarios": ["step:directory-listing"],
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-paths",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify address entry and navigation against each real filesystem: home/special-folder providers, unreadable or missing paths, symlinks, Unicode and spaced paths, path normalization, and host-specific case behavior."
         },
         {
           "id": "sidebar-geometry",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Use native pointer and keyboard input to resize, collapse, restore, and refocus the sidebar at narrow and standard window sizes, including high-DPI scaling."
         },
         {
           "id": "inspector-geometry",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Use native pointer input to open, resize, close, and restore the inspector; verify selection details and hit targets at narrow, standard, and scaled window sizes."
         },
         {
           "id": "native-shell-chrome",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify native window integration, focus order, accessibility labels, toolbar hit testing, and visible controls with the actual desktop toolkit; headless layout bounds alone do not prove native interaction."
         }
       ],
@@ -403,27 +427,19 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererFileRender.ts",
-          "symbols": [
-            "createFileRenderController"
-          ]
+          "symbols": ["createFileRenderController"]
         },
         {
           "path": "src/rendererColumnView.ts",
-          "symbols": [
-            "createColumnViewController"
-          ]
+          "symbols": ["createColumnViewController"]
         },
         {
           "path": "src/rendererDualPane.ts",
-          "symbols": [
-            "createDualPaneController"
-          ]
+          "symbols": ["createDualPaneController"]
         },
         {
           "path": "src/rendererSort.ts",
-          "symbols": [
-            "createSortController"
-          ]
+          "symbols": ["createSortController"]
         }
       ],
       "v4Equivalent": {
@@ -464,9 +480,7 @@
             "suite:column-view",
             "suite:selection-and-sort"
           ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -517,30 +531,18 @@
             "browser:browser-dual-pane-keyboard-range-expand",
             "browser:browser-dual-pane-keyboard-range-shrink"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "column-dual-pane",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify column navigation, pane-local history and selection, cross-pane transfer, resizable columns, saved widths, and small-window layout."
         },
         {
           "id": "native-selection",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify platform-primary modifiers and native pointer selection, including modifier differences across Windows/Linux/macOS."
         }
       ],
@@ -577,15 +579,11 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererTabs.ts",
-          "symbols": [
-            "createTabsController"
-          ]
+          "symbols": ["createTabsController"]
         },
         {
           "path": "src/shortcuts.ts",
-          "symbols": [
-            "SHORTCUT_DEFINITIONS"
-          ]
+          "symbols": ["SHORTCUT_DEFINITIONS"]
         },
         {
           "path": "src-tauri/src/main.rs",
@@ -622,12 +620,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:tabs-and-navigation"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:tabs-and-navigation"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -654,23 +648,22 @@
             "browser:browser-tab-scroll-same-path-watcher-refresh",
             "browser:browser-tab-scroll-restart-seeded",
             "browser:browser-tab-scroll-clamps-after-resize",
-            "browser:browser-tab-scroll-home-switch"
+            "browser:browser-tab-scroll-home-switch",
+            "browser:browser-tabs-preference-disabled-save-restart-restore",
+            "browser:browser-tabs-preference-disabled-context-action",
+            "browser:browser-tabs-preference-reenable-closes-disabled-search",
+            "browser:browser-tabs-preference-keyboard-toggle-narrow",
+            "browser:browser-tabs-preference-disabled-shortcut-palette",
+            "browser:browser-tabs-preference-enabled-remapped-shortcut",
+            "browser:browser-tabs-preference-enabled-context-open"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-windows",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify separate windows, app/window restoration, minimize-to-tray, native menu, and actual window controls on every supported host."
         }
       ],
@@ -711,9 +704,7 @@
         },
         {
           "path": "src/rendererContextMenu.ts",
-          "symbols": [
-            "createContextMenuController"
-          ]
+          "symbols": ["createContextMenuController"]
         },
         {
           "path": "src/renderer.ts",
@@ -721,9 +712,7 @@
         },
         {
           "path": "src/rendererContextMenu.ts",
-          "symbols": [
-            "createContextMenuController"
-          ]
+          "symbols": ["createContextMenuController"]
         }
       ],
       "v4Equivalent": {
@@ -759,16 +748,17 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:operations-and-modals"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:operations-and-modals"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-create-default-file-escape",
+            "browser:browser-create-default-folder-escape",
+            "browser:browser-desktop-menu-right-pane-new-folder-owner",
+            "browser:browser-desktop-menu-right-pane-new-file-owner",
+            "browser:browser-desktop-menu-right-pane-rename-owner",
             "browser:file-context-menu",
             "browser:file-context-keyboard",
             "browser:folder-context-actions",
@@ -851,11 +841,7 @@
             "browser:browser-desktop-menu-open-with-empty",
             "browser:browser-desktop-menu-open-with-stale-completion"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
@@ -866,21 +852,13 @@
             "step:delete-item",
             "step:typed-transfer-errors"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-file-actions",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify trash/recycle, explicit permanent deletion, Open With, package contents, terminal, share, path copy, symlink and native error dialogs per host."
         }
       ],
@@ -917,27 +895,19 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererClipboard.ts",
-          "symbols": [
-            "createClipboardController"
-          ]
+          "symbols": ["createClipboardController"]
         },
         {
           "path": "src/rendererDragDrop.ts",
-          "symbols": [
-            "createDragDropController"
-          ]
+          "symbols": ["createDragDropController"]
         },
         {
           "path": "src/rendererFileGridEvents.ts",
-          "symbols": [
-            "createFileGridEventsController"
-          ]
+          "symbols": ["createFileGridEventsController"]
         },
         {
           "path": "src/rendererOperationQueue.ts",
-          "symbols": [
-            "createOperationQueueController"
-          ]
+          "symbols": ["createOperationQueueController"]
         }
       ],
       "v4Equivalent": {
@@ -947,7 +917,7 @@
           "crates/iyeris-core/src/file_operations.rs",
           "crates/iyeris-core/src/recovery.rs"
         ],
-        "note": "In-app transfers, conflicts, cancellation, undo/redo and progress have fixtures. Paste can import system file paths when the local clipboard is empty. Fixtures cover cut, copy, local precedence, disabled and empty states, conflict cancellation and stale reads. File-drop fixtures exercise directory and pane targets, spring loading, outbound offers, conflicts and undo. Live desktop handoff, Linux drag support, retry and native elevation remain open."
+        "note": "In-app transfers, conflicts, cancellation, undo/redo and progress have fixtures. Paste can import system file paths when the local clipboard is empty. Fixtures cover cut, copy, local precedence, disabled and empty states, conflict cancellation and stale reads. Copy and Move now persist and capture Ask/Rename/Skip/Overwrite policy; byte-backed fixtures cover all four policies, restart persistence, and Move overwrite undo. The queue retry snapshot verifies a failed captured Skip request still preserves distinct source and destination bytes after the preference changes. File-drop fixtures exercise directory and pane targets, spring loading, outbound offers, conflicts and undo. The per-window queue runs captured copy/move/duplicate requests in order. Fixtures exercise cancel, retry, retained rows, collapse persistence, checksum, failed deletion and extraction, and cancelled compression. Live desktop handoff, Linux drag support and native elevation remain open."
       },
       "inputMethods": [
         {
@@ -975,13 +945,13 @@
             "suite:operations-and-modals",
             "suite:operation-queue-lifetime"
           ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-desktop-menu-right-pane-copy-owner",
+            "browser:browser-desktop-menu-right-pane-cut-owner",
             "browser:browser-inbound-clipboard-copy",
             "browser:browser-inbound-clipboard-cut",
             "browser:browser-inbound-clipboard-local-precedence",
@@ -1007,16 +977,34 @@
             "browser:browser-file-drop-spring-exit-cancels",
             "browser:browser-file-drop-outbound-unselected-source",
             "browser:browser-file-drop-outbound-selected-multi",
+            "browser:browser-operation-queue-fifo",
+            "browser:browser-operation-queue-cancel-active",
+            "browser:browser-operation-queue-cancel-queued",
+            "browser:browser-operation-queue-stale-cut-navigation",
+            "browser:browser-operation-queue-failure-reveal",
+            "browser:browser-operation-queue-retry",
+            "browser:browser-operation-queue-conflict-retry-snapshot",
+            "browser:browser-operation-queue-quiet-fast-success",
+            "browser:browser-operation-queue-checksum-owner",
+            "browser:browser-operation-queue-delete-owner-failure",
+            "browser:browser-operation-queue-compress-owner-cancel",
+            "browser:browser-operation-queue-extract-owner",
+            "browser:browser-operation-queue-retention",
+            "browser:browser-operation-queue-expiry",
+            "browser:browser-operation-queue-collapse-persistence",
+            "browser:browser-file-conflict-behavior-default-ask",
+            "browser:browser-file-conflict-behavior-ask-persist",
+            "browser:browser-file-conflict-behavior-copy-rename",
+            "browser:browser-file-conflict-behavior-copy-skip",
+            "browser:browser-file-conflict-behavior-copy-overwrite",
+            "browser:browser-file-conflict-behavior-move-skip",
+            "browser:browser-file-conflict-behavior-move-overwrite-undo",
             "browser:multi-select-copy-paste",
             "browser:multi-select-cut-paste",
             "browser:transfer-progress-copy",
             "browser:transfer-progress-cancel"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
@@ -1027,21 +1015,13 @@
             "step:copy-move-undo-redo",
             "step:copy-move-cancellation-rollback"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-clipboard-dnd",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Use OS file manager and clipboard to verify system clipboard, internal/external drag, spring loading, retries, and elevated permission flow."
         }
       ],
@@ -1078,15 +1058,11 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererSearch.ts",
-          "symbols": [
-            "createSearchController"
-          ]
+          "symbols": ["createSearchController"]
         },
         {
           "path": "src/rendererIndexer.ts",
-          "symbols": [
-            "createIndexerController"
-          ]
+          "symbols": ["createIndexerController"]
         },
         {
           "path": "src/index.html",
@@ -1123,12 +1099,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:search"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:search"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -1219,32 +1191,18 @@
             "browser:indexer-compact-keyboard-scroll",
             "browser:indexer-large-text-short-window"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
-          "scenarios": [
-            "step:search"
-          ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "scenarios": ["step:search"],
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "filter-index-parity",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Compare type/date/size filters, saved searches, history, index scope/rebuild/progress and large/protected trees on native filesystems."
         }
       ],
@@ -1281,15 +1239,11 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererDuplicateFinder.ts",
-          "symbols": [
-            "createDuplicateFinderController"
-          ]
+          "symbols": ["createDuplicateFinderController"]
         },
         {
           "path": "src/rendererBatchRename.ts",
-          "symbols": [
-            "createBatchRenameController"
-          ]
+          "symbols": ["createBatchRenameController"]
         }
       ],
       "v4Equivalent": {
@@ -1322,12 +1276,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:operations-and-modals"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:operations-and-modals"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -1366,34 +1316,18 @@
             "browser:batch-rename-mode-undo",
             "browser:batch-rename-mode-unsupported-lookahead"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
-          "scenarios": [
-            "step:find-duplicates",
-            "step:batch-rename",
-            "step:undo-batch-rename"
-          ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "scenarios": ["step:find-duplicates", "step:batch-rename", "step:undo-batch-rename"],
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "duplicate-management",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify group selection, hash-based membership, report export, safe deletion, reclaimable bytes, regex/number/extension patterns and undo on host filesystems."
         }
       ],
@@ -1426,19 +1360,15 @@
     {
       "id": "archives",
       "name": "Archive creation, listing, extraction, passwords, and cancellation",
-      "expectedOutcome": "Supported archive choices honor compression/encryption/options; listing reflects actual bytes; extraction refuses unsafe or existing destinations without data loss and reports progress, cancellation and errors.",
+      "expectedOutcome": "Supported archive formats honor compression and encryption settings. Listing matches archive contents. Extraction can create a folder or reuse an explicitly chosen directory, preserves existing files, and reports progress, cancellation and errors.",
       "v3EntryPoints": [
         {
           "path": "src/rendererCompressExtract.ts",
-          "symbols": [
-            "createCompressExtractController"
-          ]
+          "symbols": ["createCompressExtractController"]
         },
         {
           "path": "src/rendererArchiveOperations.ts",
-          "symbols": [
-            "createArchiveOperationsController"
-          ]
+          "symbols": ["createArchiveOperationsController"]
         }
       ],
       "v4Equivalent": {
@@ -1447,7 +1377,7 @@
           "crates/iyeris-app/src/shell_archive.rs",
           "crates/iyeris-core/src/archive.rs"
         ],
-        "note": "Supports multi-source ZIP, 7z and tar.gz, encrypted ZIP/7z, password-aware 7z listing and extraction to a fresh folder. Fixtures check extracted bytes, collisions and password handling. ZIP LZMA creation, active-job native cancellation and additional extraction controls remain open."
+        "note": "Supports multi-source ZIP, 7z and tar.gz, password-aware listing, editable extraction parent, explicit folder reuse and operation-owned progress. The isolated macOS extraction candidate passed its focused cases. Integrated and cross-platform evidence, compression queue progress and ZIP LZMA creation remain open."
       },
       "inputMethods": [
         {
@@ -1470,12 +1400,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:archive-whitespace-password"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:archive-whitespace-password"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -1496,13 +1422,35 @@
             "browser:archive-create-list-extract",
             "browser:archive-existing-output",
             "browser:archive-file-create-list-extract",
-            "browser:archive-existing-extract-destination"
+            "browser:archive-existing-extract-destination",
+            "browser:browser-archive-extract-parent-typed-cross-platform",
+            "browser:browser-archive-extract-parent-picker-custom-child",
+            "browser:browser-archive-extract-parent-picker-cancel-preserves-draft",
+            "browser:browser-archive-extract-reuse-real-folder",
+            "browser:browser-archive-extract-new-folder-refreshes-opposite-pane-after-focus-switch",
+            "browser:browser-archive-extract-reuse-refreshes-opposite-pane-and-preserves-selections",
+            "browser:browser-archive-extract-reuse-late-collision-rolls-back",
+            "browser:browser-archive-extract-symlink-destination-rejected",
+            "browser:browser-archive-extract-explicit-reuse-rejects-leaf-symlink",
+            "browser:browser-archive-extract-password-reveal",
+            "browser:browser-archive-extract-password-mask",
+            "browser:browser-archive-extract-real-progress",
+            "browser:browser-archive-extract-queue-cancel-removes-partial-destination",
+            "browser:browser-archive-extract-late-cancel-success-is-done",
+            "browser:browser-archive-extract-late-cancel-success-request-is-visible",
+            "browser:browser-archive-extract-late-cancel-failure-stays-failed",
+            "browser:browser-archive-extract-late-cancel-failure-request-is-visible",
+            "browser:browser-archive-extract-hide-panel-keeps-queue-owner"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-archive-extract-parent-punctuation-sanitized",
+            "browser:browser-archive-extract-parent-directory-symlink-accepted"
+          ],
+          "requiredHosts": ["macos", "linux"]
         },
         {
           "runner": "v4-core",
@@ -1512,21 +1460,13 @@
             "step:archive-no-replace",
             "step:archive-cancellation"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "archive-options",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify advanced formats/settings, password and encryption choices, output file contents, native picker behavior and cancellation on each host."
         }
       ],
@@ -1563,21 +1503,15 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererPropertiesDialog.ts",
-          "symbols": [
-            "createPropertiesDialogController"
-          ]
+          "symbols": ["createPropertiesDialogController"]
         },
         {
           "path": "src/rendererUtilityDrawer.ts",
-          "symbols": [
-            "createUtilityDrawerController"
-          ]
+          "symbols": ["createUtilityDrawerController"]
         },
         {
           "path": "src/rendererUtilityDrawer.ts",
-          "symbols": [
-            "createUtilityDrawerController"
-          ]
+          "symbols": ["createUtilityDrawerController"]
         }
       ],
       "v4Equivalent": {
@@ -1613,13 +1547,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:full-app-310-redesign",
-            "suite:visual-uplift"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:full-app-310-redesign", "suite:visual-uplift"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -1672,11 +1601,7 @@
             "browser:checksum-settings-per-file-override",
             "browser:checksum-settings-narrow-discoverability"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-headless",
@@ -1697,10 +1622,7 @@
             "browser:browser-permission-edit-posix-symlink",
             "browser:browser-permission-edit-posix-replacement-before-apply"
           ],
-          "requiredHosts": [
-            "macos",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "linux"]
         },
         {
           "runner": "v4-headless",
@@ -1708,30 +1630,18 @@
             "browser:browser-permission-edit-windows-inspector-attributes",
             "browser:browser-permission-edit-windows-properties-attributes"
           ],
-          "requiredHosts": [
-            "windows"
-          ]
+          "requiredHosts": ["windows"]
         },
         {
           "runner": "v4-core",
-          "scenarios": [
-            "step:checksum-calculate"
-          ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "scenarios": ["step:checksum-calculate"],
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-properties",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify native file metadata, permissions/attributes, signing availability/errors and OS clipboard values for real files."
         }
       ],
@@ -1768,45 +1678,31 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererPreviews.ts",
-          "symbols": [
-            "createPreviewController"
-          ]
+          "symbols": ["createPreviewController"]
         },
         {
           "path": "src/rendererMarkdown.ts",
-          "symbols": [
-            "sanitizeMarkdownHtml"
-          ]
+          "symbols": ["sanitizeMarkdownHtml"]
         },
         {
           "path": "src/rendererHighlight.ts",
-          "symbols": [
-            "loadHighlightJs"
-          ]
+          "symbols": ["loadHighlightJs"]
         },
         {
           "path": "src/rendererPdfViewer.ts",
-          "symbols": [
-            "createPdfViewer"
-          ]
+          "symbols": ["createPdfViewer"]
         },
         {
           "path": "src/rendererQuicklook.ts",
-          "symbols": [
-            "createQuicklookController"
-          ]
+          "symbols": ["createQuicklookController"]
         },
         {
           "path": "src/rendererHoverCard.ts",
-          "symbols": [
-            "createHoverCardController"
-          ]
+          "symbols": ["createHoverCardController"]
         },
         {
           "path": "src/rendererThumbnails.ts",
-          "symbols": [
-            "createThumbnailController"
-          ]
+          "symbols": ["createThumbnailController"]
         }
       ],
       "v4Equivalent": {
@@ -1815,9 +1711,26 @@
           "crates/iyeris-app/src/shell_preview.rs",
           "crates/iyeris-core/src/thumbnails.rs",
           "crates/iyeris-app/src/shell_preview/markdown.rs",
-          "crates/iyeris-app/src/shell_preview/image.rs"
+          "crates/iyeris-app/src/shell_preview/image.rs",
+          "crates/iyeris-app/src/shell.rs",
+          "crates/iyeris-app/src/shell_hover_card.rs",
+          "crates/iyeris-app/src/shell_view/hover_card.rs",
+          "crates/iyeris-app/src/shell_quicklook.rs",
+          "crates/iyeris-app/src/shell_view/quicklook.rs",
+          "crates/iyeris-app/src/shell_preview/syntax.rs",
+          "crates/iyeris-app/src/shell_settings.rs",
+          "crates/iyeris-app/src/shell_shortcuts.rs",
+          "crates/iyeris-app/src/shell_watch.rs",
+          "crates/iyeris-app/scripts/browser-hover-card-cases.mjs",
+          "crates/iyeris-app/scripts/browser-quicklook-cases.mjs",
+          "crates/iyeris-app/scripts/browser-preview-follow-selection-cases.mjs",
+          "crates/iyeris-app/scripts/run-watcher-fixture.mjs",
+          "crates/iyeris-core/src/settings_v4_types.rs",
+          "crates/iyeris-app/src/shell_preview/media.rs",
+          "crates/iyeris-app/src/shell_view/media_player.rs",
+          "crates/iyeris-app/scripts/browser-media-preview-cases.mjs"
         ],
-        "note": "Read-only archive Preview lists up to 100 member paths with totals and remaining count. Native Markdown has rendered and source modes and a 100 KiB read limit. Image fixtures verify actual decoded colors, aspect fit, errors and watcher replacement. Raw HTML rendering, additional image formats, syntax highlighting, PDF/media, Quick Look, hover and native thumbnail integration remain open."
+        "note": "Read-only archive Preview lists up to 100 member paths with totals and remaining count. Ordinary Preview remains open while following the active pane's single selected regular file; folders, zero selection, and multiple selection show a safe empty state. Target identity checks avoid rereads for the same file and stale completions cannot replace a newer target. Quick Look keeps separate content and modal state. The isolated follow-selection candidate passed eight selection cases, the empty-toggle case, a right-pane watcher replacement, and the left text/image watcher replacements on macOS. Main integration passed strict Clippy and the five focused UI groups; the right-watcher fixture audit confirmed only isolated-home/Downloads/download.txt changed. The exact full-checkout rerun and Windows/Linux scenarios remain pending. Native Markdown has rendered and source modes with a 100 KiB read limit. Image fixtures check decoded pixels, aspect fit, errors, and watcher replacement. Quick Look opens the selected or context-target file with independent text, Markdown, syntax, and zoomable-image content, plus focus restoration and explicit Open. Rune syntax spans are gated by the persisted setting and mapped file formats; INI uses the bundled TOML lexer fallback because no INI lexer is bundled, and unknown formats remain plain text. Hover cards use cached listing metadata and bounded asynchronous local-image decoding after the hover delay, reuse exact-path Preview pixels, and fall back to file/folder icons for invalid or over-limit images. This hover-triggered path does not establish parity with v3 background cache warming or OS thumbnail providers. The four focused macOS hover-thumbnail cases and fifteen syntax cases pass; the full exact-candidate rerun remains pending. Additional codecs, raw HTML rendering, PDF, and general OS thumbnail providers remain open. The main integrated native PDF E2E passed all 35 browser-pdf cases plus initial listing on macOS, covering actual pixels, text geometry and selection, crop/rotation, keyboard page and zoom controls, fit and scroll clipping, malformed/locked/oversized input, stale switching, cancellation on folder/multiple selection, and reopening a new PDF. Canonical artifact: target/e2e/app-browser-pdf--artifact.json. Windows/Linux and the full application suite remain pending. Selection geometry is covered, but copying selected PDF text into an editable Rune field or verifying system clipboard contents remains untested. Native media uses Rune Player on macOS and Windows and a local-file GStreamer backend on Linux. Preview video autoplay is opt-in; Preview audio stays paused; Quick Look audio/video follow the autoplay preference. Playback controls cover play/pause, seek, mute and volume, and switching or closing releases the player. The integrated main macOS E2E passed all 28 registered browser-media cases plus initial listing; eight cases verify decoded frame pixels. Artifact: target/e2e/app-browser-media-artifact.json; binary SHA-256: d93cd2a098ce957d7a35265896bdb2d76485accd2c2df30e54b326a2c7f04211. Windows and Linux native runs, physical audio-output checks, and codec/plugin coverage remain required. Missing Linux decoders must produce a usable status without hanging the UI."
       },
       "inputMethods": [
         {
@@ -1840,13 +1753,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:previews-and-markdown",
-            "suite:thumbnails-fingerprint-and-inflight"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:previews-and-markdown", "suite:thumbnails-fingerprint-and-inflight"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -1864,8 +1772,64 @@
             "browser:preview-text",
             "browser:preview-dismiss",
             "browser:preview-selection-change",
+            "browser:browser-preview-follow-selection-list",
+            "browser:browser-preview-follow-selection-folder",
+            "browser:browser-preview-follow-selection-multiple",
+            "browser:browser-preview-toggle-empty",
+            "browser:browser-preview-follow-selection-keyboard",
+            "browser:browser-preview-follow-selection-right-pane",
+            "browser:browser-preview-follow-selection-grid",
+            "browser:browser-preview-follow-selection-column",
             "browser:preview-unsupported",
+            "browser:browser-quicklook-space-text",
+            "browser:browser-quicklook-context-menu",
+            "browser:browser-quicklook-context-right-target",
+            "browser:browser-quicklook-active-right-pane-focus",
+            "browser:browser-quicklook-no-selection",
+            "browser:browser-quicklook-multiple-selection",
+            "browser:browser-quicklook-directory-selection",
+            "browser:browser-quicklook-symlink-selection",
+            "browser:browser-quicklook-editable-focus-guard",
+            "browser:browser-quicklook-focus-trap",
+            "browser:browser-quicklook-focus-reverse-wrap",
+            "browser:browser-quicklook-dismiss-space",
+            "browser:browser-quicklook-dismiss-escape",
+            "browser:browser-quicklook-dismiss-backdrop",
+            "browser:browser-quicklook-dialog-interior",
+            "browser:browser-quicklook-preview-isolation",
+            "browser:browser-quicklook-markdown-rendered",
+            "browser:browser-quicklook-image-fit",
+            "browser:browser-quicklook-image-zoom-fit",
+            "browser:browser-quicklook-image-zoom",
+            "browser:browser-quicklook-unsupported",
+            "browser:browser-quicklook-malformed-image",
+            "browser:browser-quicklook-oversized-image",
+            "browser:browser-quicklook-protected-read-error",
+            "browser:browser-quicklook-stale-image-read",
+            "browser:browser-quicklook-open-fixture-only",
+            "browser:browser-hover-card-delay-before",
+            "browser:browser-hover-card-delay-after",
+            "browser:browser-hover-card-leave-cancels",
+            "browser:browser-hover-card-reenter-switch",
+            "browser:browser-hover-card-keyboard-focus",
+            "browser:browser-hover-card-keyboard-blur",
+            "browser:browser-hover-card-folder-metadata",
+            "browser:browser-hover-card-grid-item",
+            "browser:browser-hover-card-column-item",
+            "browser:browser-hover-card-active-right-metadata",
+            "browser:browser-hover-card-press-suppressed",
+            "browser:browser-hover-card-drag-suppressed",
+            "browser:browser-hover-card-scroll-dismissed",
+            "browser:browser-hover-card-modal-suppressed",
+            "browser:browser-hover-card-navigation-dismissed",
+            "browser:browser-hover-card-edge-bounds",
+            "browser:browser-hover-card-click-through-visible",
+            "browser:browser-hover-card-click-through",
+            "browser:browser-hover-card-setting-default",
+            "browser:browser-hover-card-setting-persistence",
             "browser:preview-markdown-truncated",
+            "browser:preview-text-read-limit",
+            "browser:browser-quicklook-text-read-limit",
             "browser:preview-read-error",
             "browser:preview-markdown-truncated-rendered",
             "browser:preview-markdown-rendered",
@@ -1876,41 +1840,162 @@
             "browser:preview-markdown-link-pointer",
             "browser:preview-markdown-link-keyboard",
             "browser:preview-markdown-unsafe-links",
-            "browser:preview-image-800",
+            "browser:preview-image-920",
             "browser:preview-image-1200",
             "browser:preview-image-malformed",
             "browser:preview-image-oversized",
             "browser:preview-image-stale-selection",
             "browser:preview-image-dismiss",
-            "browser:watcher-image-replacement"
+            "browser:watcher-image-replacement",
+            "browser:browser-quicklook-syntax-preview-disabled",
+            "browser:browser-quicklook-syntax-preview-enabled",
+            "browser:browser-quicklook-syntax-scala-alias",
+            "browser:browser-quicklook-syntax-modal-disabled",
+            "browser:browser-quicklook-syntax-modal-enabled",
+            "browser:browser-quicklook-syntax-markdown-source",
+            "browser:browser-quicklook-syntax-preview-markdown-source",
+            "browser:browser-quicklook-syntax-setting-toggle",
+            "browser:browser-quicklook-syntax-ini-fallback",
+            "browser:browser-quicklook-syntax-sass-alias",
+            "browser:browser-quicklook-syntax-perl-alias",
+            "browser:browser-quicklook-syntax-cmake-extension",
+            "browser:browser-quicklook-syntax-cmakelists-name",
+            "browser:browser-quicklook-syntax-makefile-name",
+            "browser:browser-quicklook-syntax-dockerfile-name",
+            "browser:browser-hover-card-thumbnail-no-preview",
+            "browser:browser-hover-card-thumbnail-malformed",
+            "browser:browser-hover-card-thumbnail-oversize-fallback",
+            "browser:browser-hover-card-thumbnail-stale-target",
+            "browser:browser-preview-toolbar-toggle-selection",
+            "browser:browser-preview-toolbar-toggle-narrow-suppressed",
+            "browser:browser-preview-layout-default-right",
+            "browser:browser-preview-layout-bottom",
+            "browser:browser-preview-layout-position-persist-restart",
+            "browser:browser-preview-layout-position-right-control",
+            "browser:browser-preview-layout-dual-pane-right",
+            "browser:browser-preview-layout-dual-pane-bottom",
+            "browser:browser-preview-layout-narrow-right",
+            "browser:browser-preview-layout-narrow-bottom",
+            "browser:browser-preview-layout-v3-bottom-migration",
+            "browser:browser-preview-layout-v3-width-migration",
+            "browser:browser-preview-layout-resize-right-persist",
+            "browser:browser-preview-layout-resize-maximum",
+            "browser:browser-preview-layout-resize-minimum",
+            "browser:browser-preview-layout-resize-keyboard",
+            "browser:browser-preview-layout-resize-double-click-reset",
+            "browser:browser-preview-layout-resize-narrow-restores",
+            "browser:browser-preview-layout-resize-narrow-no-motion-preserves-saved-width",
+            "browser:browser-preview-layout-wide-open-hidden-at-800",
+            "browser:browser-preview-layout-wide-narrow-wide-restores",
+            "browser:browser-preview-layout-narrow-shortcut-stays-closed-after-widen",
+            "browser:browser-preview-layout-resize-inspector-independent",
+            "browser:browser-preview-layout-resize-cancelled",
+            "browser:browser-preview-layout-inspector-cancelled-preserves-unset-width",
+            "browser:browser-preview-layout-sidebar-resize-persist",
+            "browser:browser-preview-layout-sidebar-resize-cancelled",
+            "browser:browser-preview-layout-sidebar-resize-minimum",
+            "browser:browser-preview-layout-sidebar-resize-maximum",
+            "browser:browser-preview-layout-sidebar-narrow-no-motion-preserves-saved-width"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-preview-right-pane-watcher-replacement",
             "browser:browser-archive-preview-watcher-refresh",
             "browser:watcher-nonregular-preview",
             "browser:watcher-nonregular-preview-dismiss"
           ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "requiredHosts": ["macos"]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-pdf-preview-first-page",
+            "browser:browser-pdf-quicklook-first-page",
+            "browser:browser-pdf-preview-text-selection",
+            "browser:browser-pdf-quicklook-text-selection",
+            "browser:browser-pdf-preview-keyboard-controls",
+            "browser:browser-pdf-quicklook-keyboard-controls",
+            "browser:browser-pdf-preview-keyboard-zoom-scroll",
+            "browser:browser-pdf-preview-rotated-crop",
+            "browser:browser-pdf-quicklook-rotated-crop",
+            "browser:browser-pdf-preview-same-file-selection",
+            "browser:browser-pdf-preview-navigation-keyboard-boundary",
+            "browser:browser-pdf-quicklook-navigation-keyboard-boundary",
+            "browser:browser-pdf-preview-zoom-minimum",
+            "browser:browser-pdf-quicklook-zoom-minimum",
+            "browser:browser-pdf-preview-zoom-maximum-scroll",
+            "browser:browser-pdf-quicklook-zoom-maximum-scroll",
+            "browser:browser-pdf-preview-fit",
+            "browser:browser-pdf-quicklook-fit",
+            "browser:browser-pdf-preview-malformed",
+            "browser:browser-pdf-preview-locked",
+            "browser:browser-pdf-quicklook-malformed",
+            "browser:browser-pdf-quicklook-locked",
+            "browser:browser-pdf-preview-oversized-bytes",
+            "browser:browser-pdf-quicklook-oversized-bytes",
+            "browser:browser-pdf-preview-oversized-dimensions",
+            "browser:browser-pdf-quicklook-oversized-dimensions",
+            "browser:browser-pdf-preview-stale-switch",
+            "browser:browser-pdf-preview-folder-cancels-slow-render",
+            "browser:browser-pdf-preview-multiple-selection-cancels-slow-render",
+            "browser:browser-pdf-preview-reopens-after-empty-selection",
+            "browser:browser-pdf-quicklook-stale-dismiss-switch",
+            "browser:browser-pdf-preview-quicklook-independent-state",
+            "browser:browser-pdf-preview-restored-after-quicklook",
+            "browser:browser-pdf-right-pane-same-path-quicklook",
+            "browser:browser-pdf-right-pane-same-path-preserves-preview",
+            "browser:browser-pdf-preview-right-layout-zoom-scroll"
+          ],
+          "requiredHosts": ["macos", "windows", "linux"]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-media-autoplay-default-off",
+            "browser:browser-media-preview-video-default-paused",
+            "browser:browser-media-preview-video-autoplay-paused",
+            "browser:browser-media-preview-video-manual-play-pause",
+            "browser:browser-media-preview-video-seek-controls",
+            "browser:browser-media-preview-audio-autoplay-paused",
+            "browser:browser-media-preview-audio-playback",
+            "browser:browser-media-preview-audio-controls",
+            "browser:browser-media-quicklook-video-default-paused",
+            "browser:browser-media-quicklook-video-autoplay-paused",
+            "browser:browser-media-quicklook-video-controls",
+            "browser:browser-media-quicklook-audio-default-paused",
+            "browser:browser-media-quicklook-audio-autoplay-paused",
+            "browser:browser-media-quicklook-audio-playback",
+            "browser:browser-media-quicklook-audio-controls",
+            "browser:browser-media-preview-video-switch-clears-session",
+            "browser:browser-media-quicklook-close-switch-clears-session",
+            "browser:browser-media-preview-quicklook-state-isolation",
+            "browser:browser-media-preview-malformed-video",
+            "browser:browser-media-quicklook-malformed-video",
+            "browser:browser-media-preview-malformed-audio",
+            "browser:browser-media-quicklook-malformed-audio",
+            "browser:browser-media-preview-oversized-video",
+            "browser:browser-media-quicklook-oversized-video",
+            "browser:browser-media-preview-oversized-audio",
+            "browser:browser-media-quicklook-oversized-audio",
+            "browser:browser-media-preview-unsupported",
+            "browser:browser-media-quicklook-unsupported"
+          ],
+          "requiredHosts": ["macos"]
         }
       ],
       "manualGates": [
         {
           "id": "native-preview-providers",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
-          "reason": "Verify PDF/page/zoom, formatted Markdown, syntax highlighting, image/audio/video, Quick Look, hover, native thumbnails, accessibility and large files."
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Verify PDF/page/zoom and copy/paste of selected PDF text into an editable Rune field, formatted Markdown, syntax highlighting, image/audio/video, Quick Look, hover, native thumbnails, accessibility, large files, and system clipboard behavior on applicable desktop hosts."
+        },
+        {
+          "id": "native-media-playback-codecs-and-output",
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Verify actual video frames, accurate seeking, player release on target changes, real audio output, volume/mute behavior, and supported codec/plugin coverage on each native host. On Linux, verify the system GStreamer runtime and optional decoder plugins, including a usable non-hanging error when a decoder is unavailable."
         }
       ],
       "inventoryCoverage": {
@@ -1923,19 +2008,19 @@
         "rendererInvocations": 5
       },
       "status": "open",
-      "statusReason": "No complete, exact-candidate, all-applicable-host evidence set is currently recorded; manual gates remain open.",
+      "statusReason": "The integrated main macOS media group passed, but complete all-host evidence remains pending; Windows/Linux native behavior, physical audio output, codec/plugin coverage, and other listed manual gates remain open.",
       "platformApplicability": {
         "macos": {
           "status": "required",
-          "note": "Native macOS behavior, file operations and accessibility."
+          "note": "Required: physical audio-output and codec verification, native file operations and accessibility."
         },
         "windows": {
           "status": "required",
-          "note": "Native Windows behavior, file operations and accessibility."
+          "note": "Required: native Windows media behavior, decoder coverage, file operations and accessibility."
         },
         "linux": {
           "status": "required",
-          "note": "Native Linux behavior, file operations and accessibility."
+          "note": "Required: native GStreamer media behavior, system runtime and decoder-plugin coverage, file operations and accessibility."
         }
       }
     },
@@ -1950,31 +2035,28 @@
         },
         {
           "path": "src/rendererSettingsUi.ts",
-          "symbols": [
-            "createSettingsUiController"
-          ]
+          "symbols": ["createSettingsUiController"]
         },
         {
           "path": "src/rendererThemeEditor.ts",
-          "symbols": [
-            "createThemeEditorController"
-          ]
+          "symbols": ["createThemeEditorController"]
         },
         {
           "path": "src/rendererFolderIconPicker.ts",
-          "symbols": [
-            "createFolderIconPickerController"
-          ]
+          "symbols": ["createFolderIconPickerController"]
         }
       ],
       "v4Equivalent": {
         "status": "partial",
         "entryPoints": [
           "crates/iyeris-app/src/shell_settings.rs",
+          "crates/iyeris-app/src/shell_theme_editor.rs",
+          "crates/iyeris-app/src/shell_view.rs",
+          "crates/iyeris-app/src/shell.rs",
           "crates/iyeris-core/src/settings_v4_types.rs",
           "crates/iyeris-core/src/settings_v4_sanitize.rs"
         ],
-        "note": "Native controls cover selected appearance/view preferences. Imported custom themes currently resolve to defaults; theme editing and folder icons are not equivalent. Accessibility host behavior requires direct testing."
+        "note": "The isolated theme candidate implements native custom-theme editing and palette rendering. Its focused macOS fixture group covers Settings and Theme-palette entry, presets, hex and swatches, live preview, discard, write failure, save/restart, v3 custom-theme migration, high contrast, and narrow keyboard use. The main checkout now has a native folder icon picker; its focused macOS run passed all 16 picker scenarios, including all 43 rendered glyphs, restart persistence, link-target independence, right-pane targeting, and save-failure preservation. Windows/Linux parity and manual system/accessibility verification remain open; custom-theme reset also remains open."
       },
       "inputMethods": [
         {
@@ -1987,7 +2069,7 @@
         },
         {
           "kind": "pointer",
-          "name": "Theme editor controls, color picker, folder icon picker"
+          "name": "Theme editor controls, color swatches, and folder icon picker"
         },
         {
           "kind": "platform",
@@ -1997,13 +2079,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:visual-uplift",
-            "suite:full-app-310-redesign"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:visual-uplift", "suite:full-app-310-redesign"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -2013,43 +2090,91 @@
             "browser:settings-panel-controls",
             "browser:compact-toolbar-theme"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-theme-editor-settings-entry",
+            "browser:browser-theme-editor-settings-action-reachable",
+            "browser:browser-theme-editor-open-from-settings",
+            "browser:browser-theme-editor-open-from-palette",
+            "browser:browser-theme-editor-preset-preview",
+            "browser:browser-theme-editor-keyboard-swatch",
+            "browser:browser-theme-editor-hex-validation",
+            "browser:browser-theme-editor-discard-prompt",
+            "browser:browser-theme-editor-discard-keep-editing",
+            "browser:browser-theme-editor-discard-confirm",
+            "browser:browser-theme-editor-save-persist-restart",
+            "browser:browser-theme-editor-name-fallback-persist-restart",
+            "browser:browser-theme-editor-v3-custom-theme-migration",
+            "browser:browser-theme-editor-high-contrast",
+            "browser:browser-theme-editor-narrow-keyboard",
+            "browser:browser-theme-editor-write-failure"
+          ],
+          "requiredHosts": ["macos"]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-folder-icon-picker-default-render",
+            "browser:browser-folder-icon-picker-all-choices",
+            "browser:browser-folder-icon-picker-legacy-current-selection",
+            "browser:browser-folder-icon-picker-keyboard-roving",
+            "browser:browser-folder-icon-picker-keyboard-cancel-focus",
+            "browser:browser-folder-icon-picker-tab-trap",
+            "browser:browser-folder-icon-picker-keyboard-choice-restart",
+            "browser:browser-folder-icon-picker-reset-only-target",
+            "browser:browser-folder-icon-picker-narrow-high-contrast",
+            "browser:browser-folder-icon-picker-narrow-high-contrast-selected-focus",
+            "browser:browser-folder-icon-picker-file-ineligible",
+            "browser:browser-folder-icon-picker-right-pane-target",
+            "browser:browser-folder-icon-picker-save-failure"
+          ],
+          "requiredHosts": ["macos", "windows", "linux"]
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": [
+            "browser:browser-folder-icon-picker-file-symlink-ineligible",
+            "browser:browser-folder-icon-picker-broken-directory-symlink-ineligible",
+            "browser:browser-folder-icon-picker-directory-symlink-target-independence"
+          ],
+          "requiredHosts": ["macos", "windows", "linux"],
+          "applicabilityNote": "Windows fixture setup probes real symlink creation and skips only on EACCES or EPERM; a skip is not passing Windows evidence, so Windows symlink coverage remains open until privilege-enabled execution."
+        },
+        {
+          "runner": "v4-headless",
+          "scenarios": ["browser:browser-folder-icon-picker-bundle-eligibility"],
+          "requiredHosts": ["macos"],
+          "applicabilityNote": "The .app bundle exclusion is a macOS-only eligibility rule; other hosts exercise their ordinary directory behavior in the same scenario."
         },
         {
           "runner": "v4-core",
-          "scenarios": [
-            "step:settings-roundtrip",
-            "step:settings-v4-import"
-          ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "scenarios": ["step:settings-roundtrip", "step:settings-v4-import"],
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "assistive-tech",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify screen reader, high contrast, reduced motion, text scaling, focus order and native system appearance on each supported OS."
         },
         {
           "id": "theme-editor",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
-          "reason": "Verify custom theme creation/reset/restart and folder icon editing; imported custom theme behavior remains an explicit gap."
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Verify custom theme reset behavior on each supported host; focused macOS fixture coverage does not close the all-host gate."
+        },
+        {
+          "id": "folder-icon-picker",
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Verify all 43 named folder glyphs, keyboard behavior, persistence, high-contrast presentation, and path-specific updates on each native host; the focused macOS run does not close Windows or Linux coverage."
+        },
+        {
+          "id": "folder-icon-windows-symlinks",
+          "hosts": ["windows"],
+          "reason": "The fixture probes Windows symlink creation and skips only on EACCES or EPERM; verify the three symlink scenarios with a privilege-enabled Windows run before closing this gate."
         }
       ],
       "inventoryCoverage": {
@@ -2089,21 +2214,39 @@
         },
         {
           "path": "src/rendererSettingsUi.ts",
-          "symbols": [
-            "createSettingsUiController"
-          ]
+          "symbols": ["createSettingsUiController"]
         },
         {
           "path": "src/rendererSettingsMappings.ts",
-          "symbols": [
-            "TOGGLE_MAPPINGS"
-          ]
+          "symbols": ["TOGGLE_MAPPINGS"]
         },
         {
           "path": "src/homeSettings.ts",
-          "symbols": [
-            "sanitizeHomeSettings"
-          ]
+          "symbols": ["sanitizeHomeSettings"]
+        },
+        {
+          "path": "src/rendererFileRender.ts",
+          "symbols": ["createFileItem"]
+        },
+        {
+          "path": "src/rendererColumnView.ts",
+          "symbols": ["createColumnItemElement"]
+        },
+        {
+          "path": "src/rendererDualPane.ts",
+          "symbols": ["renderSecondaryPaneItems"]
+        },
+        {
+          "path": "src/rendererLocalConstants.ts"
+        },
+        {
+          "path": "src/rendererPropertiesDialog.ts"
+        },
+        {
+          "path": "src/rendererHoverCard.ts"
+        },
+        {
+          "path": "src/rendererQuicklook.ts"
         }
       ],
       "v4Equivalent": {
@@ -2116,9 +2259,17 @@
           "crates/iyeris-core/src/settings_v4_home.rs",
           "crates/iyeris-core/src/settings_v4_types.rs",
           "crates/iyeris-app/scripts/home-dashboard-cases.mjs",
-          "scripts/check-app-headless.mjs"
+          "scripts/check-app-headless.mjs",
+          "crates/iyeris-app/src/shell/localization.rs",
+          "crates/iyeris-core/src/localized_date.rs",
+          "crates/iyeris-core/src/localized_date_icu.rs",
+          "crates/iyeris-core/src/localized_date_linux.rs",
+          "crates/iyeris-core/src/localized_date_macos.rs",
+          "crates/iyeris-core/src/localized_date_windows.rs",
+          "crates/iyeris-app/scripts/browser-file-preferences-cases.mjs",
+          "crates/iyeris-app/scripts/check-file-preferences-pixels.mjs"
         ],
-        "note": "The Home customization fixture checks saved section visibility/order, Quick Access visibility/order, legacy v3 file preservation, and a restarted fixture process. browser:home-settings-persistence is required with the Home dashboard cases. Exact-candidate evidence is pending; compare the full mapped View/navigation field matrix, section reset behavior, and persistence in an actual native app relaunch."
+        "note": "The Home customization fixture checks saved section visibility/order, Quick Access visibility/order, legacy v3 file preservation, and a restarted fixture process. File-conflict fixtures cover persisted Ask/Rename/Skip/Overwrite selection and the browser transfer behavior after restart. browser:home-settings-persistence is required with the Home dashboard cases. Exact-candidate evidence is pending; compare the full mapped View/navigation field matrix, section reset behavior, and persistence in an actual native app relaunch. Focused file-presentation fixtures pass 23 scenarios plus the initial listing on macOS in the isolated exact candidate; the evidence artifact is /private/tmp/iyeris-browser-prefs-20261129/candidate/target/e2e/app-browser-file-preferences--artifact.json and the pinned app binary SHA-256 is d01fb03267eec4a95c5909f110d8a0a417739428b624d338f0a2dd6261d20009. Main integrated rerun and Windows/Linux runs remain required."
       },
       "inputMethods": [
         {
@@ -2141,17 +2292,15 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:full-app-310-redesign",
-            "suite:selection-and-sort"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:full-app-310-redesign", "suite:selection-and-sort"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-settings-view-preview-bottom-reachable-1200",
+            "browser:browser-settings-search-preview-bottom-enter-activates",
+            "browser:browser-settings-view-preview-bottom-reachable-800",
             "browser:settings-panel-controls",
             "browser:settings-primary-shortcut",
             "browser:home-settings-persistence",
@@ -2159,35 +2308,50 @@
             "browser:compact-toolbar-520",
             "browser:checksum-settings-default-and-properties",
             "browser:checksum-settings-per-file-override",
-            "browser:checksum-settings-narrow-discoverability"
+            "browser:checksum-settings-narrow-discoverability",
+            "browser:browser-file-conflict-behavior-default-ask",
+            "browser:browser-file-conflict-behavior-ask-persist",
+            "browser:browser-file-conflict-behavior-copy-rename",
+            "browser:browser-file-conflict-behavior-copy-skip",
+            "browser:browser-file-conflict-behavior-copy-overwrite",
+            "browser:browser-file-conflict-behavior-move-skip",
+            "browser:browser-file-conflict-behavior-move-overwrite-undo",
+            "browser:browser-file-preferences-settings-default",
+            "browser:browser-file-preferences-modified-local-date-sort",
+            "browser:browser-file-preferences-modified-local-date-right-pane",
+            "browser:browser-file-preferences-modified-properties-detail",
+            "browser:browser-file-preferences-modified-hover-detail",
+            "browser:browser-file-preferences-modified-locale-list",
+            "browser:browser-file-preferences-modified-locale-contextual-month",
+            "browser:browser-file-preferences-modified-locale-short-fallback",
+            "browser:browser-file-preferences-modified-locale-icu4x-fallback",
+            "browser:browser-file-preferences-modified-locale-properties",
+            "browser:browser-file-preferences-modified-locale-hover",
+            "browser:browser-file-preferences-modified-locale-quicklook",
+            "browser:browser-file-preferences-extensions-hidden-list",
+            "browser:browser-file-preferences-extensions-hidden-grid",
+            "browser:browser-file-preferences-extensions-hidden-columns",
+            "browser:browser-file-preferences-extensions-hidden-right-pane",
+            "browser:browser-file-preferences-extensions-rename-original-name",
+            "browser:browser-file-preferences-extensions-toggle-persist-restart",
+            "browser:browser-file-preferences-extensions-toggle-show",
+            "browser:browser-file-preferences-checkbox-selection-marks",
+            "browser:browser-file-preferences-checkbox-hidden-preserves-selection",
+            "browser:browser-file-preferences-checkbox-grid-selection",
+            "browser:browser-file-preferences-checkbox-setting-persist-restart"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
-          "scenarios": [
-            "step:settings-roundtrip",
-            "step:settings-v4-import"
-          ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "scenarios": ["step:settings-roundtrip", "step:settings-v4-import"],
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "settings-field-matrix",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Compare each inventoried View/navigation setting one at a time, including reset and restart persistence, tab state, Home sections, density and widths."
         }
       ],
@@ -2228,21 +2392,15 @@
         },
         {
           "path": "src/rendererSettingsUi.ts",
-          "symbols": [
-            "createSettingsUiController"
-          ]
+          "symbols": ["createSettingsUiController"]
         },
         {
           "path": "src/rendererSettingsMappings.ts",
-          "symbols": [
-            "TOGGLE_MAPPINGS"
-          ]
+          "symbols": ["TOGGLE_MAPPINGS"]
         },
         {
           "path": "src/rendererIndexer.ts",
-          "symbols": [
-            "createIndexerController"
-          ]
+          "symbols": ["createIndexerController"]
         }
       ],
       "v4Equivalent": {
@@ -2276,17 +2434,14 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:tabs-and-navigation",
-            "suite:search"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:tabs-and-navigation", "suite:search"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-tour-future-profile-preserves-cache",
+            "browser:browser-tour-malformed-profile-preserves-cache",
             "browser:settings-panel-controls",
             "browser:search-recursive-results",
             "browser:search-contents-match",
@@ -2305,34 +2460,27 @@
             "browser:indexer-compact-keyboard-scroll",
             "browser:indexer-large-text-short-window"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
           "scenarios": [
+            "step:lifecycle-malformed-v4-load",
+            "step:lifecycle-unsupported-v4-load",
+            "step:lifecycle-explicit-disable-clears-cache",
+            "step:lifecycle-missing-settings-defaults",
             "step:lifecycle-startup",
+            "step:launch-local-file-uri",
             "step:settings-roundtrip",
             "step:search"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-startup-data",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify autostart, update/relaunch, import/export/clear and indexing scope/progress using isolated profiles on every supported OS."
         }
       ],
@@ -2373,15 +2521,23 @@
         },
         {
           "path": "src/rendererSettingsUi.ts",
-          "symbols": [
-            "createSettingsUiController"
-          ]
+          "symbols": ["createSettingsUiController"]
+        },
+        {
+          "path": "src/rendererExternalLinks.ts",
+          "symbols": ["createExternalLinksController"]
+        },
+        {
+          "path": "src/rendererSupportUi.ts",
+          "symbols": ["createSupportUiController"]
+        },
+        {
+          "path": "src/renderer.ts",
+          "symbols": ["loadSettings"]
         },
         {
           "path": "src/rendererUpdateActions.ts",
-          "symbols": [
-            "createUpdateActionsController"
-          ]
+          "symbols": ["createUpdateActionsController"]
         }
       ],
       "v4Equivalent": {
@@ -2414,33 +2570,32 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:full-app-310-redesign"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:full-app-310-redesign"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-desktop-menu-preference-restart",
+            "browser:browser-settings-categories-about-version",
+            "browser:browser-settings-cross-category-search-enter",
+            "browser:browser-settings-search-category-filter-keyboard-results",
+            "browser:browser-settings-search-clear-escape",
+            "browser:browser-settings-search-empty",
+            "browser:browser-settings-search-result-count-restart",
+            "browser:browser-settings-search-selects-second-match",
+            "browser:browser-settings-search-visible-label",
+            "browser:browser-settings-search-alias-dotfiles",
+            "browser:browser-settings-search-alias-vcs",
             "browser:settings-panel-controls"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-diagnostics-admin",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify logs/diagnostics export, update/relaunch, full-disk access, native integration, admin prompts and truthful unsupported states per host."
         }
       ],
@@ -2477,27 +2632,19 @@
       "v3EntryPoints": [
         {
           "path": "src/shortcuts.ts",
-          "symbols": [
-            "SHORTCUT_DEFINITIONS"
-          ]
+          "symbols": ["SHORTCUT_DEFINITIONS"]
         },
         {
           "path": "src/rendererShortcutsEngine.ts",
-          "symbols": [
-            "createShortcutEngineController"
-          ]
+          "symbols": ["createShortcutEngineController"]
         },
         {
           "path": "src/rendererCommandPalette.ts",
-          "symbols": [
-            "createCommandPaletteController"
-          ]
+          "symbols": ["createCommandPaletteController"]
         },
         {
           "path": "src/rendererShortcutsUi.ts",
-          "symbols": [
-            "createShortcutsUiController"
-          ]
+          "symbols": ["createShortcutsUiController"]
         }
       ],
       "v4Equivalent": {
@@ -2530,12 +2677,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:command-palette-and-bookmarks"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:command-palette-and-bookmarks"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -2594,21 +2737,13 @@
             "browser:global-search-home-palette-visible",
             "browser:global-search-home-palette-activate"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-shortcuts",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify all inventoried shortcut IDs, renamed equivalents, fixed bindings, palette reachability and text editing on native hosts."
         }
       ],
@@ -2644,40 +2779,36 @@
       "expectedOutcome": "Toasts and modals announce actionable results and restore focus; tour/support/update actions, shell integration, autostart and native dialogs work when supported and clearly explain unavailability otherwise.",
       "v3EntryPoints": [
         {
+          "path": "src-tauri/src/main.rs",
+          "symbols": ["first_open_path_arg"]
+        },
+        {
+          "path": "src/rendererControllerWiring.ts",
+          "symbols": ["onNativeOpenPath"]
+        },
+        {
           "path": "src/rendererToasts.ts",
-          "symbols": [
-            "createToastManager"
-          ]
+          "symbols": ["createToastManager"]
         },
         {
           "path": "src/rendererModals.ts",
-          "symbols": [
-            "activateModal"
-          ]
+          "symbols": ["activateModal"]
         },
         {
           "path": "src/rendererGitStatus.ts",
-          "symbols": [
-            "createGitStatusController"
-          ]
+          "symbols": ["createGitStatusController"]
         },
         {
           "path": "src/rendererZoom.ts",
-          "symbols": [
-            "createZoomController"
-          ]
+          "symbols": ["createZoomController"]
         },
         {
           "path": "src/tour.ts",
-          "symbols": [
-            "createTourController"
-          ]
+          "symbols": ["createTourController"]
         },
         {
           "path": "src/rendererUpdateActions.ts",
-          "symbols": [
-            "createUpdateActionsController"
-          ]
+          "symbols": ["createUpdateActionsController"]
         }
       ],
       "v4Equivalent": {
@@ -2710,17 +2841,34 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:full-app-310-redesign",
-            "suite:visual-uplift"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:full-app-310-redesign", "suite:visual-uplift"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
           "scenarios": [
+            "browser:browser-desktop-menu-new-folder-owner",
+            "browser:browser-desktop-menu-view-go-owner",
+            "browser:browser-desktop-menu-tools-command-palette-owner",
+            "browser:browser-desktop-menu-help-shortcuts-owner",
+            "browser:browser-desktop-menu-text-edit-shortcut",
+            "browser:browser-desktop-menu-disabled-keeps-browser-shortcuts",
+            "browser:browser-tour-close-pointer-keeps-incomplete",
+            "browser:browser-tour-close-keyboard-keeps-incomplete",
+            "browser:browser-tour-preview-anchor-wide",
+            "browser:browser-tour-preview-anchor-narrow",
+            "browser:browser-tour-address-path-control-anchor",
+            "browser:browser-tour-escape-keeps-incomplete",
+            "browser:browser-tour-finish-and-restart",
+            "browser:browser-tour-first-launch-prompt",
+            "browser:browser-tour-first-launch-skip-persistence",
+            "browser:browser-tour-keyboard-navigation",
+            "browser:browser-tour-missing-target-centers-fallback",
+            "browser:browser-tour-narrow-bounds",
+            "browser:browser-tour-replay-escape-keeps-incomplete",
+            "browser:browser-tour-replay-from-about",
+            "browser:browser-tour-space-skip-keyboard",
+            "browser:browser-tour-v3-flag-migration",
             "browser:shell-appearance",
             "browser:browser-zoom-baseline-1200",
             "browser:browser-zoom-baseline-800",
@@ -2747,22 +2895,14 @@
             "browser:browser-zoom-home-palette",
             "browser:browser-zoom-right-pane"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "native-desktop-integration",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
-          "reason": "Exercise real OS dialogs, shell integration, share/open-with/terminal, autostart, native menus, notifications, update/relaunch, focus return and assistive technology."
+          "hosts": ["macos", "windows", "linux"],
+          "reason": "Exercise real OS dialogs, shell integration, share/open-with/terminal, autostart, notifications, update/relaunch, focus return and assistive technology. With two windows open, activate native menus from each window and verify the affected file or window. Verify tray Show, primary-click hide and restore, Quit and profile-lock release, and reachable startup if tray creation fails. On macOS verify Dock hide and restore."
         }
       ],
       "inventoryCoverage": {
@@ -2798,15 +2938,11 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererOperationQueue.ts",
-          "symbols": [
-            "createOperationQueueController"
-          ]
+          "symbols": ["createOperationQueueController"]
         },
         {
           "path": "src/rendererModals.ts",
-          "symbols": [
-            "activateModal"
-          ]
+          "symbols": ["activateModal"]
         },
         {
           "path": "src/renderer.ts",
@@ -2844,13 +2980,8 @@
       "evidence": [
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:operations-and-modals",
-            "suite:operation-queue-lifetime"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:operations-and-modals", "suite:operation-queue-lifetime"],
+          "requiredHosts": ["macos"]
         },
         {
           "runner": "v4-headless",
@@ -2861,11 +2992,7 @@
             "browser:file-conflict",
             "browser:batch-rename-undo"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v4-core",
@@ -2878,21 +3005,13 @@
             "step:undo-copy",
             "step:redo-copy"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         }
       ],
       "manualGates": [
         {
           "id": "restart-recovery",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Verify interruption/restart recovery and actual permission/disk failures with safe fixture files on each native OS."
         }
       ],
@@ -2929,9 +3048,7 @@
       "v3EntryPoints": [
         {
           "path": "src/rendererGitStatus.ts",
-          "symbols": [
-            "createGitStatusController"
-          ]
+          "symbols": ["createGitStatusController"]
         },
         {
           "path": "src/index.html",
@@ -2977,30 +3094,18 @@
             "browser:browser-git-status-stale-navigation",
             "browser:browser-git-status-watcher-external-change"
           ],
-          "requiredHosts": [
-            "macos",
-            "windows",
-            "linux"
-          ]
+          "requiredHosts": ["macos", "windows", "linux"]
         },
         {
           "runner": "v3-reference",
-          "scenarios": [
-            "suite:full-app-310-redesign"
-          ],
-          "requiredHosts": [
-            "macos"
-          ]
+          "scenarios": ["suite:full-app-310-redesign"],
+          "requiredHosts": ["macos"]
         }
       ],
       "manualGates": [
         {
           "id": "git-fixture",
-          "hosts": [
-            "macos",
-            "windows",
-            "linux"
-          ],
+          "hosts": ["macos", "windows", "linux"],
           "reason": "Use a local repository fixture to verify status refresh, tracked/untracked configuration, path isolation, missing Git and permission errors."
         }
       ],
@@ -3282,7 +3387,7 @@
       "dialog|button|close-licenses-btn|": "settings-advanced-about",
       "dialog|button|shortcuts-close|": "commands-keyboard",
       "dialog|button|close-shortcuts-btn|": "commands-keyboard",
-      "other|button|heart-button|": "navigation-sidebar-bookmarks",
+      "other|button|heart-button|": "settings-advanced-about",
       "dialog|button|quicklook-close|": "preview",
       "dialog|button|quicklook-open|": "preview",
       "other|button|more-undo-btn|": "recovery-cancellation-undo",
@@ -3724,6 +3829,82 @@
     "candidateBinding": "The capture command runs the approved runner and binds its passing scenario records to the exact current candidate source fingerprint, artifact digest, and actual host.",
     "historicalArtifactsCount": false
   },
+  "dynamicInputMappings": {
+    "home.customization-checkbox-action": {
+      "kind": "dynamic-data-action",
+      "sourcePath": "src/home.ts",
+      "expression": "${item.action}",
+      "finiteSourcePath": "src/home.ts",
+      "finiteSourceSymbol": "HOME_QUICK_ACCESS_ITEMS",
+      "values": [
+        "userhome",
+        "desktop",
+        "documents",
+        "downloads",
+        "music",
+        "videos",
+        "browse",
+        "trash"
+      ],
+      "workflowByValue": {
+        "userhome": "home-quick-access-drives",
+        "desktop": "home-quick-access-drives",
+        "documents": "home-quick-access-drives",
+        "downloads": "home-quick-access-drives",
+        "music": "home-quick-access-drives",
+        "videos": "home-quick-access-drives",
+        "browse": "home-quick-access-drives",
+        "trash": "home-quick-access-drives"
+      },
+      "behaviorEvidenceRequired": true,
+      "evidenceLimit": "The finite Home action catalog classifies the generated checkbox values only; workflow runner and host evidence remains required."
+    },
+    "sidebar.quick-access-action": {
+      "kind": "dynamic-data-action",
+      "sourcePath": "src/rendererSidebar.ts",
+      "expression": "item.action",
+      "finiteSourcePath": "src/home.ts",
+      "finiteSourceSymbol": "HOME_QUICK_ACCESS_ITEMS",
+      "values": [
+        "userhome",
+        "desktop",
+        "documents",
+        "downloads",
+        "music",
+        "videos",
+        "browse",
+        "trash"
+      ],
+      "workflowByValue": {
+        "userhome": "home-quick-access-drives",
+        "desktop": "home-quick-access-drives",
+        "documents": "home-quick-access-drives",
+        "downloads": "home-quick-access-drives",
+        "music": "home-quick-access-drives",
+        "videos": "home-quick-access-drives",
+        "browse": "home-quick-access-drives",
+        "trash": "home-quick-access-drives"
+      },
+      "behaviorEvidenceRequired": true,
+      "evidenceLimit": "The finite Sidebar action catalog classifies generated action attributes only; keyboard, destination, persistence, and host evidence remains required."
+    },
+    "tauri.file-operation-command": {
+      "kind": "dynamic-renderer-invocation",
+      "sourcePath": "src/tauri-api.ts",
+      "expression": "command",
+      "finiteSourcePath": "src/tauri-api.ts",
+      "finiteSourceSymbol": "runFileOperationWithConflictResolution command parameter",
+      "values": ["copy_items", "move_items", "elevated_copy_batch", "elevated_move_batch"],
+      "workflowByValue": {
+        "copy_items": "file-operations",
+        "move_items": "file-operations",
+        "elevated_copy_batch": "clipboard-drag-drop-queue",
+        "elevated_move_batch": "clipboard-drag-drop-queue"
+      },
+      "behaviorEvidenceRequired": true,
+      "evidenceLimit": "The TypeScript literal command union classifies the dynamic invoke argument only; file bytes, conflicts, elevation, cancellation, and host behavior remain subject to their workflow evidence."
+    }
+  },
   "unresolvedInputs": {
     "unkeyedControlCounts": {
       "settings": 13,
@@ -3732,37 +3913,14 @@
       "dialog": 6,
       "other": 28
     },
-    "dynamicDataActionOccurrences": [
-      {
-        "value": null,
-        "expression": "${item.action}",
-        "tag": "input",
-        "id": null,
-        "role": null,
-        "context": "other",
-        "syntax": "markup-attribute",
-        "source": {
-          "path": "src/home.ts",
-          "line": 936,
-          "column": 9
-        }
-      },
-      {
-        "value": null,
-        "expression": "item.action",
-        "tag": null,
-        "id": null,
-        "role": null,
-        "context": "sidebar",
-        "syntax": "dataset.action dynamic assignment",
-        "source": {
-          "path": "src/rendererSidebar.ts",
-          "line": 63
-        }
-      }
+    "dynamicDataActionOccurrences": [],
+    "dynamicRendererInvocationCount": 0,
+    "classifiedDynamicInputIds": [
+      "home.customization-checkbox-action",
+      "sidebar.quick-access-action",
+      "tauri.file-operation-command"
     ],
-    "dynamicRendererInvocationCount": 1,
-    "note": "These entries cannot be assigned to an exact stable input key by the current static parser; each remains open until classified and exercised.",
+    "note": "The three finite generated inputs are source-classified through dynamicInputMappings. A changed expression, finite value set, or workflow mapping remains open; static classification does not prove behavior, and each mapped workflow's runner/host evidence remains required.",
     "status": "open"
   },
   "candidateOnlyInputs": {
@@ -3775,11 +3933,66 @@
       "undo",
       "redo",
       "toggle-hidden-files",
+      "zoom-in",
+      "zoom-out",
+      "zoom-reset",
       "properties",
       "focus-address-bar",
-      "toggle-preview-panel"
+      "global-search",
+      "new-window",
+      "delete-permanently"
     ],
-    "note": "New v4 inputs do not establish v3 parity by themselves; each requires explicit review/mapping and behavior evidence.",
+    "paletteSourceReview": [
+      {
+        "ids": ["close-tab", "next-tab", "prev-tab", "restore-closed-tab", "new-window"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "tabs-windows"
+      },
+      {
+        "ids": ["undo", "redo"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "recovery-cancellation-undo"
+      },
+      {
+        "ids": ["toggle-hidden-files"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "views-selection-layout"
+      },
+      {
+        "ids": ["zoom-in", "zoom-out", "zoom-reset"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "feedback-desktop-integration"
+      },
+      {
+        "ids": ["properties"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "properties-utility"
+      },
+      {
+        "ids": ["focus-address-bar"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "navigation-sidebar-bookmarks"
+      },
+      {
+        "ids": ["global-search"],
+        "v3Source": "src/shortcuts.ts#SHORTCUT_DEFINITIONS",
+        "v3Input": "same shortcut id",
+        "workflow": "search-index"
+      },
+      {
+        "ids": ["delete-permanently"],
+        "v3Source": "src/renderer.ts#deleteSelected",
+        "v3Input": "permanent deletion with confirmation",
+        "workflow": "file-operations"
+      }
+    ],
+    "note": "The v4 palette adds entry points for these existing v3 operations. The review records their source and owning workflow. Host-specific behavior evidence remains required.",
     "status": "open"
   }
 }

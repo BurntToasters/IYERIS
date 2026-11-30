@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.7, "type": "move", "key": "entry-z-early.txt" },
+    { "t": 2.2, "type": "mark", "name": "done" }
+  ]
+}

@@ -5,6 +5,7 @@
 // 4. Requested viewport is wrong, the grid is unusable, or a tile leaves the shell bounds.
 // 5. The app changes matched files; snapshot the workspace around each isolated fixture run.
 // 6. Captures are absent or wrong-sized; capture PNGs without claiming pixel similarity.
+// 7. Oversized default tiles push visible files onto extra rows in the matched workspace.
 
 const workspace = 'isolated-home/Workspace';
 const longName =
@@ -31,8 +32,8 @@ const entryRoles = Object.fromEntries(entryKeys.map((key) => [key, 'grid-cell'])
 const entryBounds = entryKeys.map((key) => ({
   key,
   container: 'file-grid-viewport',
-  minWidth: 132,
-  minHeight: 136,
+  minWidth: 92,
+  minHeight: 88,
   fullyContained: true,
 }));
 const expectedFiles = [
@@ -76,6 +77,16 @@ function referenceCase(width, height, script) {
       },
     ],
     orderedItems: entryKeys,
+    renderedElementGeometry: {
+      same: width === 800
+        ? [
+            { keys: entryKeys.slice(0, 5), axes: ['y'] },
+            { keys: entryKeys.slice(5), axes: ['y'] },
+            { keys: [entryKeys[0], entryKeys[5]], axes: ['x'] },
+            { keys: [entryKeys[1], entryKeys[6]], axes: ['x'] },
+          ]
+        : [{ keys: entryKeys, axes: ['y'] }],
+    },
     boundsWithin: [
       {
         key: 'browser-toolbar',

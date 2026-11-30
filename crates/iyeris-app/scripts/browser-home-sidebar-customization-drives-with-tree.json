@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.9, "type": "scroll", "key": "sidebar-content", "dy": -500, "dur": 0.3 },
+    { "t": 1.6, "type": "tap", "key": "sidebar-section-toggle-drives" },
+    { "t": 3.4, "type": "mark", "name": "done" }
+  ]
+}

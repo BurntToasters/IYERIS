@@ -41,6 +41,9 @@ pub struct StartupReport {
     /// The import outcomes, or `None` when the import failed; the failure is
     /// logged and the next launch retries it.
     pub import: Option<ImportReport>,
+    /// Whether the current v4 settings file was unreadable. Hosts must avoid
+    /// persisting launch acknowledgements against fallback settings.
+    pub settings_load_failed: bool,
 }
 
 /// Runs startup and returns the settings import report.
@@ -122,7 +125,13 @@ pub fn startup_with_settings(paths: Arc<dyn PathProvider>) -> (StartupReport, Se
         log::debug!("[Setup] File indexer disabled by settings");
     }
     log::info!("[Setup] App setup complete");
-    (StartupReport { import }, settings)
+    (
+        StartupReport {
+            import,
+            settings_load_failed,
+        },
+        settings,
+    )
 }
 
 /// Mirrors v3 `RunEvent::ExitRequested`: stop any index build and drop every

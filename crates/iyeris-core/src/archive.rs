@@ -112,6 +112,7 @@ enum ArchiveOutputPolicy {
 #[derive(Clone, Copy)]
 enum ExtractionDestinationPolicy {
     ReuseOrCreate,
+    ReuseExisting,
     CreateNew,
 }
 
@@ -542,6 +543,25 @@ fn prepare_extraction_destination(dest: &Path) -> Result<(PathBuf, bool), String
         )
     })?;
     Ok((canonical, preexisted))
+}
+
+fn prepare_existing_extraction_destination(dest: &Path) -> Result<(PathBuf, bool), String> {
+    let metadata = fs::symlink_metadata(dest).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => {
+            "Choose an existing real folder before enabling reuse.".to_owned()
+        }
+        _ => format!("Cannot inspect extraction folder: {error}"),
+    })?;
+    if metadata.file_type().is_symlink() {
+        return Err("Refusing to extract into a symbolic-link destination".to_owned());
+    }
+    if !metadata.is_dir() {
+        return Err("Extraction destination is not a directory".to_owned());
+    }
+    let canonical = dest
+        .canonicalize()
+        .map_err(|error| format!("Cannot canonicalize extraction destination: {error}"))?;
+    Ok((canonical, true))
 }
 
 fn ensure_compress_entry_depth(entry_name: &str) -> Result<(), String> {
@@ -1525,6 +1545,27 @@ pub async fn extract_archive(
     .map_err(CoreError::from)
 }
 
+/// Extracts only into an existing real directory. The final directory must
+/// already exist and must not be a symbolic link.
+pub async fn extract_archive_into_existing(
+    archive_path: String,
+    dest_path: String,
+    operation_id: Option<String>,
+    password: Option<String>,
+    events: Arc<dyn EventSink>,
+) -> Result<(), CoreError> {
+    extract_archive_inner(
+        archive_path,
+        dest_path,
+        operation_id,
+        password,
+        events,
+        ExtractionDestinationPolicy::ReuseExisting,
+    )
+    .await
+    .map_err(CoreError::from)
+}
+
 /// Extracts an archive into a new directory under an existing parent. The
 /// destination directory is created atomically and must not already exist.
 pub async fn extract_archive_new(
@@ -1555,134 +1596,143 @@ async fn extract_archive_inner(
     destination_policy: ExtractionDestinationPolicy,
 ) -> ArchiveResult<()> {
     log::debug!("[Archive] extract: {} -> {}", archive_path, dest_path);
-    let archive = crate::validate_existing_path(&archive_path, "Archive")?
-        .canonicalize()
-        .map_err(|e| format!("Cannot resolve archive path: {}", e))?;
-    let requested_dest = crate::validate_path(&dest_path, "Destination")?;
     let op_id = operation_id.unwrap_or_default();
     let cancellation = register_archive_operation(&op_id)?;
-    if is_cancelled(cancellation.as_ref()) {
-        ACTIVE_OPS.finish(&op_id, cancellation.as_ref());
-        return Err(ArchiveFailure::Cancelled);
-    }
-    let extract_password = nonempty_archive_password(password.as_deref()).map(str::to_owned);
-
-    let extract_op_id = op_id.clone();
-    let extract_cancellation = cancellation.clone();
-    let result = tokio::task::spawn_blocking(move || -> ArchiveResult<()> {
-        if is_cancelled(extract_cancellation.as_ref()) {
+    let result = async {
+        if is_cancelled(cancellation.as_ref()) {
             return Err(ArchiveFailure::Cancelled);
         }
-        // Preparing the destination is the security-sensitive create-new step
-        // (it rejects symlinks and canonicalizes the path). Serialize just that
-        // step, then release the global mutation lock so a long extraction does
-        // not block unrelated copy/move/undo work.
-        let (dest, dest_preexisted) = {
-            let _mutation_lock = crate::file_operations::mutation_lock()?;
+        let archive = crate::validate_existing_path(&archive_path, "Archive")?
+            .canonicalize()
+            .map_err(|e| format!("Cannot resolve archive path: {}", e))?;
+        let requested_dest = crate::validate_path(&dest_path, "Destination")?;
+        if is_cancelled(cancellation.as_ref()) {
+            return Err(ArchiveFailure::Cancelled);
+        }
+        let extract_password = nonempty_archive_password(password.as_deref()).map(str::to_owned);
+
+        let extract_op_id = op_id.clone();
+        let extract_cancellation = cancellation.clone();
+        let result = tokio::task::spawn_blocking(move || -> ArchiveResult<()> {
             if is_cancelled(extract_cancellation.as_ref()) {
                 return Err(ArchiveFailure::Cancelled);
             }
-            match destination_policy {
-                ExtractionDestinationPolicy::ReuseOrCreate => {
-                    let (dest, preexisted) = prepare_extraction_destination(&requested_dest)?;
-                    (dest, preexisted)
+            // Preparing the destination is the security-sensitive create-new step
+            // (it rejects symlinks and canonicalizes the path). Serialize just that
+            // step, then release the global mutation lock so a long extraction does
+            // not block unrelated copy/move/undo work.
+            let (dest, dest_preexisted) = {
+                let _mutation_lock = crate::file_operations::mutation_lock()?;
+                if is_cancelled(extract_cancellation.as_ref()) {
+                    return Err(ArchiveFailure::Cancelled);
                 }
-                ExtractionDestinationPolicy::CreateNew => {
-                    (create_extraction_destination_new(&requested_dest)?, false)
+                match destination_policy {
+                    ExtractionDestinationPolicy::ReuseOrCreate => {
+                        let (dest, preexisted) = prepare_extraction_destination(&requested_dest)?;
+                        (dest, preexisted)
+                    }
+                    ExtractionDestinationPolicy::ReuseExisting => {
+                        prepare_existing_extraction_destination(&requested_dest)?
+                    }
+                    ExtractionDestinationPolicy::CreateNew => {
+                        (create_extraction_destination_new(&requested_dest)?, false)
+                    }
                 }
-            }
-        };
-        if is_cancelled(extract_cancellation.as_ref()) {
-            cleanup_failed_new_destination_locked(&dest, dest_preexisted, false)?;
-            return Err(ArchiveFailure::Cancelled);
-        }
-        let kind = match resolve_extract_kind(&archive) {
-            Ok(kind) => kind,
-            Err(error) => {
+            };
+            if is_cancelled(extract_cancellation.as_ref()) {
                 cleanup_failed_new_destination_locked(&dest, dest_preexisted, false)?;
-                return Err(error.into());
+                return Err(ArchiveFailure::Cancelled);
             }
-        };
-        let extraction_result = match kind {
-            ArchiveExtractKind::TarXz => extract_tar_xz(
-                &archive,
-                &dest,
-                &extract_op_id,
-                &*events,
-                extract_cancellation.as_ref(),
-                extract_password.as_deref(),
-            ),
-            ArchiveExtractKind::TarGz => extract_tar_gz(
-                &archive,
-                &dest,
-                &extract_op_id,
-                &*events,
-                extract_cancellation.as_ref(),
-                extract_password.as_deref(),
-            ),
-            ArchiveExtractKind::TarBz2 => extract_tar_bz2(
-                &archive,
-                &dest,
-                &extract_op_id,
-                &*events,
-                extract_cancellation.as_ref(),
-                extract_password.as_deref(),
-            ),
-            ArchiveExtractKind::Zip => extract_zip(
-                &archive,
-                &dest,
-                &extract_op_id,
-                &*events,
-                extract_cancellation.as_ref(),
-                extract_password.as_deref(),
-            ),
-            ArchiveExtractKind::Tar => extract_tar(
-                &archive,
-                &dest,
-                &extract_op_id,
-                &*events,
-                extract_cancellation.as_ref(),
-                extract_password.as_deref(),
-            ),
-            ArchiveExtractKind::SevenZ => extract_7z(
-                &archive,
-                &dest,
-                &extract_op_id,
-                &*events,
-                extract_cancellation.as_ref(),
-                extract_password.as_deref(),
-            ),
-            ArchiveExtractKind::GzipSingle => {
-                if extract_password.is_some() {
-                    Err("Password-protected .gz files are not supported".into())
-                } else {
-                    extract_gzip_single(&archive, &dest, extract_cancellation.as_ref())
+            let kind = match resolve_extract_kind(&archive) {
+                Ok(kind) => kind,
+                Err(error) => {
+                    cleanup_failed_new_destination_locked(&dest, dest_preexisted, false)?;
+                    return Err(error.into());
                 }
-            }
-            ArchiveExtractKind::XzSingle => {
-                if extract_password.is_some() {
-                    Err("Password-protected .xz files are not supported".into())
-                } else {
-                    extract_xz_single(&archive, &dest, extract_cancellation.as_ref())
+            };
+            let extraction_result = match kind {
+                ArchiveExtractKind::TarXz => extract_tar_xz(
+                    &archive,
+                    &dest,
+                    &extract_op_id,
+                    &*events,
+                    extract_cancellation.as_ref(),
+                    extract_password.as_deref(),
+                ),
+                ArchiveExtractKind::TarGz => extract_tar_gz(
+                    &archive,
+                    &dest,
+                    &extract_op_id,
+                    &*events,
+                    extract_cancellation.as_ref(),
+                    extract_password.as_deref(),
+                ),
+                ArchiveExtractKind::TarBz2 => extract_tar_bz2(
+                    &archive,
+                    &dest,
+                    &extract_op_id,
+                    &*events,
+                    extract_cancellation.as_ref(),
+                    extract_password.as_deref(),
+                ),
+                ArchiveExtractKind::Zip => extract_zip(
+                    &archive,
+                    &dest,
+                    &extract_op_id,
+                    &*events,
+                    extract_cancellation.as_ref(),
+                    extract_password.as_deref(),
+                ),
+                ArchiveExtractKind::Tar => extract_tar(
+                    &archive,
+                    &dest,
+                    &extract_op_id,
+                    &*events,
+                    extract_cancellation.as_ref(),
+                    extract_password.as_deref(),
+                ),
+                ArchiveExtractKind::SevenZ => extract_7z(
+                    &archive,
+                    &dest,
+                    &extract_op_id,
+                    &*events,
+                    extract_cancellation.as_ref(),
+                    extract_password.as_deref(),
+                ),
+                ArchiveExtractKind::GzipSingle => {
+                    if extract_password.is_some() {
+                        Err("Password-protected .gz files are not supported".into())
+                    } else {
+                        extract_gzip_single(&archive, &dest, extract_cancellation.as_ref())
+                    }
                 }
+                ArchiveExtractKind::XzSingle => {
+                    if extract_password.is_some() {
+                        Err("Password-protected .xz files are not supported".into())
+                    } else {
+                        extract_xz_single(&archive, &dest, extract_cancellation.as_ref())
+                    }
+                }
+            };
+            if let Err(error) = cleanup_failed_new_destination_locked(
+                &dest,
+                dest_preexisted,
+                extraction_result.is_ok(),
+            ) {
+                log::warn!(
+                    "[Archive] failed to clean up failed extraction destination {}: {}",
+                    dest.display(),
+                    error
+                );
             }
-        };
-        if let Err(error) =
-            cleanup_failed_new_destination_locked(&dest, dest_preexisted, extraction_result.is_ok())
-        {
-            log::warn!(
-                "[Archive] failed to clean up failed extraction destination {}: {}",
-                dest.display(),
-                error
-            );
-        }
-        extraction_result
-    })
+            extraction_result
+        })
+        .await;
+        result.map_err(|error| ArchiveFailure::Message(error.to_string()))?
+    }
     .await;
-
     ACTIVE_OPS.finish(&op_id, cancellation.as_ref());
-
-    result.map_err(|error| ArchiveFailure::Message(error.to_string()))?
+    result
 }
 
 fn create_extraction_destination_new(dest: &Path) -> ArchiveResult<PathBuf> {

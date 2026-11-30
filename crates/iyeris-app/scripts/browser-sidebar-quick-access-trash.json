@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "sidebar-quick-access-trash" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

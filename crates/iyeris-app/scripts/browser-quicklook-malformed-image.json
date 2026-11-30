@@ -1,0 +1,24 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "type": "secondary-click",
+      "key": "entry-malformed.png"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "context-quicklook"
+    },
+    {
+      "t": 4.5,
+      "type": "mark",
+      "name": "done"
+    },
+    {
+      "t": 4.5,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-Project" },
+    { "t": 2.0, "type": "mark", "name": "done" }
+  ]
+}

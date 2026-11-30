@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.7, "type": "scroll", "key": "file-list-viewport", "dy": -10000, "dur": 0.25 },
+    { "t": 1.5, "type": "scroll", "key": "file-list-viewport", "dy": 10000, "dur": 0.25 },
+    { "t": 2.4, "type": "key", "name": "Tab" },
+    { "t": 3.1, "type": "key", "name": "Enter" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

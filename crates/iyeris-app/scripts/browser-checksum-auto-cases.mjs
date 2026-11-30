@@ -322,6 +322,22 @@ export default [
         equals: `SHA-256: ${SHA256_UNDER_LIMIT_REPLACEMENT}`,
       },
     ],
+    operationQueueContract: {
+      visible: true,
+      rows: [
+        {
+          nameIncludes: ['SHA-256 checksum', 'auto-under-limit.bin'],
+          status: 'Failed',
+          errorIncludes: 'The selected file changed while its checksum was calculated.',
+          absentActions: ['retry', 'cancel'],
+        },
+        {
+          nameIncludes: ['SHA-256 checksum', 'auto-under-limit.bin'],
+          status: 'Done',
+          requiredActions: ['remove'],
+        },
+      ],
+    },
     checksumAudit: expectedAudit({
       automatic_requests: 2,
       changed_file_invalidations: 1,

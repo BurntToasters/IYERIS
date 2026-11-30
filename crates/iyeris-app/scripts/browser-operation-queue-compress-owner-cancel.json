@@ -1,0 +1,16 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-archive-cancel.bin" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 3.5, "type": "tap", "key": "archive-format-zip" },
+    { "t": 3.8, "type": "tap", "key": "archive-name" },
+    { "t": 3.9, "type": "key", "name": "a", "cmd": true },
+    { "t": 4.0, "type": "type", "text": "Cancelled.zip", "every": 0.01 },
+    { "t": 4.3, "type": "scroll", "key": "archive-create-controls", "dy": -100, "dur": 0.35 },
+    { "t": 4.9, "type": "tap", "key": "archive-compression-level-9" },
+    { "t": 5.6, "type": "tap", "key": "archive-create-submit" },
+    { "t": 6.5, "type": "tap", "key": "archive-cancel" },
+    { "t": 9.0, "type": "mark", "name": "done" }
+  ]
+}

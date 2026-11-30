@@ -7,8 +7,95 @@
 // 6. Back/Forward, Go Home, or a saved Home tab loses the synthetic route across navigation or restart.
 // 7. Home setting changes fail to persist in home-settings.v4.json, overwrite unrelated settings, or alter v3 data.
 // 8. Selecting a Home row triggers a file action on the synthetic URI or leaves selection tied to a stale route.
+// 9. Labels repeat path leaves or marks lack distinct, accessible, theme-aware meanings.
+// 10. Cards fail to wrap, clip compact or large text, or lose focus, ordering or navigation.
+// 11. Same-name bookmarks omit distinguishing locations, paths, or destinations at narrow widths.
+
+const quickAccessLabels = {
+  downloads: 'Downloads',
+  documents: 'Documents',
+  userhome: 'Home Folder',
+  desktop: 'Desktop',
+  pictures: 'Pictures',
+  music: 'Music',
+  videos: 'Videos',
+};
+const quickAccessIds = Object.keys(quickAccessLabels);
+const quickAccessPresentationKeys = quickAccessIds.flatMap((id) => [
+  `home-quick-access-${id}`,
+]);
+const quickAccessRenderedKeys = quickAccessIds.flatMap((id) => [
+  `home-quick-access-icon-${id}`,
+  `home-quick-access-label-${id}`,
+]);
+const quickAccessPresentationRoles = Object.fromEntries(
+  quickAccessIds.map((id) => [`home-quick-access-${id}`, 'button'])
+);
+const quickAccessPresentationLabels = quickAccessIds.map((id) => ({
+  key: `home-quick-access-${id}`,
+  equals: `Open ${quickAccessLabels[id]} folder`,
+}));
+const quickAccessCardsVisibleWithin = quickAccessIds.map((id) => ({
+  key: `home-quick-access-${id}`,
+  container: 'home-quick-access-cards',
+  fullyVisible: true,
+}));
 
 const homeDashboardCases = [
+  {
+    name: 'home-quick-access-card-presentation-standard',
+    fixtureName: 'home-quick-access-card-presentation-standard',
+    script: 'browser-home-quick-access-card-presentation.json',
+    captureAtSize: '800x900',
+    addressValueEquals: 'Home',
+    requiredKeys: ['home-dashboard', 'home-quick-access-cards', ...quickAccessPresentationKeys],
+    requiredElementKeys: quickAccessRenderedKeys,
+    roles: quickAccessPresentationRoles,
+    labelsEqual: quickAccessPresentationLabels,
+    visibleWithin: quickAccessCardsVisibleWithin,
+  },
+  {
+    name: 'home-quick-access-card-presentation-wide',
+    fixtureName: 'home-quick-access-card-presentation-wide',
+    script: 'browser-home-quick-access-card-presentation.json',
+    captureAtSize: '1200x800',
+    addressValueEquals: 'Home',
+    requiredKeys: ['home-dashboard', 'home-quick-access-cards', ...quickAccessPresentationKeys],
+    requiredElementKeys: quickAccessRenderedKeys,
+    roles: quickAccessPresentationRoles,
+    labelsEqual: quickAccessPresentationLabels,
+    visibleWithin: quickAccessCardsVisibleWithin,
+  },
+  {
+    name: 'home-quick-access-card-presentation-narrow-large-text',
+    fixtureName: 'home-quick-access-card-presentation-narrow-large-text',
+    script: 'browser-home-quick-access-card-presentation.json',
+    settingsBeforeRun: { largeText: true },
+    captureAtSize: '520x900',
+    addressValueEquals: 'Home',
+    requiredKeys: ['home-dashboard', 'home-quick-access-cards', ...quickAccessPresentationKeys],
+    requiredElementKeys: quickAccessRenderedKeys,
+    roles: quickAccessPresentationRoles,
+    labelsEqual: quickAccessPresentationLabels,
+    visibleWithin: quickAccessCardsVisibleWithin,
+    boundsWithinViewport: [
+      'home-quick-access-downloads',
+      'home-quick-access-documents',
+    ],
+  },
+  {
+    name: 'home-quick-access-card-presentation-compact',
+    fixtureName: 'home-quick-access-card-presentation-compact',
+    script: 'browser-home-quick-access-card-compact.json',
+    captureAtSize: '800x900',
+    addressValueEquals: 'Home',
+    requiredKeys: ['home-dashboard', 'home-quick-access-cards', ...quickAccessPresentationKeys],
+    requiredElementKeys: quickAccessRenderedKeys,
+    roles: quickAccessPresentationRoles,
+    labelsEqual: quickAccessPresentationLabels,
+    visibleWithin: quickAccessCardsVisibleWithin,
+    homeSettingsValues: { compactCards: true },
+  },
   {
     name: 'home-dashboard',
     script: 'fixture:home-dashboard.json',
@@ -183,6 +270,68 @@ const homeDashboardCases = [
       ],
       sectionOrder: ['recents', 'quick-access', 'bookmarks', 'drives'],
       pinnedRecents: [],
+    },
+  },
+  {
+    name: 'browser-home-bookmark-locations-presentation',
+    fixtureName: 'home-bookmark-locations',
+    script: 'home-bookmark-locations-presentation.json',
+    captureAtSize: '760x900',
+    addressValueEquals: 'Home',
+    requiredKeys: ['home-dashboard', 'home-bookmarks', 'home-bookmark-items', 'home-bookmark-0', 'home-bookmark-1'],
+    boundsWithinViewport: ['home-bookmark-0', 'home-bookmark-1'],
+    visibleWithin: [
+      { key: 'home-bookmark-0', container: 'home-bookmark-items' },
+      { key: 'home-bookmark-1', container: 'home-bookmark-items' },
+    ],
+    renderedTextEqual: [
+      { key: 'home-bookmark-location-0', equals: 'in Projects/2025' },
+      { key: 'home-bookmark-location-1', equals: 'in Personal/2025' },
+    ],
+    labelsInclude: [
+      {
+        key: 'home-bookmark-0',
+        includes: ['Reports', '<fixture-root>/isolated-home/Documents/Projects/2025/Reports'],
+      },
+      {
+        key: 'home-bookmark-1',
+        includes: ['Reports', '<fixture-root>/isolated-home/Downloads/Personal/2025/Reports'],
+      },
+    ],
+    settingsBeforeRun: {
+      startupPath: 'iyeris://home',
+      bookmarks: [
+        '<fixture-root>/isolated-home/Documents/Projects/2025/Reports',
+        '<fixture-root>/isolated-home/Downloads/Personal/2025/Reports',
+      ],
+    },
+  },
+  {
+    name: 'browser-home-bookmark-locations-client-navigation',
+    fixtureName: 'home-bookmark-locations',
+    script: 'home-bookmark-locations-client.json',
+    addressValueEquals: '<fixture-root>/isolated-home/Documents/Projects/2025/Reports',
+    present: ['entry-client-only.txt'],
+    settingsBeforeRun: {
+      startupPath: 'iyeris://home',
+      bookmarks: [
+        '<fixture-root>/isolated-home/Documents/Projects/2025/Reports',
+        '<fixture-root>/isolated-home/Downloads/Personal/2025/Reports',
+      ],
+    },
+  },
+  {
+    name: 'browser-home-bookmark-locations-archive-navigation',
+    fixtureName: 'home-bookmark-locations',
+    script: 'home-bookmark-locations-archive.json',
+    addressValueEquals: '<fixture-root>/isolated-home/Downloads/Personal/2025/Reports',
+    present: ['entry-archive-only.txt'],
+    settingsBeforeRun: {
+      startupPath: 'iyeris://home',
+      bookmarks: [
+        '<fixture-root>/isolated-home/Documents/Projects/2025/Reports',
+        '<fixture-root>/isolated-home/Downloads/Personal/2025/Reports',
+      ],
     },
   },
 ];

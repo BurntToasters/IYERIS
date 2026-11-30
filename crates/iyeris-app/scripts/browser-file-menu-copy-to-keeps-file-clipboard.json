@@ -6,7 +6,7 @@
     { "t": 3.0, "type": "tap", "key": "context-copy-to" },
     { "t": 4.3, "type": "tap", "key": "destination-picker-folder-0" },
     { "t": 4.8, "type": "tap", "key": "destination-picker-confirm" },
-    { "t": 7.6, "type": "tap", "key": "location-downloads" },
+    { "t": 7.6, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 8.4, "type": "tap", "key": "file-more-actions" },
     { "t": 8.8, "type": "tap", "key": "file-paste" },
     { "t": 11.6, "type": "mark", "name": "done" }

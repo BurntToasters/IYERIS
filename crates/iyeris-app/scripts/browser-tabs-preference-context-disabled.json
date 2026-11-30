@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.9, "type": "secondary-click", "key": "entry-Project" },
+    { "t": 1.8, "type": "mark", "name": "done" }
+  ]
+}

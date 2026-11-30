@@ -28,7 +28,11 @@ pub(crate) struct ColumnEntry {
     pub(crate) path: String,
     pub(crate) is_directory: bool,
     pub(crate) is_symlink: bool,
+    pub(crate) is_broken_symlink: bool,
+    pub(crate) is_app_bundle: bool,
     pub(crate) size: u64,
+    pub(crate) modified: f64,
+    pub(crate) kind: String,
 }
 
 impl From<&FileItem> for ColumnEntry {
@@ -38,7 +42,21 @@ impl From<&FileItem> for ColumnEntry {
             path: item.path.clone(),
             is_directory: item.is_directory,
             is_symlink: item.is_symlink,
+            is_broken_symlink: item.is_broken_symlink,
+            is_app_bundle: item.is_app_bundle,
             size: item.size,
+            modified: item.modified,
+            kind: if item.is_app_bundle || item.is_desktop_entry {
+                "Application".to_owned()
+            } else if item.is_shortcut {
+                "Shortcut".to_owned()
+            } else if item.is_directory {
+                "Folder".to_owned()
+            } else if item.extension.is_empty() {
+                "File".to_owned()
+            } else {
+                format!("{} file", item.extension.to_ascii_uppercase())
+            },
         }
     }
 }
@@ -412,12 +430,14 @@ pub(crate) fn view(state: &BrowserState, theme: &Theme) -> El {
         .key("column-view")
         .role("list")
         .label("Column View")
+        .focusable(true)
         .w_full()
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
         .fill(theme.bg)
-        .scroll_x();
+        .scroll_x()
+        .on_scroll_offset(state.hover_card_scroll_handler());
     for index in 0..state.column_view.panes.len() {
         columns = columns.child(pane(state, index, theme));
     }
@@ -425,6 +445,7 @@ pub(crate) fn view(state: &BrowserState, theme: &Theme) -> El {
         columns = columns.child(
             text("Open a folder to browse columns")
                 .key("column-empty-view")
+                .focusable(true)
                 .font(type_::BODY)
                 .color(theme.text_secondary),
         );
@@ -467,6 +488,7 @@ fn pane(state: &BrowserState, pane_index: usize, theme: &Theme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .on_scroll_offset(state.hover_card_scroll_handler())
         .child(
             col()
                 .key(format!("column-items-{role}"))
@@ -564,6 +586,7 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
     let expanded = pane.expanded_path.as_deref() == Some(entry.path.as_str());
     let column_role = state.column_view.pane_role(pane_index);
     let kind = if is_directory { "Folder" } else { "File" };
+    let hover_kind = entry.kind.clone();
     let label = if is_directory {
         format!("{}, {kind}", entry.name)
     } else {
@@ -575,6 +598,53 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
     };
     let name = entry.name.clone();
     let key = state.column_view.entry_key(pane_index, entry_index);
+    let checkbox_path = path.clone();
+    let display_name = crate::shell::display_file_name(
+        &entry.name,
+        entry.is_directory,
+        state.settings.show_file_extensions,
+    );
+    let mark = if is_directory {
+        rune::icon(
+            crate::shell_folder_icon_picker::folder_icon(
+                &state.settings.folder_icons,
+                &entry.path,
+                !entry.is_broken_symlink && !entry.is_app_bundle,
+            ),
+            16.0,
+        )
+        .key(format!("folder-icon-entry-glyph-{key}"))
+        .color(if selected || expanded {
+            theme.knob
+        } else {
+            theme.text_secondary
+        })
+        .a11y_hidden()
+    } else {
+        text("▱")
+            .font(type_::LABEL)
+            .color(if selected || expanded {
+                theme.knob
+            } else {
+                theme.text_secondary
+            })
+            .a11y_hidden()
+    };
+    let hover_target = crate::shell_view::hover_card::target(
+        state,
+        crate::shell_view::hover_card::HoverCardEntry {
+            anchor_key: key.clone(),
+            path: path.clone(),
+            name: name.clone(),
+            size: entry.size,
+            modified: entry.modified,
+            is_directory,
+            kind: hover_kind,
+            pane: ActivePane::Left,
+            owner_path: pane_path_snapshot.clone(),
+        },
+    );
+    let drag_anchor_key = key.clone();
     let status_badge = shell_chrome::git_status_badge(
         state,
         format!("git-status-column-{column_role}-entry-{}", entry.name),
@@ -583,7 +653,7 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
         theme,
     );
     let mut row = row()
-        .key(key)
+        .key(key.clone())
         .role("option")
         .label(label)
         .focusable(true)
@@ -601,9 +671,12 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
             theme.bg
         })
         .on_press_tx(move |state: &mut BrowserState, _tx: &mut Tx| {
+            state.clear_hover_card();
             state.select_column_entry(pane_index, path.clone(), is_directory);
         })
+        .on_key(crate::shell::handle_file_entry_key)
         .on_secondary_press(move |state: &mut BrowserState, _, _| {
+            state.clear_hover_card();
             state.show_context_menu_for_item(context_path.clone());
         })
         .on_double_press_tx(move |state: &mut BrowserState, _| {
@@ -611,18 +684,20 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
                 state.open_item(open_path.clone(), false, is_symlink);
             }
         })
+        .child(crate::shell_view::selection_checkbox(
+            state,
+            selected,
+            format!("file-checkbox-{key}"),
+            name.clone(),
+            checkbox_path,
+            ActivePane::Left,
+            theme,
+        ))
+        .child(mark)
         .child(
-            text(if is_directory { "▰" } else { "▱" })
-                .font(type_::LABEL)
-                .color(if selected || expanded {
-                    theme.knob
-                } else {
-                    theme.text_secondary
-                })
-                .a11y_hidden(),
-        )
-        .child(
-            text(name)
+            text(display_name.clone())
+                .key(format!("column-name-{key}"))
+                .label(display_name)
                 .font(shell_chrome::body_style(state))
                 .color(if selected || expanded {
                     theme.knob
@@ -645,7 +720,8 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
     } else {
         el()
     });
-    let row = file_drop::drag_source(row, ActivePane::Left, drag_path);
+    let row = crate::shell_view::hover_card::attach(row, hover_target);
+    let row = file_drop::drag_source(row, ActivePane::Left, drag_path, drag_anchor_key);
     file_drop::entry_target(
         row,
         state,

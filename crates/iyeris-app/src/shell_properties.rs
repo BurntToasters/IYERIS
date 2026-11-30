@@ -24,6 +24,11 @@ use rune::Waker;
 #[path = "shell_properties_controls.rs"]
 pub(crate) mod controls;
 
+pub(crate) struct ChecksumOutcome {
+    pub(crate) operation_id: String,
+    pub(crate) result: Result<(), CoreError>,
+}
+
 struct PropertiesCompletion {
     generation: u64,
     owner_path: String,
@@ -87,6 +92,7 @@ pub(crate) struct PropertiesState {
     pane: ActivePane,
     listing_revision: u64,
     pub(crate) item_path: String,
+    pub(crate) checksum_outcome: Option<ChecksumOutcome>,
     checksum_operation_id: Option<String>,
     checksum_copy_operation_id: Option<String>,
     fixture_clipboard: Option<String>,
@@ -121,6 +127,7 @@ impl PropertiesState {
             listing_revision: 0,
             item_path: String::new(),
             checksum_operation_id: None,
+            checksum_outcome: None,
             checksum_copy_operation_id: None,
             fixture_clipboard: None,
             fixture_clipboard_only,
@@ -326,6 +333,8 @@ impl PropertiesState {
         self.checksum_copy_message.clear();
         self.fixture_clipboard = None;
         let sender = self.sender.clone();
+        let fixture_delay =
+            crate::shell_inspector_checksum::fixture_checksum_delay(self.fixture_clipboard_only);
         tokio::spawn(async move {
             let result = file_operations::calculate_checksum(
                 item_path.clone(),
@@ -343,6 +352,9 @@ impl PropertiesState {
                         CoreError::Message(format!("{algorithm_label} result was missing"))
                     })
             });
+            if !fixture_delay.is_zero() {
+                tokio::time::sleep(fixture_delay).await;
+            }
             if let (Ok(()), Some(waker)) = (
                 sender.send(Completion::Checksum(ChecksumCompletion {
                     generation,
@@ -474,19 +486,26 @@ impl PropertiesState {
                     self.checksum_cancel_requested = false;
                     self.checksum_operation_id = None;
                     let algorithm_label = controls::algorithm_label(&completion.algorithm);
-                    match completion.result {
+                    let result = match completion.result {
                         Ok(checksum) => {
                             self.checksum = Some(checksum);
                             self.checksum_message = format!("{algorithm_label} calculated.");
+                            Ok(())
                         }
                         Err(CoreError::Cancelled) => {
                             self.checksum_message =
                                 format!("{algorithm_label} calculation cancelled.");
+                            Err(CoreError::Cancelled)
                         }
                         Err(error) => {
                             self.checksum_message = format!("{algorithm_label} failed: {error}");
+                            Err(error)
                         }
-                    }
+                    };
+                    self.checksum_outcome = Some(ChecksumOutcome {
+                        operation_id: completion.operation_id,
+                        result,
+                    });
                     changed = true;
                 }
                 Completion::ChecksumCopy(completion)

@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "move",
+      "x": 500,
+      "y": 232
+    },
+    {
+      "t": 2.2,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

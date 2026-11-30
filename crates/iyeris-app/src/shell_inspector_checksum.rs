@@ -24,7 +24,7 @@ use iyeris_core::settings_v4::{ActivePane, ChecksumAlgorithm};
 use rune::Waker;
 use serde_json::json;
 
-use crate::shell_properties::controls;
+use crate::shell_properties::{ChecksumOutcome, controls};
 
 const AUTOMATIC_CHECKSUM_MAX_BYTES: u64 = 10 * 1024 * 1024;
 const FIXTURE_CHECKSUM_DELAY_ENV: &str = "IYERIS_FIXTURE_CHECKSUM_DELAY_MS";
@@ -90,9 +90,7 @@ struct FileFingerprint {
     #[cfg(unix)]
     changed_nanoseconds: i64,
     #[cfg(windows)]
-    volume_serial_number: Option<u32>,
-    #[cfg(windows)]
-    file_index: Option<u64>,
+    identity: file_operations::MutationIdentity,
 }
 
 impl FileFingerprint {
@@ -116,10 +114,7 @@ impl FileFingerprint {
         };
 
         #[cfg(windows)]
-        let (volume_serial_number, file_index) = {
-            use std::os::windows::fs::MetadataExt;
-            (metadata.volume_serial_number(), metadata.file_index())
-        };
+        let identity = iyeris_core::native_windows::capture_mutation_identity(path, &metadata)?;
 
         Ok(Self {
             size: metadata.len(),
@@ -134,9 +129,7 @@ impl FileFingerprint {
             #[cfg(unix)]
             changed_nanoseconds,
             #[cfg(windows)]
-            volume_serial_number,
-            #[cfg(windows)]
-            file_index,
+            identity,
         })
     }
 }
@@ -229,6 +222,7 @@ pub(crate) struct InspectorChecksumState {
     pub(crate) result: Option<String>,
     pub(crate) status: String,
     pub(crate) loading: bool,
+    pub(crate) outcome: Option<ChecksumOutcome>,
     pub(crate) cancel_requested: bool,
     pub(crate) copy_loading: bool,
     pub(crate) copy_status: String,
@@ -266,6 +260,7 @@ impl InspectorChecksumState {
             result: None,
             status: String::new(),
             loading: false,
+            outcome: None,
             cancel_requested: false,
             copy_loading: false,
             copy_status: String::new(),
@@ -703,7 +698,7 @@ impl InspectorChecksumState {
                     self.operation_id = None;
                     self.operation_source = None;
                     let label = controls::algorithm_label(&completion.algorithm);
-                    match (&completion.before, &completion.after) {
+                    let result = match (&completion.before, &completion.after) {
                         (Ok(before), Ok(after)) => {
                             if before != after {
                                 self.mark_file_changed(
@@ -712,6 +707,10 @@ impl InspectorChecksumState {
                                     "The selected file changed while its checksum was calculated."
                                         .into(),
                                 );
+                                self.outcome = Some(ChecksumOutcome {
+                                    operation_id: completion.operation_id,
+                                    result: Err(CoreError::Message(self.status.clone())),
+                                });
                                 changed = true;
                                 continue;
                             }
@@ -745,12 +744,15 @@ impl InspectorChecksumState {
                                             algorithm: self.algorithm.clone(),
                                         });
                                     }
+                                    Ok(())
                                 }
                                 Err(CoreError::Cancelled) => {
                                     self.status = format!("{label} calculation cancelled.");
+                                    Err(CoreError::Cancelled)
                                 }
                                 Err(error) => {
                                     self.status = format!("{label} failed: {error}");
+                                    Err(error)
                                 }
                             }
                         }
@@ -759,12 +761,23 @@ impl InspectorChecksumState {
                             match completion.result {
                                 Err(CoreError::Cancelled) => {
                                     self.status = format!("{label} calculation cancelled.");
+                                    Err(CoreError::Cancelled)
                                 }
-                                Err(error) => self.status = format!("{label} failed: {error}"),
-                                Ok(_) => self.status = format!("{label} failed: {error}"),
+                                Err(error) => {
+                                    self.status = format!("{label} failed: {error}");
+                                    Err(error)
+                                }
+                                Ok(_) => {
+                                    self.status = format!("{label} failed: {error}");
+                                    Err(CoreError::Message(error.clone()))
+                                }
                             }
                         }
-                    }
+                    };
+                    self.outcome = Some(ChecksumOutcome {
+                        operation_id: completion.operation_id,
+                        result,
+                    });
                     changed = true;
                 }
                 Completion::Copy(completion)
@@ -897,7 +910,7 @@ impl Drop for InspectorChecksumState {
     }
 }
 
-fn fixture_checksum_delay(fixture_clipboard_only: bool) -> Duration {
+pub(crate) fn fixture_checksum_delay(fixture_clipboard_only: bool) -> Duration {
     if !fixture_clipboard_only {
         return Duration::ZERO;
     }

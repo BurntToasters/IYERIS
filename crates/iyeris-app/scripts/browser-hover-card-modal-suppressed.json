@@ -1,0 +1,28 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "tap",
+      "key": "entry-hover-card-alpha.txt"
+    },
+    {
+      "t": 1.1,
+      "type": "key",
+      "name": " "
+    },
+    {
+      "t": 1.4,
+      "type": "move",
+      "key": "quicklook-dialog"
+    },
+    {
+      "t": 2.7,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

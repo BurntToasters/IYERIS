@@ -16,6 +16,8 @@ const specPath = path.join(scriptDirectory, 'native-window-fixture.json');
 const e2eDirectory = path.join(repositoryRoot, 'target/e2e');
 const helperPath = path.join(e2eDirectory, 'native-window-host');
 const artifactArgument = process.argv.find((argument) => argument.startsWith('--artifact='));
+const appBinaryArgument = process.argv.find((argument) => argument.startsWith('--app-binary='));
+const tabsStateOnly = process.argv.includes('--tabs-state-only');
 const runStamp = new Date().toISOString().replace(/[:.]/g, '-');
 const artifactPath = artifactArgument
   ? path.resolve(artifactArgument.slice('--artifact='.length))
@@ -49,6 +51,8 @@ let nativeFocusGateStatus = 'not-run';
 let nativeFocusGateReason = null;
 let nativeCloseGateStatus = 'pending';
 let nativeCloseGateReason = null;
+let tabsStateStatus = 'not-run';
+const tabsStatePhases = [];
 
 function record(id, details = {}) {
   events.push({ id, at: new Date().toISOString(), ...details });
@@ -82,12 +86,16 @@ function buildInputs() {
     throw new Error(`cargo metadata returned invalid JSON: ${error.message}`);
   }
   if (typeof targetDirectory !== 'string' || targetDirectory.length === 0) throw new Error('cargo metadata omitted target_directory');
-  appBinaryPath = path.join(targetDirectory, 'release/iyeris-app');
-  const build = runSync('cargo', ['build', '--release', '--locked', '-p', 'iyeris-app'], {
-    stdio: 'inherit',
-    timeout: 15 * 60 * 1000,
-  });
-  if (build.status !== 0) throw new Error(`cargo build failed with ${build.status ?? build.signal}`);
+  appBinaryPath = appBinaryArgument
+    ? path.resolve(appBinaryArgument.slice('--app-binary='.length))
+    : path.join(targetDirectory, 'release/iyeris-app');
+  if (!appBinaryArgument) {
+    const build = runSync('cargo', ['build', '--release', '--locked', '-j', '1', '-p', 'iyeris-app'], {
+      stdio: 'inherit',
+      timeout: 15 * 60 * 1000,
+    });
+    if (build.status !== 0) throw new Error(`cargo build failed with ${build.status ?? build.signal}`);
+  }
   if (!fs.statSync(appBinaryPath).isFile()) throw new Error(`App binary is not a regular file: ${appBinaryPath}`);
 
   fs.mkdirSync(path.dirname(helperPath), { recursive: true });
@@ -118,6 +126,9 @@ function buildInputs() {
     'crates/iyeris-app/src/main.rs',
     'crates/iyeris-app/src/shell.rs',
     'crates/iyeris-app/src/shell_windows.rs',
+    'crates/iyeris-app/src/shell_view.rs',
+    'crates/iyeris-app/src/shell_chrome.rs',
+    'crates/iyeris-app/src/shell_settings.rs',
     'crates/iyeris-app/src/shell_shortcuts.rs',
     'crates/iyeris-app/src/shell_command_palette.rs',
     'crates/iyeris-core/src/settings_v4.rs',
@@ -155,6 +166,38 @@ function prepareFixture() {
     startupPath: path.join(fixtureRoot, 'isolated-home', 'A'),
     viewMode: 'grid',
     showHiddenFiles: true,
+    ...(tabsStateOnly ? {
+      enableTabs: true,
+      tabState: {
+        activeTabId: 'tab-2',
+        tabs: [
+          {
+            id: 'tab-1',
+            path: path.join(fixtureRoot, 'isolated-home', 'A'),
+            history: [path.join(fixtureRoot, 'isolated-home', 'A')],
+            historyIndex: 0,
+            selectedItems: [path.join(fixtureRoot, 'isolated-home', 'A', 'A.txt')],
+            scrollPosition: 0,
+          },
+          {
+            id: 'tab-2',
+            path: path.join(fixtureRoot, 'isolated-home', 'A'),
+            history: [
+              path.join(fixtureRoot, 'isolated-home', 'A'),
+              path.join(fixtureRoot, 'isolated-home', 'C'),
+            ],
+            historyIndex: 0,
+            selectedItems: [],
+            scrollPosition: 0,
+          },
+        ],
+      },
+      dualPaneEnabled: true,
+      dualPanePath: path.join(fixtureRoot, 'isolated-home', 'B'),
+      activePane: 'left',
+    } : {}),
+    previewPanelWidth: 260,
+    inspectorWidth: 280,
     enableIndexer: false,
     shortcuts: { 'new-window': ['Meta', 'Shift', 'O'] },
   };
@@ -411,6 +454,14 @@ async function waitFixtureEvent(predicate, description, timeoutMs = 12_000, allo
   return waitUntil(() => fixtureEvents.find(predicate), description, timeoutMs, allowExited);
 }
 
+async function waitFixtureEventAfter(startIndex, predicate, description, timeoutMs = 12_000) {
+  return waitUntil(
+    () => fixtureEvents.slice(startIndex).find(predicate),
+    description,
+    timeoutMs
+  );
+}
+
 async function command(op, windowKey, fields = {}, options = {}) {
   if (!fixtureModeConfirmed) throw new Error('fixture mode is not confirmed; refusing to write control.jsonl');
   const id = `fixture-${++commandSequence}`;
@@ -431,6 +482,11 @@ async function command(op, windowKey, fields = {}, options = {}) {
     path: ack.path ?? null,
     native: ack.native ?? null,
     bookmarks: ack.settings?.bookmarks ?? null,
+    enableTabs: ack.settings?.enableTabs ?? null,
+    startupPath: ack.settings?.startupPath ?? null,
+    dualPanePath: ack.settings?.dualPanePath ?? null,
+    activePane: ack.settings?.activePane ?? null,
+    tabState: ack.settings?.tabState ?? null,
     hiddenQuickAccessItems: ack.home_settings?.hiddenQuickAccessItems ?? null,
   });
   return ack;
@@ -439,6 +495,28 @@ async function command(op, windowKey, fields = {}, options = {}) {
 function assertArray(actual, expected, description) {
   if (!Array.isArray(actual) || JSON.stringify(actual) !== JSON.stringify(expected)) {
     throw new Error(`${description} is ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
+  }
+}
+
+function tabStateProjection(value) {
+  return {
+    activeTabId: value?.activeTabId ?? null,
+    tabs: (value?.tabs ?? []).map((tab) => ({
+      id: tab.id,
+      path: tab.path,
+      history: tab.history,
+      historyIndex: tab.historyIndex,
+      selectedItems: tab.selectedItems ?? [],
+      scrollPosition: tab.scrollPosition ?? 0,
+    })),
+  };
+}
+
+function assertTabStateEqual(actual, expected, description) {
+  const actualState = tabStateProjection(actual);
+  const expectedState = tabStateProjection(expected);
+  if (JSON.stringify(actualState) !== JSON.stringify(expectedState)) {
+    throw new Error(`${description} is ${JSON.stringify(actualState)}, expected ${JSON.stringify(expectedState)}`);
   }
 }
 
@@ -510,12 +588,14 @@ function nextWindowKey() {
 async function openWithShortcut(pid, sourceKey, expectedPath, method, expectedPreferences = null) {
   const expectedKey = nextWindowKey();
   const before = liveKeys();
+  const eventStart = fixtureEvents.length;
   const ack = await command('key', sourceKey, {
     key: 'o',
     mods: { meta: true, shift: true },
   });
   if (ack.status !== 'accepted') throw new Error(`remapped Meta+Shift+O on ${sourceKey} was ${ack.status}`);
-  const created = await waitFixtureEvent(
+  const created = await waitFixtureEventAfter(
+    eventStart,
     (event) => event.event === 'created' && event.window_key === expectedKey && event.live === true,
     `${method} creation of ${expectedKey}`
   );
@@ -524,7 +604,8 @@ async function openWithShortcut(pid, sourceKey, expectedPath, method, expectedPr
   }
   const expectedKeys = [...before, expectedKey].sort();
   const native = await waitNative(pid, expectedKeys);
-  const state = await waitFixtureEvent(
+  const state = await waitFixtureEventAfter(
+    eventStart,
     (event) => event.event === 'state' && event.window_key === expectedKey && event.live === true,
     `${expectedKey} initial state`
   );
@@ -868,6 +949,28 @@ async function runNativeLifecycle(appPath) {
   assertPreferenceSnapshot(preferenceAck, { hiddenQuickAccessItems: hiddenHomeItems }, 'stale child Home list merge acknowledgement');
   assertArray(profileJson('home-settings.v4.json').hiddenQuickAccessItems, hiddenHomeItems, 'profile Home list after stale child edit');
   record('stale-child-home-list-edit', { windowKey: firstChild, hiddenQuickAccessItems: profileJson('home-settings.v4.json').hiddenQuickAccessItems });
+
+  preferenceAck = await command('preview_panel_width', 'main', { width: 400 });
+  assertPreferenceSnapshot(preferenceAck, { previewPanelWidth: 400 }, 'root Preview width action acknowledgement');
+  if (profileJson('settings.v4.json').previewPanelWidth !== 400) {
+    throw new Error('profile Preview width did not persist after root edit');
+  }
+  record('root-preview-width-edit', { windowKey: 'main', previewPanelWidth: profileJson('settings.v4.json').previewPanelWidth });
+
+  preferenceAck = await command('inspector_width', firstChild, { width: 360 });
+  assertPreferenceSnapshot(
+    preferenceAck,
+    { previewPanelWidth: 400, inspectorWidth: 360 },
+    'stale child Inspector width merge acknowledgement',
+  );
+  if (profileJson('settings.v4.json').previewPanelWidth !== 400 || profileJson('settings.v4.json').inspectorWidth !== 360) {
+    throw new Error('stale child Inspector width edit overwrote Preview width or failed to persist');
+  }
+  record('stale-child-inspector-width-edit', {
+    windowKey: firstChild,
+    previewPanelWidth: profileJson('settings.v4.json').previewPanelWidth,
+    inspectorWidth: profileJson('settings.v4.json').inspectorWidth,
+  });
   if (path.resolve(lastPathByKey.get('main')) !== path.resolve(rootPath) ||
       path.resolve(lastPathByKey.get(firstChild)) !== path.resolve(fixturePath('B'))) {
     throw new Error('shared preference edits changed a window path before opening the grandchild');
@@ -875,7 +978,12 @@ async function runNativeLifecycle(appPath) {
 
   await focusWindow(child.pid, 'main');
   await focusWindow(child.pid, firstChild);
-  const expectedPreferences = { bookmarks: bookmarksAB, hiddenQuickAccessItems: hiddenHomeItems };
+  const expectedPreferences = {
+    bookmarks: bookmarksAB,
+    hiddenQuickAccessItems: hiddenHomeItems,
+    previewPanelWidth: 400,
+    inspectorWidth: 360,
+  };
   const grandchild = await openWithShortcut(child.pid, firstChild, fixturePath('B'), 'child-of-child', expectedPreferences);
   const paletteChild = await openWithPalette(child.pid, grandchild, fixturePath('B'), 'new-window-palette', expectedPreferences);
   const navigationAfterChildren = Object.fromEntries(liveKeys().map((key) => [key, lastPathByKey.get(key)]));
@@ -954,6 +1062,11 @@ function checkSettingsPreserved() {
   for (const [key, expected] of Object.entries({ viewMode: 'grid', showHiddenFiles: true })) {
     if (settingsAfter[key] !== expected) throw new Error(`settings.${key} is ${JSON.stringify(settingsAfter[key])}, expected ${JSON.stringify(expected)}`);
   }
+  for (const [key, expected] of Object.entries({ previewPanelWidth: 400, inspectorWidth: 360 })) {
+    if (settingsAfter[key] !== expected) {
+      throw new Error(`settings.${key} is ${JSON.stringify(settingsAfter[key])}, expected ${expected}`);
+    }
+  }
   const expectedBookmarks = [fixturePath('A'), fixturePath('B')];
   assertArray(settingsAfter.bookmarks, expectedBookmarks, 'saved shared bookmarks');
   const shortcut = settingsAfter.shortcuts?.['new-window'];
@@ -967,6 +1080,8 @@ function checkSettingsPreserved() {
     viewMode: settingsAfter.viewMode,
     showHiddenFiles: settingsAfter.showHiddenFiles,
     newWindowShortcut: shortcut,
+    previewPanelWidth: settingsAfter.previewPanelWidth,
+    inspectorWidth: settingsAfter.inspectorWidth,
     bookmarks: settingsAfter.bookmarks,
     hiddenQuickAccessItems: homeSettings.hiddenQuickAccessItems,
     homeSettingsSchemaVersion: homeSettings.schemaVersion,
@@ -976,7 +1091,7 @@ function checkSettingsPreserved() {
 function writeArtifact(outcome, error = null) {
   const artifact = {
     schemaVersion: 1,
-    suite: 'iyeris-native-new-window-macos',
+    suite: tabsStateOnly ? 'iyeris-native-tabs-workspace-macos' : 'iyeris-native-new-window-macos',
     completedAt: new Date().toISOString(),
     iyerisGitHead,
     runeRevision,
@@ -993,6 +1108,8 @@ function writeArtifact(outcome, error = null) {
     fixtureRoot,
     fixtureModeConfirmed,
     nativeLifecycleStatus,
+    tabsStateStatus,
+    tabsStatePhases,
     nativeFocusGate: { status: nativeFocusGateStatus, reason: nativeFocusGateReason },
     nativeCloseGate: { status: nativeCloseGateStatus, reason: nativeCloseGateReason },
     appActivationGate,
@@ -1021,41 +1138,237 @@ function writeArtifact(outcome, error = null) {
   return artifact;
 }
 
+async function terminateFixtureProcess(phase) {
+  const processHandle = child;
+  if (!processHandle?.pid) throw new Error(`${phase} has no fixture app process to terminate`);
+  const pid = processHandle.pid;
+  let exit = childExit;
+  if (!exit) {
+    const exitPromise = new Promise((resolve) => {
+      processHandle.once('close', (code, signal) => resolve({ code, signal }));
+    });
+    processHandle.kill('SIGTERM');
+    exit = await Promise.race([exitPromise, delay(5_000).then(() => null)]);
+  }
+  if (!exit) {
+    processHandle.kill('SIGKILL');
+    exit = await Promise.race([
+      new Promise((resolve) => processHandle.once('close', (code, signal) => resolve({ code, signal }))),
+      delay(3_000).then(() => null),
+    ]);
+  }
+  if (!exit) throw new Error(`${phase} fixture process ${pid} did not exit after SIGTERM/SIGKILL`);
+  childExit = exit;
+  const snapshot = await waitNative(pid, [], 8_000, true);
+  const nativeWindows = assertNativeSet(snapshot, []);
+  for (const key of liveKeys()) liveByKey.set(key, false);
+  record('tabs-state-process-terminated', { phase, pid, exit, nativeWindows });
+  return { pid, exit, nativeWindows };
+}
+
+async function runTabsWorkspaceStatePhases(appPath) {
+  prepareFixture();
+  startApp(appPath);
+  await waitUntil(() => fixtureModeConfirmed, 'Tabs phase one fixture root confirmation');
+  const firstCreated = await waitFixtureEvent(
+    (event) => event.event === 'created' && event.window_key === 'main' && event.live === true,
+    'Tabs phase one root window creation',
+  );
+  const firstPid = child.pid;
+  await waitNative(firstPid, ['main']);
+
+  const firstChild = await openWithShortcut(
+    firstPid,
+    'main',
+    fixturePath('A'),
+    'tabs-state-child-window',
+  );
+  await navigate(firstPid, firstChild, fixturePath('B'));
+  const atomicPaneAck = await command('active_pane', 'main', { pane: 'right' });
+  const atomicSettings = profileJson('settings.v4.json');
+  if (atomicPaneAck.status !== 'accepted' || atomicSettings.activePane !== 'right' ||
+      path.resolve(atomicSettings.startupPath) !== path.resolve(fixturePath('A')) ||
+      path.resolve(atomicSettings.dualPanePath) !== path.resolve(fixturePath('B'))) {
+    throw new Error('enabled-tab workspace merge did not preserve one atomic root workspace snapshot');
+  }
+  assertTabStateEqual(atomicSettings.tabState, atomicPaneAck.settings?.tabState, 'Tabs atomic workspace snapshot');
+  const atomicActiveTab = atomicSettings.tabState.tabs.find(
+    (tab) => tab.id === atomicSettings.tabState.activeTabId,
+  );
+  if (path.resolve(atomicActiveTab?.path ?? '') !== path.resolve(fixturePath('A'))) {
+    throw new Error('enabled workspace paired the root active pane with the stale child tab path');
+  }
+  record('tabs-state-enabled-workspace-atomic', {
+    rootNativeId: Number(firstCreated.native),
+    childWindow: firstChild,
+    startupPath: atomicSettings.startupPath,
+    activePane: atomicSettings.activePane,
+    dualPanePath: atomicSettings.dualPanePath,
+    tabState: atomicSettings.tabState,
+  });
+
+  const mainLeftAck = await command('active_pane', 'main', { pane: 'left' });
+  if (mainLeftAck.status !== 'accepted') throw new Error('could not select the left pane to capture source tab state');
+  await navigate(firstPid, 'main', fixturePath('C'));
+  const sourceRightAck = await command('active_pane', 'main', { pane: 'right' });
+  if (sourceRightAck.status !== 'accepted') throw new Error('could not restore the right pane after source navigation');
+  const sourceSettings = profileJson('settings.v4.json');
+  const sourceTabState = JSON.parse(JSON.stringify(sourceSettings.tabState));
+  if (sourceSettings.activePane !== 'right' ||
+      path.resolve(sourceSettings.startupPath) !== path.resolve(fixturePath('C')) ||
+      path.resolve(sourceSettings.dualPanePath) !== path.resolve(fixturePath('B'))) {
+    throw new Error('source workspace did not retain distinct C and B pane paths before the stale write');
+  }
+
+  const disableAck = await command('tabs_enabled', 'main', { enabled: false });
+  if (disableAck.status !== 'accepted' || disableAck.settings?.enableTabs !== false) {
+    throw new Error(`root Tabs disable was ${disableAck.status}`);
+  }
+  const frozenWorkspace = profileJson('settings.v4.json');
+  if (frozenWorkspace.enableTabs !== false) throw new Error('root disable did not freeze Tabs');
+  await navigate(firstPid, firstChild, fixturePath('C'));
+  await navigate(firstPid, firstChild, fixturePath('B'));
+  await bookmarkCurrentWhenReady(firstChild);
+  await bookmarkCurrentWhenReady(firstChild);
+  const afterStaleWrite = profileJson('settings.v4.json');
+  if (afterStaleWrite.enableTabs !== false ||
+      path.resolve(afterStaleWrite.startupPath) !== path.resolve(frozenWorkspace.startupPath) ||
+      afterStaleWrite.activePane !== frozenWorkspace.activePane ||
+      path.resolve(afterStaleWrite.dualPanePath) !== path.resolve(frozenWorkspace.dualPanePath)) {
+    throw new Error('enabled stale child replaced the frozen disabled workspace after repeated writes');
+  }
+  assertTabStateEqual(afterStaleWrite.tabState, sourceTabState, 'Tabs state after stale enabled child writes');
+  assertArray(afterStaleWrite.bookmarks, [], 'bookmarks after reverted unrelated child writes');
+  tabsStatePhases.push({
+    id: 'enabled-atomic-and-stale-enabled-after-disable',
+    result: 'passed',
+    pid: firstPid,
+    rootNativeId: Number(firstCreated.native),
+    childWindow: firstChild,
+    sourceSettings,
+    frozenWorkspace,
+    settingsAfterStaleEnabledWrites: afterStaleWrite,
+    savedTabState: sourceTabState,
+  });
+  await terminateFixtureProcess('enabled-atomic-and-stale-enabled-after-disable');
+
+  nativeKeyById.clear();
+  liveByKey.clear();
+  lastPathByKey.clear();
+  fixtureModeConfirmed = false;
+  stdoutRemainder = '';
+  stderrRemainder = '';
+  childExit = null;
+  fs.writeFileSync(path.join(fixtureRoot, 'control.jsonl'), '');
+  const restartEventStart = fixtureEvents.length;
+  startApp(appPath);
+  await waitUntil(() => fixtureModeConfirmed, 'Tabs phase two fixture root confirmation');
+  const restartedCreated = await waitFixtureEventAfter(
+    restartEventStart,
+    (event) => event.event === 'created' && event.window_key === 'main' && event.live === true,
+    'Tabs phase two restarted root window creation',
+  );
+  const restartedState = await waitFixtureEventAfter(
+    restartEventStart,
+    (event) => event.event === 'state' && event.window_key === 'main' && event.live === true,
+    'Tabs phase two disabled startup state',
+  );
+  const restartedPid = child.pid;
+  await waitNative(restartedPid, ['main']);
+  if (path.resolve(restartedState.path) !== path.resolve(fixturePath('C')) ||
+      restartedState.settings?.enableTabs !== false ||
+      restartedState.settings?.activePane !== 'right' ||
+      path.resolve(restartedState.settings?.dualPanePath ?? '') !== path.resolve(fixturePath('B'))) {
+    throw new Error('Tabs restart did not use the disabled live path and preserved pane configuration');
+  }
+  assertTabStateEqual(restartedState.settings?.tabState, sourceTabState, 'Tabs state after disabled app restart');
+  const staleDisabledChild = await openWithShortcut(
+    restartedPid,
+    'main',
+    fixturePath('C'),
+    'tabs-disabled-stale-child',
+  );
+  const enableAck = await command('tabs_enabled', 'main', { enabled: true });
+  const restoredTab = sourceTabState.tabs.find((tab) => tab.id === sourceTabState.activeTabId);
+  if (enableAck.status !== 'accepted' || !restoredTab ||
+      enableAck.settings?.enableTabs !== true || path.resolve(enableAck.path) !== path.resolve(restoredTab.path) ||
+      enableAck.settings?.activePane !== 'right' ||
+      path.resolve(enableAck.settings?.dualPanePath ?? '') !== path.resolve(fixturePath('B'))) {
+    throw new Error('re-enabling Tabs after restart failed to restore the saved workspace and distinct pane');
+  }
+  assertTabStateEqual(enableAck.settings?.tabState, sourceTabState, 'Tabs state after disabled restart and re-enable');
+  const restoredWorkspace = profileJson('settings.v4.json');
+  await navigate(restartedPid, staleDisabledChild, fixturePath('B'));
+  await navigate(restartedPid, staleDisabledChild, fixturePath('C'));
+  const afterStaleDisabledWrites = profileJson('settings.v4.json');
+  if (afterStaleDisabledWrites.enableTabs !== true ||
+      path.resolve(afterStaleDisabledWrites.startupPath) !== path.resolve(restoredWorkspace.startupPath) ||
+      afterStaleDisabledWrites.activePane !== restoredWorkspace.activePane ||
+      path.resolve(afterStaleDisabledWrites.dualPanePath) !== path.resolve(restoredWorkspace.dualPanePath)) {
+    throw new Error('disabled stale child replaced the restored enabled workspace after repeated writes');
+  }
+  assertTabStateEqual(afterStaleDisabledWrites.tabState, sourceTabState, 'Tabs state after repeated stale disabled writes');
+  settingsAfter = profileJson('settings.v4.json');
+  tabsStateStatus = 'passed';
+  tabsStatePhases.push({
+    id: 'disabled-restart-reenable-and-stale-disabled-child',
+    result: 'passed',
+    pid: restartedPid,
+    rootNativeId: Number(restartedCreated.native),
+    startupState: restartedState.settings,
+    reenableAck: { path: enableAck.path, settings: enableAck.settings },
+    staleDisabledChild,
+    restoredWorkspace,
+    settingsAfterStaleDisabledWrites: afterStaleDisabledWrites,
+    settingsAfter,
+  });
+  await terminateFixtureProcess('disabled-restart-and-reenable');
+}
+
 async function main() {
   let result = 'failed';
   let failure = null;
   try {
     const appPath = buildInputs();
-    await runNativeLifecycle(appPath);
-    if (appActivationGate.status === 'failed' || axKeyboardFocusGate.status === 'failed' || nativeFocusGateStatus === 'failed') {
-      result = 'failed';
-      failure = [appActivationGate.reason, axKeyboardFocusGate.reason, nativeFocusGateReason].filter(Boolean).join('; ') || 'native focus/input gate failed';
-    } else if (
-      nativeLifecycleStatus === 'passed' &&
-      nativeFocusGateStatus === 'passed' &&
-      nativeCloseGateStatus === 'passed' &&
-      appActivationGate.status === 'passed' &&
-      axKeyboardFocusGate.status === 'passed'
-    ) {
+    if (tabsStateOnly) {
+      await runTabsWorkspaceStatePhases(appPath);
       result = 'passed';
-    } else if (nativeLifecycleStatus === 'passed' || nativeLifecycleStatus === 'partial') {
-      result = 'partial';
-      failure = `native lifecycle=${nativeLifecycleStatus}; native focus=${nativeFocusGateStatus}; native close=${nativeCloseGateStatus}; app activation=${appActivationGate.status}; AX keyboard/focus=${axKeyboardFocusGate.status}`;
     } else {
-      result = 'failed';
-      failure = [appActivationGate.reason, axKeyboardFocusGate.reason].filter(Boolean).join('; ') || 'native E2E failed';
+      await runNativeLifecycle(appPath);
+      if (appActivationGate.status === 'failed' || axKeyboardFocusGate.status === 'failed' || nativeFocusGateStatus === 'failed') {
+        result = 'failed';
+        failure = [appActivationGate.reason, axKeyboardFocusGate.reason, nativeFocusGateReason].filter(Boolean).join('; ') || 'native focus/input gate failed';
+      } else if (
+        nativeLifecycleStatus === 'passed' &&
+        nativeFocusGateStatus === 'passed' &&
+        nativeCloseGateStatus === 'passed' &&
+        appActivationGate.status === 'passed' &&
+        axKeyboardFocusGate.status === 'passed'
+      ) {
+        result = 'passed';
+      } else if (nativeLifecycleStatus === 'passed' || nativeLifecycleStatus === 'partial') {
+        result = 'partial';
+        failure = `native lifecycle=${nativeLifecycleStatus}; native focus=${nativeFocusGateStatus}; native close=${nativeCloseGateStatus}; app activation=${appActivationGate.status}; AX keyboard/focus=${axKeyboardFocusGate.status}`;
+      } else {
+        result = 'failed';
+        failure = [appActivationGate.reason, axKeyboardFocusGate.reason].filter(Boolean).join('; ') || 'native E2E failed';
+      }
     }
   } catch (error) {
     failure = error?.stack ?? String(error);
+    if (tabsStateOnly) tabsStateStatus = 'failed';
     failures.push(failure);
     if (child && !childExit) {
-      child.kill('SIGTERM');
-      await Promise.race([new Promise((resolve) => child.once('close', resolve)), delay(3_000)]);
+      try {
+        await terminateFixtureProcess('failed-fixture-cleanup');
+      } catch (cleanupError) {
+        failures.push(`fixture process cleanup failed: ${cleanupError.message}`);
+      }
     }
   }
   const artifact = writeArtifact(result, failure);
   if (result === 'passed') {
-    console.log(`Native New Window E2E passed; artifact at ${artifactPath}`);
+    console.log(`${tabsStateOnly ? 'Native Tabs workspace state phases' : 'Native New Window E2E'} passed; artifact at ${artifactPath}`);
     console.log(`Fixture retained at ${fixtureRoot}`);
     return 0;
   }

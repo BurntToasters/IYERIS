@@ -723,11 +723,11 @@ fn start_work(
     if let Some(queue_id) = request.queue_id.clone() {
         state.restart_operation_queue_owner(
             &queue_id,
-                OperationKind::Delete,
-                queue_name,
-                paths.len() as u64,
-                false,
-            );
+            OperationKind::Delete,
+            queue_name,
+            paths.len() as u64,
+            false,
+        );
     } else {
         request.queue_id = Some(state.start_operation_queue_owner(
             OperationKind::Delete,
@@ -1063,11 +1063,7 @@ fn finish_request(state: &mut BrowserState, request: DeleteRequest) {
                 .iter()
                 .find_map(|outcome| outcome.error.clone())
                 .unwrap_or_else(|| format!("Delete failed for {failures} item(s)"));
-            state.fail_operation_queue_owner(
-                queue_id,
-                error,
-                !state.delete.retry_paths.is_empty(),
-            );
+            state.fail_operation_queue_owner(queue_id, error, !state.delete.retry_paths.is_empty());
         } else {
             state.finish_operation_queue_owner(queue_id);
         }

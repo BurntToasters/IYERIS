@@ -3,11 +3,11 @@
     { "t": 0.8, "type": "tap", "key": "entry-transfer-first.txt" },
     { "t": 1.2, "type": "tap", "key": "file-more-actions" },
     { "t": 1.6, "type": "tap", "key": "file-copy" },
-    { "t": 2.0, "type": "tap", "key": "location-downloads" },
+    { "t": 2.0, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 2.4, "type": "tap", "key": "file-more-actions" },
     { "t": 2.8, "type": "tap", "key": "file-paste" },
-    { "t": 4.0, "type": "tap", "key": "operation-queue-collapse" },
-    { "t": 4.6, "type": "tap", "key": "file-cancel" },
-    { "t": 5.2, "type": "mark", "name": "done" }
+    { "t": 5.0, "type": "tap", "key": "file-cancel" },
+    { "t": 5.8, "type": "tap", "key": "operation-queue-collapse" },
+    { "t": 6.4, "type": "mark", "name": "done" }
   ]
 }

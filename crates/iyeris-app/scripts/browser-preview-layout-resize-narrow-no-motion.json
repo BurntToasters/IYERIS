@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 3.0, "type": "tap", "key": "preview-resize-grip" },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}

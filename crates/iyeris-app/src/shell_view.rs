@@ -17,6 +17,8 @@
 //!   accessible and vertically scrollable at 800x500 so existing checksum actions remain reachable.
 //! - Git query failures leak across paths, hide the real error behind color, or overwrite the
 //!   independent file-operation status; expose only the current-scope error in a compact status row.
+//! - Media decode/read failures bypass the media error surface; keep malformed and oversized
+//!   Preview/Quick Look inputs under their native status and alert keys.
 //! - Drag/drop: preserve selected-source identity and include an unselected dragged row; validate
 //!   captured tab/pane/path identity; reject file rows so drops do not fall through to backgrounds;
 //!   clear stale hover/spring-load state; keep default Move and modifier-selected Copy semantics.
@@ -24,14 +26,18 @@
 mod archive_preview;
 pub(crate) mod file_drop;
 mod filter_panel;
+pub(crate) mod hover_card;
+mod media_player;
 mod operation_queue;
+mod pdf_viewer;
+mod quicklook;
 mod saved_searches;
 
 use std::borrow::Cow;
 use std::path::Path;
 
 use iyeris_core::settings_v4::Theme as AppearanceTheme;
-use iyeris_core::settings_v4::{ActivePane, SortBy, SortOrder, ViewMode};
+use iyeris_core::settings_v4::{ActivePane, PreviewPanelPosition, SortBy, SortOrder, ViewMode};
 use rune::tok::{self, Theme, type_};
 use rune::{
     Align, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text, text_input,
@@ -40,13 +46,17 @@ use rune::{
 use crate::shell::{self, BrowserState, BrowserTab, ListColumn, TabContextAction};
 use crate::shell_columns;
 use crate::shell_command_palette;
+use crate::shell_desktop;
 use crate::shell_duplicates::DuplicateRow;
+use crate::shell_folder_icon_picker;
 use crate::shell_open_with::OpenWithView;
 use crate::shell_permissions_view;
-use crate::shell_preview::PreviewKind;
+use crate::shell_preview::{self, PreviewKind};
 use crate::shell_properties;
 use crate::shell_settings;
 use crate::shell_shortcuts;
+use crate::shell_theme_editor;
+use crate::shell_tour;
 use crate::shell_transfer::destination::{
     TransferMode, destination_is_invalid_for_sources, normalize_recent_destinations,
 };
@@ -73,22 +83,27 @@ static FOLDER_MARK: rune::Icon = rune::Icon {
     view: 24.0,
     body: r#"<path d="M3 6h6.2l2 2H21v11H3V6Z" fill="currentColor" fill-opacity=".13" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9H20.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
+static DRIVE_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-sidebar-drive-mark",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="5" width="17" height="14" rx="2" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-width="1.6"/><path d="M7 16h.01M11 16h.01M15 16h.01M4 10h16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>"#,
+};
 
 #[derive(Clone, Copy)]
-struct AppearancePalette {
-    name: &'static str,
-    background: &'static str,
-    card: &'static str,
-    text: &'static str,
-    text_secondary: &'static str,
-    accent: &'static str,
-    text_on_accent: &'static str,
-    border: &'static str,
-    separator: &'static str,
+struct AppearancePalette<'a> {
+    name: &'a str,
+    background: &'a str,
+    card: &'a str,
+    text: &'a str,
+    text_secondary: &'a str,
+    accent: &'a str,
+    text_on_accent: &'a str,
+    border: &'a str,
+    separator: &'a str,
     dark: bool,
 }
 
-fn palette(state: &BrowserState, system_dark: bool) -> AppearancePalette {
+fn palette(state: &BrowserState, system_dark: bool) -> AppearancePalette<'_> {
     let selected = if state.settings.use_system_theme {
         if system_dark {
             AppearanceTheme::Default
@@ -195,18 +210,80 @@ fn palette(state: &BrowserState, system_dark: bool) -> AppearancePalette {
             separator: "#484f58",
             dark: true,
         },
-        AppearanceTheme::Custom => AppearancePalette {
-            name: "default",
-            background: "#181818",
-            card: "#252525",
-            text: "#f5f5f5",
-            text_secondary: "#9e9e9e",
-            accent: "#0a84ff",
-            text_on_accent: "#101318",
-            border: "#3a3a3a",
-            separator: "#444444",
-            dark: true,
-        },
+        AppearanceTheme::Custom => state.settings.custom_theme.as_ref().map_or(
+            AppearancePalette {
+                name: "custom",
+                background: "#181818",
+                card: "#252525",
+                text: "#f5f5f5",
+                text_secondary: "#9e9e9e",
+                accent: "#0a84ff",
+                text_on_accent: "#101318",
+                border: "#3a3a3a",
+                separator: "#444444",
+                dark: true,
+            },
+            |custom| AppearancePalette {
+                name: if custom.name.trim().is_empty() {
+                    "custom"
+                } else {
+                    custom.name.as_str()
+                },
+                background: &custom.bg_primary,
+                card: &custom.bg_secondary,
+                text: &custom.text_primary,
+                text_secondary: &custom.text_secondary,
+                accent: &custom.accent_color,
+                text_on_accent: contrasting_text(&custom.accent_color),
+                border: &custom.glass_border,
+                separator: &custom.glass_border,
+                dark: color_luminance(&custom.bg_primary).is_none_or(|value| value < 0.5),
+            },
+        ),
+    }
+}
+
+fn hex_channel(bytes: &[u8]) -> Option<u8> {
+    fn digit(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
+    Some(digit(*bytes.first()?)? * 16 + digit(*bytes.get(1)?)?)
+}
+
+fn color_luminance(value: &str) -> Option<f32> {
+    let mut bytes = value.as_bytes();
+    if bytes.first() == Some(&b'#') {
+        bytes = bytes.get(1..)?;
+    }
+    if bytes.len() != 6 {
+        return None;
+    }
+    let channel = |index| Some(f32::from(hex_channel(bytes.get(index..index + 2)?)?) / 255.0);
+    let linear = |component: f32| {
+        if component <= 0.04045 {
+            component / 12.92
+        } else {
+            ((component + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Some(0.2126 * linear(channel(0)?) + 0.7152 * linear(channel(2)?) + 0.0722 * linear(channel(4)?))
+}
+
+fn contrasting_text(accent: &str) -> &'static str {
+    let Some(luminance) = color_luminance(accent) else {
+        return "#FFFFFF";
+    };
+    let white_contrast = 1.05 / (luminance + 0.05);
+    let black_contrast = (luminance + 0.05) / 0.05;
+    if white_contrast >= black_contrast {
+        "#FFFFFF"
+    } else {
+        "#000000"
     }
 }
 
@@ -225,6 +302,15 @@ fn app_theme(state: &BrowserState, system_dark: bool) -> Theme {
     theme.separator = parse_color(palette.separator, theme.separator);
     theme.indicator = parse_color(palette.accent, theme.indicator);
     theme.knob = parse_color(palette.text_on_accent, theme.knob);
+    if !state.settings.use_system_theme
+        && state.settings.theme == AppearanceTheme::Custom
+        && let Some(custom) = state.settings.custom_theme.as_ref()
+    {
+        theme.control_off = parse_color(&custom.glass_bg, theme.control_off).alpha(0.08);
+        theme.control_track = parse_color(&custom.glass_border, theme.control_track).alpha(0.18);
+        theme.card_border = parse_color(&custom.glass_border, theme.card_border).alpha(0.28);
+        theme.separator = parse_color(&custom.glass_border, theme.separator).alpha(0.34);
+    }
     if state.settings.high_contrast {
         let colors = if palette.dark {
             (
@@ -252,19 +338,98 @@ fn app_theme(state: &BrowserState, system_dark: bool) -> Theme {
     theme
 }
 
-fn entry_mark(is_directory: bool, selected: bool, size: f32, theme: &Theme) -> El {
-    let mark = if is_directory {
-        &FOLDER_MARK
+fn entry_mark(
+    state: &BrowserState,
+    item: &iyeris_core::directory::FileItem,
+    selected: bool,
+    size: f32,
+    entry_key: &str,
+    theme: &Theme,
+) -> El {
+    let is_directory = item.is_directory;
+    let mark = if item.is_directory {
+        shell_folder_icon_picker::folder_icon(
+            &state.settings.folder_icons,
+            &item.path,
+            !item.is_broken_symlink && !item.is_app_bundle,
+        )
     } else {
         &FILE_MARK
     };
-    rune::icon(mark, size)
+    let mut icon = rune::icon(mark, size)
         .color(if selected {
             theme.knob
+        } else if state.settings.themed_icons
+            && !state.settings.high_contrast
+            && !state.settings.use_system_theme
+            && state.settings.theme == AppearanceTheme::Custom
+        {
+            state
+                .settings
+                .custom_theme
+                .as_ref()
+                .map(|custom| parse_color(&custom.icon_hue, theme.text_secondary))
+                .unwrap_or(theme.text_secondary)
         } else {
             theme.text_secondary
         })
-        .a11y_hidden()
+        .a11y_hidden();
+    if is_directory {
+        icon = icon.key(format!("folder-icon-entry-glyph-{entry_key}"));
+    }
+    icon
+}
+
+pub(crate) fn selection_checkbox(
+    state: &BrowserState,
+    checked: bool,
+    key: String,
+    name: String,
+    path: String,
+    pane: ActivePane,
+    theme: &Theme,
+) -> El {
+    if !state.settings.show_file_checkboxes {
+        return el().size(0.0, 0.0).a11y_hidden();
+    }
+    let press_path = path.clone();
+    let keyboard_path = path;
+    let checkbox = el()
+        .key(key)
+        .role("checkbox")
+        .label(format!("Select {name}"))
+        .focusable(true)
+        .checked(checked)
+        .size(18.0, 18.0)
+        .center()
+        .radius(tok::radius::SM)
+        .fill(if checked { theme.indicator } else { theme.card })
+        .border(
+            1.0,
+            if checked {
+                theme.indicator
+            } else {
+                theme.card_border
+            },
+        )
+        .on_press(move |state: &mut BrowserState| {
+            state.toggle_item_checkbox(press_path.clone(), pane);
+        })
+        .on_key(
+            move |state: &mut BrowserState, event: &KeyEvent, _tx: &mut Tx| {
+                if event.key == Key::Enter || event.key == Key::Text(" ".into()) {
+                    state.toggle_item_checkbox(keyboard_path.clone(), pane);
+                    true
+                } else {
+                    false
+                }
+            },
+        );
+    if checked {
+        checkbox.child(text("✓").font(type_::LABEL).color(theme.text).a11y_hidden())
+    } else {
+        checkbox.child(el().size(6.0, 6.0).a11y_hidden())
+    }
 }
 
 fn theme_status(state: &BrowserState, system_dark: bool) -> String {
@@ -286,8 +451,19 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     let theme = app_theme(state, dark);
     let chrome = cx.chrome_insets();
     let shell_size = cx.layout_size("browser-shell").unwrap_or([1120.0, 760.0]);
+    state.preview.update_viewport_width(shell_size[0]);
     let body_size = shell_chrome::body_area(cx, [1120.0, 760.0]);
     let body_width = body_size[0];
+    let preview_position = state.settings.preview_panel_position;
+    let preview_visible =
+        state.preview.open && shell_size[0] > shell_preview::PREVIEW_PANEL_MINIMUM_VIEWPORT_WIDTH;
+    let preview_height = if shell_size[1] <= 600.0 { 190.0 } else { 220.0 };
+    let preview_bottom_reserve =
+        if preview_visible && preview_position == PreviewPanelPosition::Bottom {
+            preview_height + 6.0
+        } else {
+            0.0
+        };
     let toolbar_height = cx
         .layout_size("browser-toolbar")
         .map(|size| size[1])
@@ -301,12 +477,19 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     } else {
         30.0
     };
+    let menu_bar_height = if shell_desktop::window_menu_visible(state) {
+        30.0
+    } else {
+        0.0
+    };
     let browser_content_space = (shell_size[1]
         - chrome.height
         - 40.0
+        - menu_bar_height
         - toolbar_height
         - status_bar_height
-        - SETTINGS_MIN_BROWSER_BODY_HEIGHT)
+        - SETTINGS_MIN_BROWSER_BODY_HEIGHT
+        - preview_bottom_reserve)
         .max(0.0);
     let utility_dashboard_space = if state.settings_panel_open
         && state.settings.show_utility_dashboard
@@ -332,10 +515,12 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     let settings_available_height = (shell_size[1]
         - chrome.height
         - 40.0
+        - menu_bar_height
         - toolbar_height
         - status_bar_height
         - SETTINGS_MIN_BROWSER_BODY_HEIGHT
-        - utility_dashboard_height)
+        - utility_dashboard_height
+        - preview_bottom_reserve)
         .max(SETTINGS_PANEL_MIN_HEIGHT);
     let body = if state.search.open {
         search_results(state, &theme, dark, body_width)
@@ -353,6 +538,119 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     } else {
         body
     };
+    let sidebar_configured_width = state
+        .settings
+        .sidebar_width
+        .map(|width| width as f32)
+        .unwrap_or(if body_width <= 600.0 { 164.0 } else { 208.0 });
+    let maximum_sidebar_width = (body_width * 0.38).clamp(
+        shell_chrome::SIDEBAR_MIN_WIDTH,
+        shell_chrome::SIDEBAR_MAX_WIDTH,
+    );
+    let sidebar_width = if state.sidebar_collapsed {
+        0.0
+    } else {
+        state
+            .sidebar_width_draft
+            .unwrap_or(sidebar_configured_width)
+            .clamp(
+                shell_chrome::SIDEBAR_MIN_WIDTH,
+                shell_chrome::SIDEBAR_MAX_WIDTH,
+            )
+            .min(maximum_sidebar_width)
+    };
+    let sidebar_grip_width = if state.sidebar_collapsed {
+        0.0
+    } else {
+        shell_chrome::RESIZE_GRIP_WIDTH
+    };
+    let inspector_reserved_width = if state.inspector_open {
+        shell_chrome::inspector_width(state) + shell_chrome::RESIZE_GRIP_WIDTH
+    } else {
+        0.0
+    };
+    let minimum_browser_width = if state.settings.dual_pane_enabled {
+        if body_width <= 900.0 { 300.0 } else { 500.0 }
+    } else if state.inspector_open {
+        220.0
+    } else if body_width <= 600.0 {
+        120.0
+    } else if body_width <= 900.0 {
+        220.0
+    } else {
+        360.0
+    };
+    let maximum_preview_width = (body_width
+        - sidebar_width
+        - sidebar_grip_width
+        - inspector_reserved_width
+        - shell_chrome::RESIZE_GRIP_WIDTH
+        - minimum_browser_width)
+        .clamp(180.0, 520.0);
+    let preview_width = state
+        .preview_panel_width_draft
+        .unwrap_or_else(|| {
+            state
+                .settings
+                .preview_panel_width
+                .map(|width| width as f32)
+                .unwrap_or(260.0)
+        })
+        .clamp(180.0, 520.0)
+        .min(maximum_preview_width);
+    let body = if preview_visible {
+        let browser_content = col()
+            .key("browser-primary-content")
+            .role("region")
+            .label("File browser content")
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .fill(theme.bg)
+            .child(body.grow(1.0).min_w(0.0).min_h(0.0));
+        let preview = preview_panel(
+            state,
+            &theme,
+            dark,
+            cx,
+            preview_position,
+            preview_width,
+            preview_height,
+        );
+        match preview_position {
+            PreviewPanelPosition::Right => row()
+                .key("browser-content-layout")
+                .role("group")
+                .label("Browser and Preview layout")
+                .w_full()
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(0.0)
+                .gap(0.0)
+                .fill(theme.bg)
+                .child(browser_content)
+                .child(shell_chrome::preview_resize_grip(
+                    &theme,
+                    preview_width,
+                    maximum_preview_width,
+                ))
+                .child(preview),
+            PreviewPanelPosition::Bottom => col()
+                .key("browser-content-layout")
+                .role("group")
+                .label("Browser and Preview layout")
+                .w_full()
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(0.0)
+                .gap(6.0)
+                .fill(theme.bg)
+                .child(browser_content)
+                .child(preview),
+        }
+    } else {
+        body
+    };
     let mut main = row()
         .key("browser-body")
         .w_full()
@@ -361,17 +659,9 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
         .min_h(0.0)
         .fill(theme.bg);
     if !state.sidebar_collapsed {
-        let configured_width = state
-            .settings
-            .sidebar_width
-            .map(|width| width as f32)
-            .unwrap_or(if body_width <= 600.0 { 164.0 } else { 208.0 });
-        let sidebar_width = configured_width
-            .clamp(180.0, 360.0)
-            .min((body_width * 0.38).max(180.0));
-        main = main
-            .child(sidebar(state, &theme, sidebar_width))
-            .child(shell_chrome::sidebar_resize_grip(state, &theme));
+        main = main.child(sidebar(state, &theme, sidebar_width)).child(
+            shell_chrome::sidebar_resize_grip(&theme, sidebar_width, maximum_sidebar_width),
+        );
     } else {
         main = main.child(el().key("sidebar-collapsed").size(0.0, 0.0));
     }
@@ -383,6 +673,7 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     }
 
     let mut root = col().key("browser-shell").w_full().h_full().fill(theme.bg);
+    root = root.child(skip_to_file_list_link(state, &theme, chrome.height + 88.0));
     if chrome.height > 0.0 {
         root = root.child(native_titlebar(
             state,
@@ -392,9 +683,16 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
             chrome.height,
         ));
     }
-    root = root
-        .child(tab_strip(state, &theme, dark))
-        .child(toolbar(state, &theme, dark, body_width));
+    if let Some(menu) = shell_desktop::menu_bar(state, &theme) {
+        root = root.child(menu);
+    }
+    root = root.child(tab_strip(state, &theme, dark)).child(toolbar(
+        state,
+        &theme,
+        dark,
+        body_width,
+        shell_size[0],
+    ));
     if let Some(panel) = shell_command_palette::panel(state, &theme) {
         root = root.child(panel);
     }
@@ -458,9 +756,86 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     if state.duplicates.trash_confirmation_open {
         root = root.child(duplicate_trash_confirmation_panel(state, &theme));
     }
+    if let Some(anchor) = hover_card::pointer_anchor(state) {
+        root = root.child(anchor);
+    }
+    if let Some(menu) = shell_chrome::breadcrumb_menu_overlay(state, &theme) {
+        root = root.child(menu);
+    }
+    if let Some(card) = hover_card::overlay(state, &theme) {
+        root = root.child(card);
+    }
+    if let Some(modal) = quicklook::overlay(state, &theme, cx) {
+        root = root.child(modal);
+    }
+    if let Some(editor) = shell_theme_editor::overlay(state, &theme) {
+        root = root.child(editor);
+    }
+    if let Some(picker) = shell_folder_icon_picker::overlay(state, &theme) {
+        root = root.child(picker);
+    }
+    if let Some(prompt) = shell_home::discard_confirmation(state, &theme) {
+        root = root.child(prompt);
+    }
+    if let Some(prompt) = shell_tour::prompt(state, &theme) {
+        root = root.child(prompt);
+    }
+    if let Some(overlay) = shell_tour::overlay(state, &theme, cx) {
+        root = root.child(overlay);
+    }
     root.on_window_focus(|state: &mut BrowserState, focused, _tx| {
         state.window_focus_changed(focused);
     })
+}
+
+fn skip_to_file_list_link(state: &BrowserState, theme: &Theme, top: f32) -> El {
+    let visible = state.skip_link_keyboard_focused;
+    let foreground = if visible {
+        theme.text
+    } else {
+        theme.text.alpha(0.0)
+    };
+    let fill = if visible {
+        theme.indicator
+    } else {
+        theme.bg.alpha(0.0)
+    };
+    let left = if visible { 8.0 } else { 0.0 };
+    let top = if visible { top } else { 0.0 };
+    let width = if visible { 176.0 } else { 1.0 };
+    let height = if visible { 28.0 } else { 1.0 };
+    let mut link = el()
+        .key("skip-to-file-list")
+        .role("link")
+        .label("Skip to file list")
+        .focusable(true)
+        .absolute(left, top)
+        .w(width)
+        .h(height)
+        .px(if visible { 10.0 } else { 0.0 })
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(fill)
+        .border(if visible { 1.0 } else { 0.0 }, theme.card_border)
+        .focus_visible_within_ring(2.0, 2.0, theme.indicator)
+        .on_key(|state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx| {
+            if event.key == Key::Enter || event.key == Key::Text(" ".into()) {
+                state.skip_to_active_listing(tx);
+                true
+            } else {
+                false
+            }
+        });
+    if visible {
+        link = link.on_press_tx(|state: &mut BrowserState, tx: &mut Tx| {
+            state.skip_to_active_listing(tx);
+        });
+    }
+    link.child(
+        text("Skip to file list")
+            .font(type_::LABEL)
+            .color(foreground),
+    )
 }
 
 fn zoom_popup(state: &BrowserState, theme: &Theme) -> El {
@@ -551,29 +926,29 @@ fn native_titlebar(
 }
 
 fn tab_strip(state: &BrowserState, theme: &Theme, dark: bool) -> El {
-    let mut tabs = row()
-        .key("browser-tabs")
-        .role("tablist")
-        .label("Open folders")
-        .focus_group()
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .gap(4.0)
-        .scroll_x();
-    for tab in &state.tabs {
-        tabs = tabs.child(tab_item(tab, state, theme));
-    }
-    row()
+    let mut strip = row()
         .key("tab-strip")
         .w_full()
         .h(40.0)
         .px(10.0)
         .gap(6.0)
         .center_y()
-        .fill(theme.card)
-        .child(tabs)
-        .child(button(
+        .fill(theme.card);
+    if state.settings.enable_tabs {
+        let mut tabs = row()
+            .key("browser-tabs")
+            .role("tablist")
+            .label("Open folders")
+            .focus_group()
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .gap(4.0)
+            .scroll_x();
+        for tab in &state.tabs {
+            tabs = tabs.child(tab_item(tab, state, theme));
+        }
+        strip = strip.child(tabs).child(button(
             "New tab",
             "tab-new",
             state.tabs.len() >= 100,
@@ -581,16 +956,19 @@ fn tab_strip(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             |state| state.new_tab(),
             theme,
             dark,
-        ))
-        .child(button(
-            "Settings",
-            "settings-open",
-            false,
-            state.settings_panel_open,
-            |state| state.toggle_settings_panel(),
-            theme,
-            dark,
-        ))
+        ));
+    } else {
+        strip = strip.child(el().grow(1.0));
+    }
+    strip.child(button(
+        "Settings",
+        "settings-open",
+        false,
+        state.settings_panel_open,
+        |state| state.toggle_settings_panel(),
+        theme,
+        dark,
+    ))
 }
 
 fn tab_item(tab: &BrowserTab, state: &BrowserState, theme: &Theme) -> El {
@@ -668,7 +1046,13 @@ fn tab_item(tab: &BrowserTab, state: &BrowserState, theme: &Theme) -> El {
         )
 }
 
-fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
+fn toolbar(
+    state: &BrowserState,
+    theme: &Theme,
+    _dark: bool,
+    width: f32,
+    viewport_width: f32,
+) -> El {
     let compact = width <= NAV_COMPACT_MAX_WIDTH;
     let path_control = if state.address.focused {
         let address = text_input(&state.address, shell_chrome::body_style(state))
@@ -698,7 +1082,8 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         let go = shell_chrome::icon_button_tx(
             state,
             theme,
-            shell_chrome::IconButtonSpec::new("nav-go", "Open folder path", "↵"),
+            shell_chrome::IconButtonSpec::new("nav-go", "Open folder path", "↵")
+                .vector_icon(&shell_chrome::icons::ARROW_RIGHT),
             |state, tx| {
                 state.address.focused = false;
                 state.navigate_address();
@@ -718,7 +1103,8 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         let edit_address = shell_chrome::icon_button_tx(
             state,
             theme,
-            shell_chrome::IconButtonSpec::new("address-edit", "Edit current path", "✎"),
+            shell_chrome::IconButtonSpec::new("address-edit", "Edit current path", "✎")
+                .vector_icon(&shell_chrome::icons::EDIT_ADDRESS),
             |state, tx| {
                 state.address.focused = true;
                 tx.focus_when_shown("browser-address", true);
@@ -738,6 +1124,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("nav-back", "Back", "←")
+            .vector_icon(&shell_chrome::icons::ARROW_LEFT)
             .disabled(!state.history_can_back()),
         |state| state.back(),
     );
@@ -745,28 +1132,33 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("nav-forward", "Forward", "→")
+            .vector_icon(&shell_chrome::icons::ARROW_RIGHT)
             .disabled(!state.history_can_forward()),
         |state| state.forward(),
     );
     let up = shell_chrome::icon_button(
         state,
         theme,
-        shell_chrome::IconButtonSpec::new("nav-up", "Up one folder", "↑").disabled(
-            (state.settings.dual_pane_enabled
-                && state.settings.active_pane == ActivePane::Right
-                && std::path::Path::new(&state.dual_pane.path)
-                    .parent()
-                    .is_none())
-                || (state.settings.active_pane == ActivePane::Left
-                    && (state.is_home()
-                        || std::path::Path::new(&state.current_path).parent().is_none())),
-        ),
+        shell_chrome::IconButtonSpec::new("nav-up", "Up one folder", "↑")
+            .disabled(
+                (state.settings.dual_pane_enabled
+                    && state.settings.active_pane == ActivePane::Right
+                    && std::path::Path::new(&state.dual_pane.path)
+                        .parent()
+                        .is_none())
+                    || (state.settings.active_pane == ActivePane::Left
+                        && (state.is_home()
+                            || std::path::Path::new(&state.current_path).parent().is_none())),
+            )
+            .vector_icon(&shell_chrome::icons::ARROW_UP),
         |state| state.up(),
     );
     let home = shell_chrome::icon_button(
         state,
         theme,
-        shell_chrome::IconButtonSpec::new("nav-home", "Go to Home", "⌂").checked(state.is_home()),
+        shell_chrome::IconButtonSpec::new("nav-home", "Go to Home", "⌂")
+            .vector_icon(&shell_chrome::icons::HOME)
+            .checked(state.is_home()),
         |state| state.navigate_home(),
     );
     let find = shell_chrome::icon_button_tx(
@@ -786,6 +1178,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
                 && state.settings.dual_pane_enabled
                 && state.settings.active_pane == ActivePane::Right,
         )
+        .vector_icon(&shell_chrome::icons::SEARCH)
         .checked(state.search.open),
         |state, tx| {
             if state.is_home() {
@@ -803,6 +1196,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("command-palette-open", "Open command palette", "⌘")
+            .vector_icon(&shell_chrome::icons::COMMANDS)
             .visible_label((width >= 500.0).then_some("Commands"))
             .checked(state.command_palette.open),
         |state, tx| state.open_command_palette(tx),
@@ -811,6 +1205,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("show-hidden", "Show hidden files", "◌")
+            .vector_icon(&shell_chrome::icons::SHOW_HIDDEN)
             .disabled(state.is_home())
             .checked(state.settings.show_hidden_files),
         |state| state.set_hidden(!state.settings.show_hidden_files),
@@ -819,6 +1214,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("view-list", "List view", "☷")
+            .vector_icon(&shell_chrome::icons::LIST)
             .disabled(state.is_home())
             .checked(state.view_mode() == ViewMode::List),
         |state| state.set_view_mode(ViewMode::List),
@@ -827,6 +1223,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("view-grid", "Grid view", "▦")
+            .vector_icon(&shell_chrome::icons::GRID)
             .disabled(state.is_home())
             .checked(state.view_mode() == ViewMode::Grid),
         |state| state.set_view_mode(ViewMode::Grid),
@@ -835,6 +1232,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("view-column", "Column view", "▥")
+            .vector_icon(&shell_chrome::icons::COLUMNS)
             .disabled(state.is_home())
             .checked(state.view_mode() == ViewMode::Column),
         |state| state.set_view_mode(ViewMode::Column),
@@ -851,6 +1249,11 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
             },
             "◧",
         )
+        .vector_icon(if state.sidebar_collapsed {
+            &shell_chrome::icons::SIDEBAR_COLLAPSED
+        } else {
+            &shell_chrome::icons::SIDEBAR_EXPANDED
+        })
         .checked(!state.sidebar_collapsed),
         |state| state.toggle_sidebar(),
     );
@@ -866,6 +1269,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
             },
             "ⓘ",
         )
+        .vector_icon(&shell_chrome::icons::INSPECTOR)
         .checked(state.inspector_open),
         |state| state.toggle_inspector(),
     );
@@ -882,6 +1286,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
                 },
                 "▤",
             )
+            .vector_icon(&shell_chrome::icons::DASHBOARD)
             .visible_label((width >= 500.0).then_some("Dashboard"))
             .checked(!state.settings.utility_drawer_collapsed),
             |state| state.toggle_utility_dashboard(),
@@ -891,6 +1296,7 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         state,
         theme,
         shell_chrome::IconButtonSpec::new("file-more-actions", "More actions", "•••")
+            .vector_icon(&shell_chrome::icons::MORE)
             .visible_label((width >= 500.0).then_some("More"))
             .checked(state.action_overflow_open),
         |state, _tx| state.action_overflow_open = !state.action_overflow_open,
@@ -956,13 +1362,13 @@ fn toolbar(state: &BrowserState, theme: &Theme, _dark: bool, width: f32) -> El {
         toolbar = toolbar.child(controls);
     }
     if state.action_overflow_open {
-        toolbar = toolbar.child(action_toolbar(state, theme));
+        toolbar = toolbar.child(action_toolbar(state, theme, viewport_width));
     }
     toolbar
 }
 
-fn action_toolbar(state: &BrowserState, theme: &Theme) -> El {
-    let home = state.is_home();
+fn action_toolbar(state: &BrowserState, theme: &Theme, viewport_width: f32) -> El {
+    let home = shell_home::is_home_path(state.active_pane_path());
     let delete_busy = state.delete.busy || state.delete.prompt.is_some();
     let busy = state.action_busy()
         || state.conflict_prompt.is_some()
@@ -972,16 +1378,16 @@ fn action_toolbar(state: &BrowserState, theme: &Theme) -> El {
         || state.recovery_busy()
         || delete_busy;
     let transfer_busy = transfer_enqueue_blocked(state);
-    let selected = !state.loading && state.selected_path.is_some();
     let active_pane_loading =
         if state.settings.dual_pane_enabled && state.settings.active_pane == ActivePane::Right {
             state.dual_pane.loading
         } else {
             state.loading
         };
+    let selected = !active_pane_loading && state.active_pane_selected_path().is_some();
     let active_selection = !state.active_pane_selection().is_empty();
     let delete_disabled = busy || active_pane_loading || !active_selection;
-    let batch_rename = state.selected_paths.len() > 1;
+    let batch_rename = state.active_pane_selection().len() > 1;
     let rename_label = if batch_rename {
         "Batch Rename"
     } else {
@@ -1140,6 +1546,15 @@ fn action_toolbar(state: &BrowserState, theme: &Theme) -> El {
         |state, _tx| state.toggle_theme_picker(),
         theme,
     );
+    let preview_toggle = shell_action_overflow_button(
+        state,
+        "Preview",
+        "preview-toggle-btn",
+        false,
+        state.preview.open && viewport_width > shell_preview::PREVIEW_PANEL_MINIMUM_VIEWPORT_WIDTH,
+        |state, _tx| state.toggle_preview_panel(),
+        theme,
+    );
     let primary = col()
         .key("file-action-primary")
         .role("group")
@@ -1177,6 +1592,7 @@ fn action_toolbar(state: &BrowserState, theme: &Theme) -> El {
         .child(archive)
         .child(recovery)
         .child(duplicates)
+        .child(preview_toggle)
         .child(theme_picker);
     col()
         .key("file-action-overflow")
@@ -1408,7 +1824,7 @@ fn search_bar(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) 
             (false, _) => "Current folder",
         },
         "search-scope-toggle",
-        state.is_home(),
+        shell_home::is_home_path(state.active_pane_path()),
         scope_is_global,
         |state, tx| {
             state.set_global_search(!state.search.is_global);
@@ -1589,6 +2005,7 @@ fn search_close_button(theme: &Theme) -> El {
 fn search_results(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) -> El {
     let mut panel = col()
         .key("search-results-panel")
+        .focusable(true)
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0)
@@ -1706,6 +2123,7 @@ fn search_results(state: &BrowserState, theme: &Theme, dark: bool, body_width: f
             "Search results in {}",
             search_location_label(state)
         ))
+        .focusable(true)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -1911,15 +2329,33 @@ fn theme_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
     ] {
         choices = choices.child(theme_choice(state, appearance, label, key, theme, dark));
     }
-    choices = choices.child(button(
-        "System",
-        "theme-system",
-        false,
-        state.settings.use_system_theme,
-        |state| state.use_system_theme(),
-        theme,
-        dark,
-    ));
+    choices = choices
+        .child(theme_choice(
+            state,
+            AppearanceTheme::Custom,
+            "Custom",
+            "theme-custom",
+            theme,
+            dark,
+        ))
+        .child(button_with_action(
+            "Customize theme",
+            "Customize",
+            "theme-editor-open",
+            false,
+            state.theme_editor.open,
+            shell_theme_editor::open,
+            theme,
+        ))
+        .child(button(
+            "System",
+            "theme-system",
+            false,
+            state.settings.use_system_theme,
+            |state| state.use_system_theme(),
+            theme,
+            dark,
+        ));
     let status = theme_status(state, dark);
     Some(
         col()
@@ -1969,9 +2405,6 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
     if state.destination_picker.open {
         return Some(destination_picker_panel(state, theme, dark));
     }
-    if state.preview.open {
-        return Some(preview_panel(state, theme, dark));
-    }
     if state.duplicates.open {
         return Some(duplicate_finder_panel(state, theme, dark));
     }
@@ -1994,6 +2427,7 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
             .key("file-action-name")
             .label(input_label)
             .single_line()
+            .disabled(state.action_busy())
             .grow(1.0)
             .min_w(0.0)
             .color(theme.text)
@@ -2096,6 +2530,8 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
 
 fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
     let picker = &state.destination_picker;
+    let browse_only = picker.browse_only;
+    let archive_parent = picker.archive_parent;
     let verb = match picker.mode {
         TransferMode::Move => "Moving",
         TransferMode::Copy => "Copying",
@@ -2136,14 +2572,21 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
     let mut panel = col()
         .key("destination-picker")
         .role("dialog")
-        .label(format!("Choose a destination for {verb} items"))
+        .label(if archive_parent {
+            "Choose extraction parent folder".to_owned()
+        } else if browse_only {
+            "Browse to a folder".to_owned()
+        } else {
+            format!("Choose a destination for {verb} items")
+        })
         .focus_group()
         .w_full()
         .gap(5.0)
         .px(12.0)
         .py(8.0)
-        .fill(theme.card)
-        .child(
+        .fill(theme.card);
+    if !browse_only && !archive_parent {
+        panel = panel.child(
             text(source_summary.clone())
                 .key("destination-picker-source")
                 .role("status")
@@ -2152,19 +2595,26 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
                 .color(theme.text)
                 .single_line()
                 .truncate(),
-        )
-        .child(
-            text(picker.current_path.clone())
-                .key("destination-picker-path")
-                .label(picker.current_path.clone())
-                .font(type_::LABEL)
-                .color(theme.text_secondary)
-                .single_line()
-                .truncate(),
         );
+    }
+    panel = panel.child(
+        text(picker.current_path.clone())
+            .key("destination-picker-path")
+            .label(picker.current_path.clone())
+            .font(type_::LABEL)
+            .color(theme.text_secondary)
+            .single_line()
+            .truncate(),
+    );
 
     if let Some(destination) = picker.destination.as_ref() {
-        let label = format!("Destination: {destination}");
+        let label = if archive_parent {
+            format!("Extraction parent: {destination}")
+        } else if browse_only {
+            format!("Folder: {destination}")
+        } else {
+            format!("Destination: {destination}")
+        };
         panel = panel.child(
             text(label.clone())
                 .key("destination-picker-selected")
@@ -2196,7 +2646,11 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
                 dark,
             ))
             .child(button(
-                "Use This Folder",
+                if archive_parent {
+                    "Select Parent Folder"
+                } else {
+                    "Use This Folder"
+                },
                 "destination-picker-use-current",
                 picker.loading || picker.error.is_some(),
                 false,
@@ -2275,10 +2729,11 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
     }
     panel = panel.child(folders);
 
-    if picker
-        .destination
-        .as_deref()
-        .is_some_and(|destination| destination_is_invalid_for_sources(&picker.sources, destination))
+    if !browse_only
+        && !archive_parent
+        && picker.destination.as_deref().is_some_and(|destination| {
+            destination_is_invalid_for_sources(&picker.sources, destination)
+        })
     {
         panel = panel.child(
             text("Choose a different folder than the source folder.")
@@ -2313,24 +2768,43 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
             |state, tx| state.cancel_destination_picker(tx),
             theme,
         ))
-        .child(button(
-            picker.mode.label(),
+        .child(button_with_action(
+            if archive_parent {
+                "Use Parent Folder"
+            } else if browse_only {
+                "Open Folder"
+            } else {
+                picker.mode.label()
+            },
+            if archive_parent {
+                "Use Parent Folder"
+            } else if browse_only {
+                "Open Folder"
+            } else {
+                picker.mode.label()
+            },
             "destination-picker-confirm",
-            !picker.can_confirm() || transfer_enqueue_blocked(state),
+            !picker.can_confirm()
+                || (!browse_only && !archive_parent && transfer_enqueue_blocked(state)),
             false,
-            |state| state.confirm_destination_picker(),
+            |state, tx| state.confirm_destination_picker(tx),
             theme,
-            dark,
         ));
     if picker.destination.is_none() {
         footer = footer.child(
-            text("Choose a destination folder")
-                .key("destination-picker-no-selection")
-                .font(type_::LABEL)
-                .color(theme.text_secondary)
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
+            text(if archive_parent {
+                "Choose an extraction parent folder"
+            } else if browse_only {
+                "Choose a folder"
+            } else {
+                "Choose a destination folder"
+            })
+            .key("destination-picker-no-selection")
+            .font(type_::LABEL)
+            .color(theme.text_secondary)
+            .grow(1.0)
+            .min_w(0.0)
+            .truncate(),
         );
     }
     panel.child(footer)
@@ -2755,7 +3229,76 @@ fn format_duplicate_size(bytes: u64) -> String {
     }
 }
 
-fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
+fn preview_file_info(state: &BrowserState, theme: &Theme) -> El {
+    let mut details = col()
+        .key("preview-file-info")
+        .role("group")
+        .label("File details")
+        .w_full()
+        .gap(4.0)
+        .py(6.0);
+    let Some(item) = state
+        .pane_items(state.preview.owner_pane())
+        .iter()
+        .find(|item| item.path == state.preview.file_path)
+    else {
+        return details;
+    };
+    let mut fields = vec![
+        ("preview-info-name", format!("Name: {}", item.name)),
+        ("preview-info-type", "Type: File".to_owned()),
+        (
+            "preview-info-size",
+            format!("Size: {}", crate::model::human_size(item.size)),
+        ),
+        ("preview-info-location", format!("Location: {}", item.path)),
+    ];
+    if item.created > 0.0 {
+        fields.push((
+            "preview-info-created",
+            format!(
+                "Created: {}",
+                shell::format_local_detailed_date(item.created)
+            ),
+        ));
+    }
+    fields.push((
+        "preview-info-modified",
+        format!(
+            "Modified: {}",
+            shell::format_local_detailed_date(item.modified)
+        ),
+    ));
+    if let Some(accessed) = item.accessed {
+        fields.push((
+            "preview-info-accessed",
+            format!("Accessed: {}", shell::format_local_detailed_date(accessed)),
+        ));
+    }
+    for (key, label) in fields {
+        details = details.child(
+            text(label.clone())
+                .key(key)
+                .role("text")
+                .label(label)
+                .font(type_::LABEL)
+                .color(theme.text_secondary)
+                .w_full()
+                .wrap(),
+        );
+    }
+    details
+}
+
+fn preview_panel(
+    state: &BrowserState,
+    theme: &Theme,
+    dark: bool,
+    cx: &mut Cx<BrowserState>,
+    position: PreviewPanelPosition,
+    preview_width: f32,
+    preview_height: f32,
+) -> El {
     let archive_preview = matches!(
         state.preview.kind,
         Some(PreviewKind::Archive | PreviewKind::UnsupportedArchive)
@@ -2764,11 +3307,15 @@ fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| state.preview.file_path.clone());
-    let title = format!("Preview · {file_name}");
+    let title = if state.preview.empty_selection {
+        "Preview".to_owned()
+    } else {
+        format!("Preview · {file_name}")
+    };
     let truncation_message = if state.preview.kind == Some(PreviewKind::Markdown) {
         "File exceeds the 100 KiB Markdown preview limit; showing only its beginning."
     } else {
-        "File exceeds the 64 KiB preview limit; showing only its beginning."
+        "File exceeds the 50 KiB preview limit; showing only its beginning."
     };
     let truncation_notice = || {
         text(truncation_message)
@@ -2843,15 +3390,25 @@ fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         .key(panel_key)
         .role("region")
         .label(title.clone())
-        .w_full()
-        .h(288.0)
         .px(12.0)
         .py(5.0)
         .gap(4.0)
         .fill(theme.card)
+        .border(1.0, theme.card_border)
         .child(header);
+    panel = match position {
+        PreviewPanelPosition::Right => panel.w(preview_width).h_full().min_w(180.0).min_h(0.0),
+        PreviewPanelPosition::Bottom => panel.w_full().h(preview_height).min_w(0.0).min_h(160.0),
+    };
 
-    if state.preview.loading && !archive_preview {
+    if state.preview.loading
+        && !archive_preview
+        && state.preview.kind != Some(PreviewKind::Pdf)
+        && !matches!(
+            state.preview.kind,
+            Some(PreviewKind::Audio | PreviewKind::Video)
+        )
+    {
         return panel.child(
             text(state.preview.status.clone())
                 .key("preview-state")
@@ -2863,15 +3420,32 @@ fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
     }
     if state.preview.unsupported && !archive_preview {
         return panel.child(
-            text(state.preview.status.clone())
-                .key("preview-unsupported")
-                .role("status")
-                .label(state.preview.status.clone())
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    text(state.preview.status.clone())
+                        .key("preview-unsupported")
+                        .role("status")
+                        .label(state.preview.status.clone())
+                        .font(type_::BODY)
+                        .color(theme.text),
+                )
+                .child(preview_file_info(state, theme)),
         );
     }
-    if let Some(error) = state.preview.error.as_ref().filter(|_| !archive_preview) {
+    if let Some(error) = state.preview.error.as_ref().filter(|_| {
+        !archive_preview
+            && state.preview.kind != Some(PreviewKind::Pdf)
+            && !matches!(
+                state.preview.kind,
+                Some(PreviewKind::Audio | PreviewKind::Video)
+            )
+    }) {
         return panel
             .child(
                 text(state.preview.status.clone())
@@ -2891,8 +3465,83 @@ fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             );
     }
 
+    if state.preview.empty_selection {
+        return panel.child(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .center()
+                .gap(6.0)
+                .child(rune::icon(&FILE_MARK, 40.0).color(theme.text_secondary))
+                .child(
+                    text(state.preview.status.clone())
+                        .key("preview-empty-selection")
+                        .role("status")
+                        .label(state.preview.status.clone())
+                        .font(type_::BODY)
+                        .color(theme.text),
+                )
+                .child(
+                    text("Press Space for quick look")
+                        .key("preview-empty-shortcut")
+                        .role("text")
+                        .label("Press Space for quick look")
+                        .font(type_::LABEL)
+                        .color(theme.text_secondary),
+                ),
+        );
+    }
+
     if archive_preview {
         return panel.child(archive_preview::content(state, theme));
+    }
+
+    if matches!(
+        state.preview.kind,
+        Some(PreviewKind::Audio | PreviewKind::Video)
+    ) {
+        return panel.child(media_player::view(
+            &state.preview,
+            media_player::MediaSurface::Preview,
+            "preview",
+            154.0,
+            theme,
+        ));
+    }
+
+    if state.preview.kind == Some(PreviewKind::Pdf) {
+        let shell_size = cx.layout_size("browser-shell").unwrap_or([1120.0, 760.0]);
+        let fallback_viewport = match position {
+            PreviewPanelPosition::Right => [
+                (preview_width - 48.0).max(1.0),
+                (shell_size[1] - 180.0).max(1.0),
+            ],
+            PreviewPanelPosition::Bottom => [
+                (shell_size[0] - 48.0).max(1.0),
+                (preview_height - 100.0).max(1.0),
+            ],
+        };
+        let viewport_size = cx
+            .layout_size("preview-pdf-viewport")
+            .unwrap_or(fallback_viewport);
+        let target = state.preview.file_path.clone();
+        return panel
+            .child(pdf_viewer::view(
+                state,
+                theme,
+                pdf_viewer::Surface::Preview,
+                viewport_size,
+            ))
+            .child(button(
+                "Open in Default App",
+                "preview-pdf-open-default",
+                state.action_busy(),
+                false,
+                move |state| state.open_preview_document(&target),
+                theme,
+                dark,
+            ));
     }
 
     panel = panel.child(
@@ -2959,7 +3608,8 @@ fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                         card: theme.card,
                         separator: theme.separator,
                     },
-                )),
+                ))
+                .child(preview_file_info(state, theme)),
         );
         return panel.child(markdown_body);
     }
@@ -2975,15 +3625,14 @@ fn preview_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
-            .child(
-                text(state.preview.content.clone())
-                    .key("preview-content")
-                    .role("text")
-                    .label(state.preview.content.clone())
-                    .font(type_::BODY)
-                    .color(theme.text)
-                    .w_full(),
-            ),
+            .child(crate::shell_preview::syntax::source_text(
+                &state.preview.content,
+                &state.preview.file_path,
+                state.settings.enable_syntax_highlighting,
+                "preview-content",
+                theme,
+            ))
+            .child(preview_file_info(state, theme)),
     )
 }
 
@@ -3700,9 +4349,15 @@ fn properties_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             ))
             .child(property_value_row(
                 "property-created",
-                format!("Created: {}", format_epoch_millis(item.created)),
+                format!(
+                    "Created: {}",
+                    shell::format_local_properties_date(item.created)
+                ),
                 "property-modified",
-                format!("Modified: {}", format_epoch_millis(item.modified)),
+                format!(
+                    "Modified: {}",
+                    shell::format_local_properties_date(item.modified)
+                ),
                 theme,
             ))
             .child(
@@ -3862,34 +4517,6 @@ fn property_value_row(
                 .single_line()
                 .truncate(),
         )
-}
-
-fn format_epoch_millis(milliseconds: f64) -> String {
-    if !milliseconds.is_finite() || milliseconds <= 0.0 {
-        return "Unavailable".into();
-    }
-    let millis = milliseconds.min(i64::MAX as f64) as i64;
-    let days = millis.div_euclid(86_400_000);
-    let day_millis = millis.rem_euclid(86_400_000);
-    let shifted_days = days + 719_468;
-    let era = if shifted_days >= 0 {
-        shifted_days
-    } else {
-        shifted_days - 146_096
-    } / 146_097;
-    let day_of_era = shifted_days - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let mut year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
-    year += if month <= 2 { 1 } else { 0 };
-    let hour = day_millis / 3_600_000;
-    let minute = day_millis % 3_600_000 / 60_000;
-    let second = day_millis % 60_000 / 1_000;
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC")
 }
 
 fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
@@ -4278,10 +4905,9 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         }
         crate::shell_archive::ArchiveMode::Browse => {
             let archive_path = archive.archive_path.as_deref().unwrap_or_default();
-            let target_parent = std::path::Path::new(archive_path)
-                .parent()
-                .unwrap_or_else(|| std::path::Path::new(&state.current_path));
-            let destination_preview = target_parent.join(archive.destination_input.text.trim());
+            let destination_preview = archive
+                .destination_path()
+                .map(|path| path.display().to_string());
             let lower_archive_path = archive_path.to_ascii_lowercase();
             let archive_kind = if lower_archive_path.ends_with(".7z") {
                 "7z"
@@ -4302,6 +4928,45 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     .single_line()
                     .truncate(),
             );
+            let parent_input = text_input(&archive.destination_parent, type_::BODY)
+                .key("archive-extract-parent")
+                .label("Extraction parent folder")
+                .single_line()
+                .grow(1.0)
+                .min_w(0.0)
+                .h(34.0)
+                .color(theme.text)
+                .disabled(archive.busy)
+                .placeholder("Absolute parent folder", theme.text_secondary)
+                .on_edit(|state: &mut BrowserState| &mut state.archive.destination_parent)
+                .on_input_change(|state: &mut BrowserState, _tx| {
+                    state.archive.reuse_existing_destination = false;
+                });
+            let parent_browse = button_with_action(
+                "Browse for extraction parent folder",
+                "Browse…",
+                "archive-extract-parent-browse",
+                archive.busy || state.destination_picker.open,
+                false,
+                |state, tx| {
+                    state.open_archive_parent_picker();
+                    tx.focus_when_shown("destination-picker-use-current", true);
+                },
+                theme,
+            );
+            content = content.child(archive_field(
+                "archive-extract-parent-field",
+                "Parent folder",
+                row()
+                    .key("archive-extract-parent-controls")
+                    .w_full()
+                    .h(34.0)
+                    .gap(6.0)
+                    .center_y()
+                    .child(parent_input)
+                    .child(parent_browse),
+                theme,
+            ));
             let input = text_input(&archive.destination_input, type_::BODY)
                 .key("archive-destination")
                 .label("Extraction folder name")
@@ -4312,6 +4977,9 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 .disabled(archive.busy)
                 .placeholder("Extraction folder name", theme.text_secondary)
                 .on_edit(|state: &mut BrowserState| &mut state.archive.destination_input)
+                .on_input_change(|state: &mut BrowserState, _tx| {
+                    state.archive.reuse_existing_destination = false;
+                })
                 .on_submit(|state: &mut BrowserState, _| state.submit_archive_extract());
             content = content.child(archive_field(
                 "archive-destination-field",
@@ -4320,14 +4988,71 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 theme,
             ));
             content = content.child(
-                text(format!("Extract into: {}", destination_preview.display()))
-                    .key("archive-destination-preview")
-                    .role("status")
-                    .font(type_::LABEL)
-                    .color(theme.text_secondary)
-                    .single_line()
-                    .truncate(),
+                text(match destination_preview {
+                    Some(path) => format!("Destination: {path}"),
+                    None => "Enter a valid extraction folder name.".to_owned(),
+                })
+                .key("archive-destination-preview")
+                .role("status")
+                .font(type_::LABEL)
+                .color(theme.text_secondary)
+                .single_line()
+                .truncate(),
             );
+            let reuse_available = archive.reuse_destination_is_available();
+            let reuse_checked = archive.reuse_existing_destination;
+            let reuse_disabled = archive.busy || !reuse_available;
+            let reuse_control = el()
+                .key("archive-reuse-existing")
+                .role("checkbox")
+                .label("Reuse existing extraction folder")
+                .description("Reuse an existing real folder; files and symbolic links are rejected. New folders are created by default.")
+                .focusable(true)
+                .disabled(reuse_disabled)
+                .checked(reuse_checked)
+                .h(28.0)
+                .px(8.0)
+                .gap(7.0)
+                .center_y()
+                .radius(tok::radius::SM)
+                .fill(if reuse_disabled {
+                    theme.text_secondary.alpha(0.12)
+                } else if reuse_checked {
+                    theme.indicator
+                } else {
+                    theme.control_off
+                })
+                .border(1.0, theme.card_border)
+                .on_press_tx(|state: &mut BrowserState, tx: &mut Tx| {
+                    state.archive.toggle_reuse_existing_destination();
+                    tx.focus("archive-reuse-existing", true);
+                })
+                .on_key(|state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx| {
+                    if event.key == Key::Enter || event.key == Key::Text(" ".into()) {
+                        state.archive.toggle_reuse_existing_destination();
+                        tx.focus("archive-reuse-existing", true);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .child(
+                    text(if reuse_checked { "✓" } else { " " })
+                        .font(type_::LABEL)
+                        .color(if reuse_disabled {
+                            theme.text_secondary
+                        } else if reuse_checked {
+                            theme.knob
+                        } else {
+                            theme.text
+                        }),
+                )
+                .child(
+                    text("Reuse existing extraction folder")
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                );
+            content = content.child(reuse_control);
 
             let is_password_archive =
                 crate::shell_archive::ArchiveFormat::supports_extract_password(archive_path);
@@ -4337,16 +5062,41 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     .label("Archive password")
                     .secure()
                     .single_line()
-                    .w_full()
+                    .grow(1.0)
+                    .min_w(0.0)
                     .h(34.0)
                     .color(theme.text)
                     .disabled(archive.busy)
                     .placeholder("Password, if required", theme.text_secondary)
                     .on_edit(|state: &mut BrowserState| &mut state.archive.extract_password);
+                let revealed = archive.extract_password.is_revealed();
+                let password_toggle = button_with_action(
+                    if revealed {
+                        "Hide password"
+                    } else {
+                        "Show password"
+                    },
+                    if revealed { "Hide" } else { "Show" },
+                    "archive-extract-password-toggle",
+                    archive.busy,
+                    revealed,
+                    |state, tx| {
+                        state.archive.toggle_extract_password_visibility();
+                        tx.focus("archive-extract-password-toggle", true);
+                    },
+                    theme,
+                );
                 content = content.child(archive_field(
                     "archive-extract-password-field",
                     "Password",
-                    password,
+                    row()
+                        .key("archive-extract-password-controls")
+                        .w_full()
+                        .h(34.0)
+                        .gap(6.0)
+                        .center_y()
+                        .child(password)
+                        .child(password_toggle),
                     theme,
                 ));
                 content = content.child(button(
@@ -4471,7 +5221,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         dark,
     ));
     panel.child(footer.child(button(
-        "Close",
+        if archive.busy { "Hide" } else { "Close" },
         "archive-close",
         false,
         false,
@@ -4851,7 +5601,8 @@ fn delete_result_button(
 }
 
 fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
-    if state.action_busy()
+    let transfer_only = state.action_busy() && state.can_enqueue_transfer();
+    if (state.action_busy() && !transfer_only)
         || state.name_action.is_some()
         || state.batch_rename.is_some()
         || state.conflict_prompt.is_some()
@@ -4889,6 +5640,86 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
         .gap(6.0)
         .fill(theme.card);
 
+    if transfer_only {
+        menu = menu
+            .child(context_menu_item(
+                "Move To...",
+                "context-move-to",
+                false,
+                |state| state.open_destination_picker(TransferMode::Move),
+                theme,
+            ))
+            .child(context_menu_item(
+                "Copy To...",
+                "context-copy-to",
+                false,
+                |state| state.open_destination_picker(TransferMode::Copy),
+                theme,
+            ))
+            .child(context_menu_item(
+                "Duplicate",
+                "context-duplicate",
+                false,
+                |state| state.duplicate_context_item(),
+                theme,
+            ));
+
+        if !right_pane {
+            menu = menu
+                .child(context_menu_item(
+                    "Copy",
+                    "context-copy",
+                    false,
+                    |state| state.copy_selected(),
+                    theme,
+                ))
+                .child(context_menu_item(
+                    "Cut",
+                    "context-cut",
+                    false,
+                    |state| state.cut_selected(),
+                    theme,
+                ));
+        }
+
+        if item.is_directory && !item.is_symlink {
+            let paste_unavailable = if state.can_paste() {
+                None
+            } else if state.settings.global_clipboard {
+                Some("Checking the system clipboard")
+            } else {
+                Some("Enable global clipboard or copy files first")
+            };
+            let destination = item.path.clone();
+            menu = menu.child(context_menu_item_with_availability(
+                "Paste",
+                "context-paste",
+                paste_unavailable,
+                move |state| state.paste_to(destination.clone()),
+                theme,
+            ));
+        }
+
+        return Some(
+            col()
+                .key("file-context-menu")
+                .role("menu")
+                .label(menu_label)
+                .focus_group()
+                .focus_return(focus_return)
+                .w_full()
+                .max_h(180.0)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .modal_tx(true, |state: &mut BrowserState, _tx: &mut Tx| {
+                    state.dismiss_context_menu();
+                })
+                .fill(theme.card)
+                .child(menu),
+        );
+    }
+
     let open_path = item.path.clone();
     let open_directory = item.is_directory;
     let open_symlink = item.is_symlink;
@@ -4907,6 +5738,29 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
         },
         theme,
     ));
+
+    if state.settings.enable_tabs && item.is_directory && !item.is_app_bundle {
+        menu = menu.child(context_menu_item(
+            "Open in New Tab",
+            "context-open-in-new-tab",
+            false,
+            |state| state.open_context_item_in_new_tab(),
+            theme,
+        ));
+    }
+
+    if item.is_directory && !item.is_broken_symlink && !item.is_app_bundle {
+        let picker_return = focus_return.clone();
+        menu = menu.child(context_menu_item_with_tx(
+            "Change Folder Icon",
+            "context-change-folder-icon",
+            false,
+            move |state, tx| {
+                shell_folder_icon_picker::open_from_context(state, picker_return.clone(), tx);
+            },
+            theme,
+        ));
+    }
 
     if !item.is_directory {
         let open_with_open = state.open_with.view() != &OpenWithView::Closed;
@@ -5085,7 +5939,17 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
         ));
     }
 
-    if !right_pane && !item.is_directory && !item.is_symlink && !item.is_broken_symlink {
+    if !item.is_directory && !item.is_symlink && !item.is_broken_symlink {
+        menu = menu.child(context_menu_item_with_tx(
+            "Quick Look",
+            "context-quicklook",
+            false,
+            |state, tx| state.open_quicklook_for_context(tx),
+            theme,
+        ));
+    }
+
+    if !item.is_directory && !item.is_symlink && !item.is_broken_symlink {
         let preview_path = item.path.clone();
         menu = menu.child(context_menu_item_with_tx(
             "Preview Source",
@@ -5369,6 +6233,9 @@ fn delete_context_menu_item(
 }
 
 fn tab_context_menu_panel(state: &BrowserState, theme: &Theme, size: [f32; 2]) -> Option<El> {
+    if !state.settings.enable_tabs {
+        return None;
+    }
     let target = state.tab_context_menu_target.as_deref()?;
     let tab = state.tabs.iter().find(|tab| tab.id == target)?;
     let index = state.tabs.iter().position(|tab| tab.id == target)?;
@@ -5781,6 +6648,7 @@ fn button_with_action(
 }
 
 fn sidebar(state: &BrowserState, theme: &Theme, width: f32) -> El {
+    let quick_access = sidebar_quick_access(state, theme);
     let mut locations = col()
         .key("sidebar-locations")
         .role("tree")
@@ -5800,16 +6668,38 @@ fn sidebar(state: &BrowserState, theme: &Theme, width: f32) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(
-            text("Locations")
-                .font(type_::LABEL)
-                .color(theme.text_secondary),
-        )
-        .child(locations)
+        .child(quick_access)
         .child(bookmark_section(state, theme));
-    if state.settings.show_recent_files && !state.settings.recent_files.is_empty() {
+    if state.settings.show_recent_files {
         content = content.child(recent_files_section(state, theme));
     }
+    if state.settings.show_folder_tree {
+        let collapsed = state.sidebar_section_collapsed("folder-tree");
+        let mut folder_section = col()
+            .key("sidebar-folder-tree-section")
+            .role("group")
+            .label("Folders")
+            .w_full()
+            .gap(3.0)
+            .child(
+                row()
+                    .key("sidebar-folder-tree-header")
+                    .w_full()
+                    .h(32.0)
+                    .center_y()
+                    .child(sidebar_section_toggle(
+                        state,
+                        "folder-tree",
+                        "Folders",
+                        theme,
+                    )),
+            );
+        if !collapsed {
+            folder_section = folder_section.child(locations);
+        }
+        content = content.child(folder_section);
+    }
+    content = content.child(sidebar_drives_section(state, theme));
     col()
         .key("browser-sidebar")
         .role("region")
@@ -5823,7 +6713,184 @@ fn sidebar(state: &BrowserState, theme: &Theme, width: f32) -> El {
         .child(content)
 }
 
+fn sidebar_section_toggle(
+    state: &BrowserState,
+    id: &'static str,
+    label: &'static str,
+    theme: &Theme,
+) -> El {
+    let collapsed = state.sidebar_section_collapsed(id);
+    let marker = if collapsed { "▸" } else { "▾" };
+    el().key(format!("sidebar-section-toggle-{id}"))
+        .role("button")
+        .label(if collapsed {
+            format!("Expand {label} section")
+        } else {
+            format!("Collapse {label} section")
+        })
+        .focusable(true)
+        .expanded(!collapsed)
+        .grow(1.0)
+        .min_w(0.0)
+        .h(32.0)
+        .px(6.0)
+        .center_y()
+        .radius(tok::radius::SM)
+        .fill(theme.card)
+        .on_press(move |state: &mut BrowserState| state.toggle_sidebar_section(id))
+        .child(
+            row()
+                .w_full()
+                .gap(6.0)
+                .center_y()
+                .child(
+                    text(marker)
+                        .font(shell_chrome::small_style(state))
+                        .color(theme.text_secondary),
+                )
+                .child(text(label).font(type_::LABEL).color(theme.text_secondary)),
+        )
+}
+
+fn sidebar_drives_section(state: &BrowserState, theme: &Theme) -> El {
+    let collapsed = state.sidebar_section_collapsed("drives");
+    let mut section = col()
+        .key("sidebar-drives")
+        .role("group")
+        .label("Drives")
+        .w_full()
+        .gap(3.0)
+        .child(
+            row()
+                .key("sidebar-drives-header")
+                .w_full()
+                .h(32.0)
+                .center_y()
+                .child(sidebar_section_toggle(state, "drives", "Drives", theme)),
+        );
+    if collapsed {
+        return section;
+    }
+    if state.sidebar_drives_loading {
+        return section.child(
+            text("Loading drives…")
+                .key("sidebar-drives-loading")
+                .role("status")
+                .font(type_::LABEL)
+                .color(theme.text_secondary),
+        );
+    }
+    if let Some(error) = &state.sidebar_drives_error {
+        return section.child(
+            text(format!("Drives unavailable: {error}"))
+                .key("sidebar-drives-error")
+                .role("status")
+                .font(type_::LABEL)
+                .color(theme.text_secondary)
+                .wrap(),
+        );
+    }
+    if state.sidebar_drives.is_empty() {
+        return section.child(
+            text("No drives available")
+                .key("sidebar-drives-empty")
+                .role("status")
+                .font(type_::LABEL)
+                .color(theme.text_secondary),
+        );
+    }
+    for drive in &state.sidebar_drives {
+        let mount_point = drive.mount_point.clone();
+        let label = drive.name.clone();
+        section = section.child(
+            el().key(format!("sidebar-drive-{}", drive.id))
+                .role("button")
+                .label(format!("Open drive {label}"))
+                .focusable(true)
+                .h(30.0)
+                .px(6.0)
+                .center_y()
+                .radius(tok::radius::SM)
+                .fill(if state.current_path == drive.mount_point {
+                    theme.control_track
+                } else {
+                    theme.card
+                })
+                .on_press(move |state: &mut BrowserState| state.navigate(mount_point.clone()))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(6.0)
+                        .center_y()
+                        .child(rune::icon(&DRIVE_MARK, 16.0))
+                        .child(text(label).font(type_::BODY).color(theme.text).truncate()),
+                ),
+        );
+    }
+    section
+}
+
+fn sidebar_quick_access(state: &BrowserState, theme: &Theme) -> El {
+    let mut items = col().key("sidebar-quick-access-items").w_full().gap(2.0);
+    for item in shell_home::sidebar_quick_access_items(state) {
+        let key = format!("sidebar-quick-access-{}", item.id);
+        let current = if item.id == "home" {
+            state.is_home()
+        } else {
+            state
+                .sidebar_tree
+                .get(&format!("location-{}", item.id))
+                .is_some_and(|location| location.path == state.current_path)
+        };
+        let id = item.id.clone();
+        let fill = if current {
+            theme.control_track
+        } else {
+            theme.card
+        };
+        items = items.child(
+            el().key(key)
+                .role("button")
+                .label(format!("Navigate to {}", item.label))
+                .focusable(true)
+                .focus_selected(current)
+                .w_full()
+                .h(30.0)
+                .px(7.0)
+                .radius(tok::radius::SM)
+                .fill(fill)
+                .on_press(move |state: &mut BrowserState| state.activate_sidebar_quick_access(&id))
+                .child(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .center_y()
+                        .child(rune::icon(shell_home::quick_access_mark(&item.id), 16.0))
+                        .child(
+                            text(item.label)
+                                .font(shell_chrome::body_style(state))
+                                .color(theme.text)
+                                .truncate(),
+                        ),
+                ),
+        );
+    }
+    col()
+        .key("sidebar-quick-access")
+        .role("group")
+        .label("Quick Access")
+        .w_full()
+        .gap(4.0)
+        .child(
+            text("Quick Access")
+                .font(type_::LABEL)
+                .color(theme.text_secondary),
+        )
+        .child(items)
+}
+
 fn bookmark_section(state: &BrowserState, theme: &Theme) -> El {
+    let collapsed = state.sidebar_section_collapsed("bookmarks");
     let is_bookmarked = state
         .settings
         .bookmarks
@@ -5842,23 +6909,19 @@ fn bookmark_section(state: &BrowserState, theme: &Theme) -> El {
                 .h(32.0)
                 .center_y()
                 .gap(4.0)
-                .child(
-                    text("Bookmarks")
-                        .font(type_::LABEL)
-                        .color(theme.text_secondary)
-                        .grow(1.0),
-                )
+                .child(sidebar_section_toggle(
+                    state,
+                    "bookmarks",
+                    "Bookmarks",
+                    theme,
+                ))
                 .child(button_with_text(
                     if is_bookmarked {
                         "Remove Bookmark"
                     } else {
                         "Bookmark Folder"
                     },
-                    if is_bookmarked {
-                        "Remove"
-                    } else {
-                        "Add bookmark"
-                    },
+                    if is_bookmarked { "×" } else { "+" },
                     "bookmark-current",
                     state.loading || state.listing_error.is_some(),
                     is_bookmarked,
@@ -5866,6 +6929,9 @@ fn bookmark_section(state: &BrowserState, theme: &Theme) -> El {
                     theme,
                 )),
         );
+    if collapsed {
+        return section;
+    }
     if state.settings.bookmarks.is_empty() {
         section = section.child(
             text("No bookmarks")
@@ -5949,6 +7015,7 @@ fn bookmark_section(state: &BrowserState, theme: &Theme) -> El {
 }
 
 fn recent_files_section(state: &BrowserState, theme: &Theme) -> El {
+    let collapsed = state.sidebar_section_collapsed("recents");
     let mut section = col()
         .key("sidebar-recents")
         .role("group")
@@ -5956,10 +7023,25 @@ fn recent_files_section(state: &BrowserState, theme: &Theme) -> El {
         .w_full()
         .gap(3.0)
         .child(
-            text("Recent files")
+            row()
+                .key("sidebar-recents-header")
+                .w_full()
+                .h(32.0)
+                .center_y()
+                .child(sidebar_section_toggle(state, "recents", "Recent", theme)),
+        );
+    if collapsed {
+        return section;
+    }
+    if state.settings.recent_files.is_empty() {
+        return section.child(
+            text("No recent files")
+                .key("sidebar-recents-empty")
+                .role("status")
                 .font(type_::LABEL)
                 .color(theme.text_secondary),
         );
+    }
     for (index, path) in state
         .settings
         .recent_files
@@ -6062,6 +7144,21 @@ fn sidebar_tree_node(node_key: &str, state: &BrowserState, theme: &Theme) -> El 
     } else {
         node.path == state.current_path
     };
+    let tree_icon = rune::icon(
+        shell_folder_icon_picker::folder_icon(
+            &state.settings.folder_icons,
+            &node.path,
+            !synthetic_home && !node.is_broken_symlink && !node.is_app_bundle,
+        ),
+        16.0,
+    )
+    .key(format!("sidebar-tree-icon-{}", node.key))
+    .color(if current {
+        theme.knob
+    } else {
+        theme.text_secondary
+    })
+    .a11y_hidden();
     let navigation = el()
         .key(navigation_key)
         .role("treeitem")
@@ -6088,10 +7185,12 @@ fn sidebar_tree_node(node_key: &str, state: &BrowserState, theme: &Theme) -> El 
             }
         })
         .child(
-            text(node.label.clone())
-                .font(shell_chrome::body_style(state))
-                .color(theme.text)
-                .truncate(),
+            row().w_full().gap(7.0).center_y().child(tree_icon).child(
+                text(node.label.clone())
+                    .font(shell_chrome::body_style(state))
+                    .color(theme.text)
+                    .truncate(),
+            ),
         );
     let indentation = node.depth as f32 * 12.0 + 2.0;
     let mut branch = col()
@@ -6369,6 +7468,7 @@ fn dual_pane_right(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         .role("listbox")
         .label("Right pane files")
         .focusable(true)
+        .on_key(shell::handle_file_entry_key)
         .w_full()
         .growth(GrowthSpec::default())
         .virtual_rows_version((state.dual_pane.list_version, state.git_status_version()))
@@ -6397,6 +7497,7 @@ fn dual_pane_right(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
+        .on_scroll_offset(state.hover_card_scroll_handler())
         .child(rows);
     let list_viewport = file_drop::background_target(
         list_viewport,
@@ -6487,14 +7588,33 @@ fn dual_pane_right_row(state: &BrowserState, index: usize, dark: bool) -> El {
     let drop_path = path.clone();
     let context_path = path.clone();
     let double_path = path.clone();
-    let label = format!(
-        "{}, {}",
-        item.name,
-        if item.is_directory { "Folder" } else { "File" }
-    );
+    let entry_key = format!("dual-pane-right-{}", shell::item_key(item));
+    let kind = list_item_kind(item);
+    let modified = shell::format_local_short_date(item.modified);
+    let label = format!("{}, {}, {modified}", item.name, kind);
     let name = item.name.clone();
+    let display_name = shell::display_file_name(
+        &item.name,
+        item.is_directory,
+        state.settings.show_file_extensions,
+    );
     let is_directory = item.is_directory;
     let is_symlink = item.is_symlink;
+    let hover_target = hover_card::target(
+        state,
+        hover_card::HoverCardEntry {
+            anchor_key: entry_key.clone(),
+            path: path.clone(),
+            name: name.clone(),
+            size: item.size,
+            modified: item.modified,
+            is_directory,
+            kind: list_item_kind(item),
+            pane: ActivePane::Right,
+            owner_path: state.dual_pane.path.clone(),
+        },
+    );
+    let drag_anchor_key = entry_key.clone();
     let drop_hovered = file_drop::target_hovered(state, ActivePane::Right, &item.path);
     let status_badge = shell_chrome::git_status_badge(
         state,
@@ -6503,8 +7623,11 @@ fn dual_pane_right_row(state: &BrowserState, index: usize, dark: bool) -> El {
         selected,
         &theme,
     );
+    let name_key = format!("dual-pane-right-name-{}", shell::item_key(item));
+    let modified_key = format!("dual-pane-right-modified-{}", shell::item_key(item));
+    let checkbox_path = path.clone();
     let row = row()
-        .key(format!("dual-pane-right-{}", shell::item_key(item)))
+        .key(entry_key.clone())
         .role("option")
         .label(label)
         .focusable(true)
@@ -6522,25 +7645,54 @@ fn dual_pane_right_row(state: &BrowserState, index: usize, dark: bool) -> El {
             theme.bg
         })
         .on_press_tx(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.clear_hover_card();
             state.select_dual_item(path.clone(), tx.mods());
         })
+        .on_key(shell::handle_file_entry_key)
         .on_secondary_press(move |state: &mut BrowserState, _, _| {
+            state.clear_hover_card();
             state.show_context_menu_for_item_in_pane(context_path.clone(), ActivePane::Right);
         })
         .on_double_press_tx(move |state: &mut BrowserState, _| {
             state.open_dual_item(double_path.clone(), is_directory, is_symlink);
         })
-        .child(entry_mark(is_directory, selected, 16.0, &theme))
+        .child(selection_checkbox(
+            state,
+            selected,
+            format!("file-checkbox-{entry_key}"),
+            name.clone(),
+            checkbox_path,
+            ActivePane::Right,
+            &theme,
+        ))
+        .child(entry_mark(state, item, selected, 16.0, &entry_key, &theme))
         .child(
-            text(name)
+            text(display_name.clone())
+                .key(name_key)
+                .label(display_name)
                 .font(shell_chrome::body_style(state))
                 .color(if selected { theme.knob } else { theme.text })
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
         )
+        .child(
+            text(modified.clone())
+                .key(modified_key)
+                .label(modified)
+                .font(shell_chrome::small_style(state))
+                .color(if selected {
+                    theme.knob
+                } else {
+                    theme.text_secondary
+                })
+                .w(96.0)
+                .single_line()
+                .truncate(),
+        )
         .child(status_badge.unwrap_or_else(el));
-    let row = file_drop::drag_source(row, ActivePane::Right, drag_path);
+    let row = hover_card::attach(row, hover_target);
+    let row = file_drop::drag_source(row, ActivePane::Right, drag_path, drag_anchor_key);
     file_drop::entry_target(
         row,
         state,
@@ -6685,6 +7837,7 @@ fn list(
         .key(LIST_VIEWPORT)
         .role("table")
         .label("Files")
+        .focusable(true)
         .w_full()
         .grow(1.0)
         .min_w(0.0)
@@ -6702,6 +7855,7 @@ fn list(
         })
         .scroll_xy()
         .on_scroll_offset(state.list_scroll_offset_handler())
+        .chain_scroll_offset(state.hover_card_scroll_handler())
         .child(
             col()
                 .key("file-list-content")
@@ -6953,7 +8107,7 @@ fn list_row(
         crate::model::human_size(item.size)
     };
     let kind = list_item_kind(item);
-    let modified = format_epoch_millis(item.modified);
+    let modified = shell::format_local_short_date(item.modified);
     let label = format!("{}, {}, {}, {}", item.name, kind, size, modified);
     let path = item.path.clone();
     let drag_path = item.path.clone();
@@ -6961,6 +8115,11 @@ fn list_row(
     let context_path = item.path.clone();
     let double_path = item.path.clone();
     let name = item.name.clone();
+    let display_name = shell::display_file_name(
+        &item.name,
+        item.is_directory,
+        state.settings.show_file_extensions,
+    );
     let is_directory = item.is_directory;
     let is_symlink = item.is_symlink;
     let drop_hovered = file_drop::target_hovered(state, ActivePane::Left, &item.path);
@@ -6968,6 +8127,21 @@ fn list_row(
     let body_style = shell_chrome::body_style(state);
     let small_style = shell_chrome::small_style(state);
     let entry_key = shell::item_key(item);
+    let hover_target = hover_card::target(
+        state,
+        hover_card::HoverCardEntry {
+            anchor_key: entry_key.clone(),
+            path: path.clone(),
+            name: name.clone(),
+            size: item.size,
+            modified: item.modified,
+            is_directory,
+            kind: kind.clone(),
+            pane: ActivePane::Left,
+            owner_path: state.current_path.clone(),
+        },
+    );
+    let drag_anchor_key = entry_key.clone();
     let name_cell_key = format!("file-list-cell-name-{entry_key}");
     let type_cell_key = format!("file-list-cell-type-{entry_key}");
     let size_cell_key = format!("file-list-cell-size-{entry_key}");
@@ -6988,15 +8162,26 @@ fn list_row(
     let mut name_cell = row()
         .key(name_cell_key)
         .role("cell")
-        .label(name.clone())
+        .label(display_name.clone())
         .w(widths[0])
         .h(row_height)
         .px(10.0)
         .gap(8.0)
         .center_y()
-        .child(entry_mark(is_directory, selected, 16.0, &theme))
+        .child(selection_checkbox(
+            state,
+            selected,
+            format!("file-checkbox-{entry_key}"),
+            name.clone(),
+            path.clone(),
+            ActivePane::Left,
+            &theme,
+        ))
+        .child(entry_mark(state, item, selected, 16.0, &entry_key, &theme))
         .child(
-            text(name)
+            text(display_name.clone())
+                .key(format!("file-list-name-{entry_key}"))
+                .label(display_name)
                 .font(body_style)
                 .color(if selected { theme.knob } else { theme.text })
                 .grow(1.0)
@@ -7072,9 +8257,12 @@ fn list_row(
             theme.bg
         })
         .on_press_tx(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.clear_hover_card();
             state.click_item(path.clone(), tx.mods());
         })
+        .on_key(shell::handle_file_entry_key)
         .on_secondary_press(move |state: &mut BrowserState, _, _| {
+            state.clear_hover_card();
             state.show_context_menu_for_item_in_pane(context_path.clone(), ActivePane::Left);
         })
         .on_double_press_tx(move |state: &mut BrowserState, _| {
@@ -7084,7 +8272,8 @@ fn list_row(
         .child(kind_cell)
         .child(size_cell)
         .child(modified_cell);
-    let row = file_drop::drag_source(row, ActivePane::Left, drag_path);
+    let row = hover_card::attach(row, hover_target);
+    let row = file_drop::drag_source(row, ActivePane::Left, drag_path, drag_anchor_key);
     let row = file_drop::entry_target(
         row,
         state,
@@ -7133,6 +8322,7 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
         .key(GRID_VIEWPORT)
         .role("grid")
         .label("Files")
+        .focusable(true)
         .w_full()
         .grow(1.0)
         .min_w(0.0)
@@ -7151,6 +8341,7 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
             stick_bottom: false,
         })
         .on_scroll_offset(state.grid_scroll_offset_handler())
+        .chain_scroll_offset(state.hover_card_scroll_handler())
         .child(
             col()
                 .key("browser-grid-rows")
@@ -7223,6 +8414,7 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
     let selected = state.selected_paths.iter().any(|path| path == &item.path);
     let drop_hovered = file_drop::target_hovered(state, ActivePane::Left, &item.path);
     let kind = if item.is_directory { "Folder" } else { "File" };
+    let hover_kind = list_item_kind(item);
     let path = item.path.clone();
     let drag_path = item.path.clone();
     let drop_path = item.path.clone();
@@ -7230,7 +8422,28 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
     let double_path = item.path.clone();
     let is_directory = item.is_directory;
     let is_symlink = item.is_symlink;
+    let checkbox_path = path.clone();
+    let display_name = shell::display_file_name(
+        &item.name,
+        item.is_directory,
+        state.settings.show_file_extensions,
+    );
     let label = format!("{}, {}", item.name, kind);
+    let hover_target = hover_card::target(
+        state,
+        hover_card::HoverCardEntry {
+            anchor_key: shell::item_key(item),
+            path: path.clone(),
+            name: item.name.clone(),
+            size: item.size,
+            modified: item.modified,
+            is_directory,
+            kind: hover_kind,
+            pane: ActivePane::Left,
+            owner_path: state.current_path.clone(),
+        },
+    );
+    let drag_anchor_key = shell::item_key(item);
     let status_badge = shell_chrome::git_status_badge(
         state,
         format!("git-status-grid-{}", shell::item_key(item)),
@@ -7276,18 +8489,38 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
             theme.card
         })
         .on_press_tx(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.clear_hover_card();
             state.click_item(path.clone(), tx.mods());
         })
+        .on_key(shell::handle_file_entry_key)
         .on_secondary_press(move |state: &mut BrowserState, _, _| {
+            state.clear_hover_card();
             state.show_context_menu_for_item_in_pane(context_path.clone(), ActivePane::Left);
         })
         .on_double_press_tx(move |state: &mut BrowserState, _| {
             state.open_item(double_path.clone(), is_directory, is_symlink);
         })
-        .child(entry_mark(item.is_directory, selected, 40.0, &theme))
+        .child(selection_checkbox(
+            state,
+            selected,
+            format!("file-checkbox-{}", shell::item_key(item)),
+            item.name.clone(),
+            checkbox_path,
+            ActivePane::Left,
+            &theme,
+        ))
+        .child(entry_mark(
+            state,
+            item,
+            selected,
+            40.0,
+            &shell::item_key(item),
+            &theme,
+        ))
         .child(
-            text(item.name.clone())
+            text(display_name.clone())
                 .key(format!("grid-name-{}", shell::item_key(item)))
+                .label(display_name)
                 .font(body_style)
                 .color(if selected { theme.knob } else { theme.text })
                 .w_full()
@@ -7296,7 +8529,8 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
         )
         .child(details)
         .border(if drop_hovered { 1.0 } else { 0.0 }, theme.indicator);
-    let tile = file_drop::drag_source(tile, ActivePane::Left, drag_path);
+    let tile = hover_card::attach(tile, hover_target);
+    let tile = file_drop::drag_source(tile, ActivePane::Left, drag_path, drag_anchor_key);
     file_drop::entry_target(
         tile,
         state,

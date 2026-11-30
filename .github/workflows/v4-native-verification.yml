@@ -52,6 +52,22 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - name: Install Node dependencies
+        shell: bash
+        run: npm ci
+
+      - name: Fetch pinned v3 reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --force --depth=1 origin refs/tags/v3.1.0:refs/tags/v3.1.0
+          expected='d3c37d040540623bac3e9f5a0ff2075bd65dcec0'
+          actual="$(git rev-parse 'refs/tags/v3.1.0^{commit}')"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Fetched v3.1.0 tag resolves to $actual, expected $expected." >&2
+            exit 1
+          fi
+
       - name: Read pinned Rust toolchain
         id: rust_pin
         shell: bash
@@ -94,6 +110,11 @@ jobs:
             libxkbcommon-dev \
             libwayland-dev \
             libxkbcommon-x11-0 \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-libav \
             mesa-vulkan-drivers
 
       - name: Select Rune software Vulkan driver
@@ -191,6 +212,18 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `candidate_sha=${candidateSha}\n`);
           NODE
 
+      - name: Verify headless native backend failure handling
+        id: headless_harness_fixture
+        continue-on-error: true
+        shell: bash
+        run: npm run check:ci-native-evidence-failure-fixtures
+
+      - name: Verify parity evidence namespaces and host archives
+        id: parity_evidence_fixture
+        continue-on-error: true
+        shell: bash
+        run: npm run check:v3-parity-evidence-failure-fixtures
+
       - name: Root workspace cargo check
         id: cargo_check
         continue-on-error: true
@@ -213,7 +246,7 @@ jobs:
         id: workspace_e2e
         continue-on-error: true
         shell: bash
-        run: cargo run --locked -p iyeris-e2e
+        run: node scripts/check-v3-parity.mjs --capture-v4-core
 
       # Build the debug binary once; the headless harness reuses this Cargo output.
       - name: Build unsigned native smoke binary
@@ -316,7 +349,7 @@ jobs:
         shell: bash
         env:
           WGPU_ADAPTER_NAME: ${{ matrix.rune_adapter }}
-        run: node scripts/check-app-headless.mjs
+        run: node scripts/check-v3-parity.mjs --capture-v4-headless
 
       - name: Record validation statuses
         if: always()
@@ -332,6 +365,8 @@ jobs:
           SMOKE_BUILD_OUTCOME: ${{ steps.smoke_build.outcome }}
           SMOKE_PACKAGE_OUTCOME: ${{ steps.smoke_package.outcome }}
           APP_HEADLESS_OUTCOME: ${{ steps.app_headless.outcome }}
+          HEADLESS_HARNESS_FIXTURE_OUTCOME: ${{ steps.headless_harness_fixture.outcome }}
+          PARITY_EVIDENCE_FIXTURE_OUTCOME: ${{ steps.parity_evidence_fixture.outcome }}
           LINUX_DEPENDENCIES_OUTCOME: ${{ steps.linux_dependencies.outcome }}
           RUNE_SOFTWARE_OUTCOME: ${{ steps.rune_software.outcome }}
         run: |
@@ -364,6 +399,8 @@ jobs:
             smokeBinaryBuild: env.SMOKE_BUILD_OUTCOME || 'not-run',
             smokeBinaryPackage: env.SMOKE_PACKAGE_OUTCOME || 'not-run',
             appHeadless: env.APP_HEADLESS_OUTCOME || 'not-run',
+            headlessHarnessFixture: env.HEADLESS_HARNESS_FIXTURE_OUTCOME || 'not-run',
+            parityEvidenceFixture: env.PARITY_EVIDENCE_FIXTURE_OUTCOME || 'not-run',
           };
           const setup = {
             linuxDependencies: env.LINUX_DEPENDENCIES_OUTCOME || 'not-run',
@@ -417,6 +454,8 @@ jobs:
           SMOKE_BUILD_OUTCOME: ${{ steps.smoke_build.outcome }}
           SMOKE_PACKAGE_OUTCOME: ${{ steps.smoke_package.outcome }}
           APP_HEADLESS_OUTCOME: ${{ steps.app_headless.outcome }}
+          HEADLESS_HARNESS_FIXTURE_OUTCOME: ${{ steps.headless_harness_fixture.outcome }}
+          PARITY_EVIDENCE_FIXTURE_OUTCOME: ${{ steps.parity_evidence_fixture.outcome }}
           LINUX_DEPENDENCIES_OUTCOME: ${{ steps.linux_dependencies.outcome }}
           RUNE_SOFTWARE_OUTCOME: ${{ steps.rune_software.outcome }}
         run: |
@@ -427,7 +466,9 @@ jobs:
                 "$WORKSPACE_E2E_OUTCOME" != success || \
                 "$SMOKE_BUILD_OUTCOME" != success || \
                 "$SMOKE_PACKAGE_OUTCOME" != success || \
-                "$APP_HEADLESS_OUTCOME" != success ]]; then
+                "$APP_HEADLESS_OUTCOME" != success || \
+                "$HEADLESS_HARNESS_FIXTURE_OUTCOME" != success || \
+                "$PARITY_EVIDENCE_FIXTURE_OUTCOME" != success ]]; then
             echo 'At least one native verification gate failed or did not run.'
             exit 1
           fi

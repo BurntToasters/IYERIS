@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 2.3, "type": "tap", "key": "entry-Hidden.zip" },
+    { "t": 2.7, "type": "tap", "key": "file-more-actions" },
+    { "t": 3.1, "type": "tap", "key": "archive-open" },
+    { "t": 6.2, "type": "tap", "key": "archive-extract-submit" },
+    { "t": 6.28, "type": "tap", "key": "archive-close" },
+    { "t": 9.0, "type": "mark", "name": "done" }
+  ]
+}

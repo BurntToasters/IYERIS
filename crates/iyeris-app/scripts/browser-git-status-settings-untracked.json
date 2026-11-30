@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.28, "type": "tap", "key": "settings-category-advanced" },
     { "t": 1.4, "type": "tap", "key": "settings-git-untracked-toggle" },
     { "t": 2.0, "type": "tap", "key": "settings-git-branch-toggle" },
     { "t": 2.6, "type": "tap", "key": "settings-close" },

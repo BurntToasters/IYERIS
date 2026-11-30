@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.9, "type": "tap", "key": "entry-left-owner.txt" },
+    { "t": 1.2, "type": "tap", "key": "dual-pane-right-entry-right-owner.txt" },
+    { "t": 1.6, "menu": "desktop-edit-cut" },
+    { "t": 2.2, "type": "double-click", "key": "dual-pane-right-entry-Target" },
+    { "t": 3.7, "menu": "desktop-edit-paste" },
+    { "t": 6.0, "type": "mark", "name": "done" }
+  ]
+}

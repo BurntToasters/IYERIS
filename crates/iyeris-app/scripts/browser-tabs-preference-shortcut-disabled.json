@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "key", "name": "n", "cmd": true, "shift": true },
+    { "t": 1.3, "type": "tap", "key": "command-palette-open" },
+    { "t": 1.8, "type": "type", "text": "New Tab", "every": 0.04 },
+    { "t": 2.9, "type": "mark", "name": "done" }
+  ]
+}

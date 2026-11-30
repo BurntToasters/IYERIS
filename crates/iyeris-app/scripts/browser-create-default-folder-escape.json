@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.1, "menu": "desktop-file-new-folder" },
+    { "t": 2.6, "type": "key", "name": "Escape" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

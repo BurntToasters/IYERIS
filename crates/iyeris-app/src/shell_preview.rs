@@ -1,33 +1,38 @@
-//! Bounded, read-only previews for regular text, code, Markdown, images, and archives.
+//! Bounded, read-only preview state and workers for text, Markdown, images, archives, and media.
 //!
-//! Failure modes, recorded before implementation:
-//! - Stale completion reaches another file/tab/folder; gate results by request and owner/tab identity.
-//! - Source reads exceed 64 KiB or binary bytes become text; use the core bound and NUL check.
-//! - Markdown fetches images or opens links silently; render native structure and activate only validated links.
-//! - Unsupported/protected input appears successful; keep unsupported/loading/error/truncation/success separate.
-//! - Image input exceeds 50 MiB, 4096 px per side, or 64 MiB decoder allocation; reject before retaining pixels.
-//! - Malformed or mislabeled images appear successful; show decoder failure separately from rendered pixels.
-//! - Symlink, FIFO, device, or replacement is followed or blocks; use the core bounded regular-file read.
-//! - A late read/decode displays after selection, tab, folder, or close changes; gate before Rune receives bytes.
-//! - Watcher refresh reuses stale pixels; key Rune images by bytes and clear old pixels/dimensions before reload.
-//! - Aspect fit stretches/crops or mislabels an image; fit the natural ratio and report decoded dimensions.
-//! - SVG fetches external references; use Rune's resolver that rejects URL/file references.
-//! - SVGZ expands without a bound; reject gzip-starting content before Rune's decoder sees it.
-//! - Animation exceeds memory; preflight 4096 px/64 MiB before Rune's 256 MiB frame budget.
+//! Reads and decoder allocations are bounded; asynchronous results are gated by target identity.
+//! Unsupported, loading, error, truncation, and success states remain distinct.
+//! The full failure inventory is maintained in scripts/media-preview-failure-modes.md.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 
 use iyeris_core::CoreError;
 use iyeris_core::file_operations;
+use iyeris_core::settings_v4::ActivePane;
 use rune::Waker;
 
 pub(crate) mod archive;
 #[path = "shell_preview/image.rs"]
 pub(crate) mod image_preview;
 pub(crate) mod markdown;
+pub(crate) mod media;
+pub(crate) mod pdf;
+pub(crate) mod syntax;
 
-pub(crate) const PREVIEW_READ_LIMIT_BYTES: u64 = 64 * 1024;
 pub(crate) const PREVIEW_MARKDOWN_READ_LIMIT_BYTES: u64 = 100 * 1024;
+pub(crate) const PREVIEW_TEXT_READ_LIMIT_BYTES: u64 = 50 * 1024;
+pub(crate) const QUICKLOOK_TEXT_READ_LIMIT_BYTES: u64 = 100 * 1024;
+pub(crate) const PREVIEW_PANEL_MINIMUM_VIEWPORT_WIDTH: f32 = 900.0;
+
+pub(crate) fn preview_limit_bytes(size_mb: f64) -> u64 {
+    let size_mb = if size_mb.is_finite() {
+        size_mb.clamp(1.0, 50.0)
+    } else {
+        50.0
+    };
+    (size_mb * 1024.0 * 1024.0) as u64
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PreviewKind {
@@ -35,6 +40,9 @@ pub(crate) enum PreviewKind {
     Code,
     Markdown,
     Image,
+    Pdf,
+    Audio,
+    Video,
     Archive,
     UnsupportedArchive,
 }
@@ -46,6 +54,9 @@ impl PreviewKind {
             Self::Code => "code source",
             Self::Markdown => "Markdown",
             Self::Image => "image",
+            Self::Pdf => "PDF",
+            Self::Audio => "audio",
+            Self::Video => "video",
             Self::Archive => "archive contents",
             Self::UnsupportedArchive => "archive",
         }
@@ -62,7 +73,13 @@ pub(crate) fn classify_file(name: &str, extension: &str) -> Option<PreviewKind> 
     }
 
     let extension = extension.to_ascii_lowercase();
-    if matches!(extension.as_str(), "md" | "markdown" | "mdown" | "mkd") {
+    if extension == "pdf" {
+        return Some(PreviewKind::Pdf);
+    }
+    if matches!(
+        extension.as_str(),
+        "md" | "markdown" | "mdown" | "mkd" | "mkdn"
+    ) {
         return Some(PreviewKind::Markdown);
     }
     if matches!(
@@ -71,9 +88,42 @@ pub(crate) fn classify_file(name: &str, extension: &str) -> Option<PreviewKind> 
     ) {
         return Some(PreviewKind::Image);
     }
+    let lower_name = name.to_ascii_lowercase();
+    if matches!(
+        lower_name.as_str(),
+        "makefile" | "dockerfile" | "cmakelists.txt"
+    ) {
+        return Some(PreviewKind::Code);
+    }
+    if matches!(
+        lower_name.as_str(),
+        ".gitignore" | ".gitattributes" | ".editorconfig" | ".dockerignore" | ".env"
+    ) {
+        return Some(PreviewKind::Text);
+    }
     if matches!(
         extension.as_str(),
-        "txt" | "text" | "log" | "csv" | "tsv" | "ini" | "cfg" | "conf" | "properties"
+        "txt"
+            | "text"
+            | "log"
+            | "csv"
+            | "tsv"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "config"
+            | "env"
+            | "properties"
+            | "readme"
+            | "gitignore"
+            | "gitattributes"
+            | "editorconfig"
+            | "dockerignore"
+            | "rst"
+            | "tex"
+            | "adoc"
+            | "asciidoc"
+            | "maven"
     ) {
         return Some(PreviewKind::Text);
     }
@@ -89,6 +139,7 @@ pub(crate) fn classify_file(name: &str, extension: &str) -> Option<PreviewKind> 
             | "htm"
             | "css"
             | "scss"
+            | "sass"
             | "less"
             | "js"
             | "jsx"
@@ -99,12 +150,14 @@ pub(crate) fn classify_file(name: &str, extension: &str) -> Option<PreviewKind> 
             | "vue"
             | "svelte"
             | "py"
+            | "pyc"
             | "pyw"
             | "rb"
             | "go"
             | "java"
             | "kt"
             | "kts"
+            | "scala"
             | "c"
             | "h"
             | "cc"
@@ -123,6 +176,7 @@ pub(crate) fn classify_file(name: &str, extension: &str) -> Option<PreviewKind> 
             | "cmd"
             | "swift"
             | "php"
+            | "perl"
             | "pl"
             | "lua"
             | "r"
@@ -135,15 +189,75 @@ pub(crate) fn classify_file(name: &str, extension: &str) -> Option<PreviewKind> 
             | "patch"
             | "lock"
             | "dockerfile"
+            | "makefile"
+            | "cmake"
             | "graphql"
             | "proto"
     ) {
         return Some(PreviewKind::Code);
     }
+    // Match v3's dispatch order: image and text/source formats win where an extension overlaps
+    // media aliases; the remaining formats are local video and audio files.
+    if matches!(
+        extension.as_str(),
+        "mp4"
+            | "m4v"
+            | "mov"
+            | "webm"
+            | "mkv"
+            | "avi"
+            | "ogv"
+            | "ogm"
+            | "mpg"
+            | "mpeg"
+            | "mpe"
+            | "m1v"
+            | "m2v"
+            | "3gp"
+            | "3g2"
+            | "m2ts"
+            | "mts"
+            | "flv"
+            | "f4v"
+            | "wmv"
+            | "asf"
+            | "vob"
+    ) {
+        return Some(PreviewKind::Video);
+    }
+    if matches!(
+        extension.as_str(),
+        "mp3"
+            | "mp2"
+            | "mpa"
+            | "wav"
+            | "flac"
+            | "ogg"
+            | "oga"
+            | "opus"
+            | "m4a"
+            | "m4b"
+            | "m4r"
+            | "alac"
+            | "aac"
+            | "wma"
+            | "aiff"
+            | "aif"
+            | "aifc"
+            | "mka"
+            | "amr"
+            | "ac3"
+            | "eac3"
+            | "mid"
+            | "midi"
+            | "caf"
+    ) {
+        return Some(PreviewKind::Audio);
+    }
     if extension.is_empty()
         && matches!(
-            name.to_ascii_lowercase().as_str(),
-            "readme" | "license" | "makefile" | "dockerfile" | "justfile" | "procfile"
+            lower_name.as_str(),
+            "readme" | "license" | "justfile" | "procfile"
         )
     {
         return Some(PreviewKind::Text);
@@ -159,6 +273,18 @@ struct PreviewContent {
 enum PreviewPayload {
     Text(PreviewContent),
     Image(Vec<u8>),
+    Media,
+    Pdf {
+        page: iyeris_core::pdf_preview::PdfPageRender,
+        zoom_percent: u16,
+    },
+}
+
+#[derive(Clone, Copy)]
+struct PreviewReadLimits {
+    text_bytes: u64,
+    image_bytes: u64,
+    media_bytes: u64,
 }
 
 struct PreviewCompletion {
@@ -195,19 +321,41 @@ pub(crate) struct PreviewState {
     pub(crate) error: Option<String>,
     pub(crate) unsupported: bool,
     pub(crate) truncated: bool,
+    pub(crate) empty_selection: bool,
     pub(crate) markdown_source_view: bool,
     pub(crate) markdown_first_link_focus_key: Option<String>,
     pub(crate) image_preview: image_preview::ImagePreview,
+    pub(crate) pdf_preview: pdf::PdfPreviewState,
     pub(crate) archive: archive::ArchivePreviewState,
+    pub(crate) media_player: Option<media::LocalMediaPlayer>,
     #[cfg(target_os = "macos")]
     refreshing: bool,
     #[cfg(target_os = "macos")]
     watchable: bool,
     request_id: u64,
+    pdf_worker_cancel: Option<pdf::PdfWorkerCancellation>,
+    text_read_limit_bytes: u64,
+    max_image_bytes: u64,
+    max_media_bytes: u64,
+    media_autoplay: bool,
+    media_waker: Option<Waker>,
+    viewport_width_bits: AtomicU32,
     owner_path: String,
     tab_id: String,
+    owner_pane: ActivePane,
     sender: mpsc::Sender<PreviewCompletion>,
     receiver: mpsc::Receiver<PreviewCompletion>,
+}
+
+pub(crate) struct PreviewRequest {
+    pub(crate) file_path: String,
+    pub(crate) owner_path: String,
+    pub(crate) tab_id: String,
+    pub(crate) owner_pane: ActivePane,
+    pub(crate) kind: Option<PreviewKind>,
+    pub(crate) text_read_limit_bytes: u64,
+    pub(crate) max_image_bytes: u64,
+    pub(crate) media_autoplay: bool,
 }
 
 impl PreviewState {
@@ -223,45 +371,81 @@ impl PreviewState {
             error: None,
             unsupported: false,
             truncated: false,
+            empty_selection: false,
             markdown_source_view: false,
             markdown_first_link_focus_key: None,
             image_preview: image_preview::ImagePreview::default(),
+            pdf_preview: pdf::PdfPreviewState::default(),
             archive: archive::ArchivePreviewState::new(),
+            media_player: None,
             #[cfg(target_os = "macos")]
             refreshing: false,
             #[cfg(target_os = "macos")]
             watchable: false,
             request_id: 0,
+            pdf_worker_cancel: None,
+            text_read_limit_bytes: PREVIEW_TEXT_READ_LIMIT_BYTES,
+            max_image_bytes: image_preview::MAX_IMAGE_PREVIEW_BYTES,
+            max_media_bytes: preview_limit_bytes(50.0),
+            media_autoplay: false,
+            media_waker: None,
+            viewport_width_bits: AtomicU32::new(1120.0_f32.to_bits()),
             owner_path: String::new(),
             tab_id: String::new(),
+            owner_pane: ActivePane::Left,
             sender,
             receiver,
         }
     }
 
-    pub(crate) fn open(
-        &mut self,
-        file_path: String,
-        owner_path: String,
-        tab_id: String,
-        kind: Option<PreviewKind>,
-        waker: Option<Waker>,
-    ) {
+    pub(crate) fn update_viewport_width(&self, width: f32) {
+        if width.is_finite() && width >= 0.0 {
+            self.viewport_width_bits
+                .store(width.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn panel_supported_at_current_width(&self) -> bool {
+        f32::from_bits(self.viewport_width_bits.load(Ordering::Relaxed))
+            > PREVIEW_PANEL_MINIMUM_VIEWPORT_WIDTH
+    }
+
+    pub(crate) fn open(&mut self, request: PreviewRequest, waker: Option<Waker>) {
+        let PreviewRequest {
+            file_path,
+            owner_path,
+            tab_id,
+            owner_pane,
+            kind,
+            text_read_limit_bytes,
+            max_image_bytes,
+            media_autoplay,
+        } = request;
         self.archive.close();
+        self.cancel_pdf_worker();
+        self.stop_media_player();
         self.request_id = self.request_id.wrapping_add(1);
         self.open = true;
         self.loading = false;
         self.kind = kind;
+        self.text_read_limit_bytes = text_read_limit_bytes;
         self.file_path = file_path.clone();
+        self.max_image_bytes = max_image_bytes.min(image_preview::MAX_IMAGE_PREVIEW_BYTES);
+        self.max_media_bytes = max_image_bytes;
+        self.media_autoplay = media_autoplay;
+        self.media_waker = waker.clone();
         self.owner_path = owner_path.clone();
         self.tab_id = tab_id.clone();
+        self.owner_pane = owner_pane;
         self.status.clear();
         self.content.clear();
         self.error = None;
         self.unsupported = kind.is_none();
         self.truncated = false;
+        self.empty_selection = false;
         self.markdown_source_view = false;
         self.markdown_first_link_focus_key = None;
+        self.pdf_preview.clear();
         if kind == Some(PreviewKind::Image) {
             self.image_preview.begin(waker.clone());
         } else {
@@ -306,13 +490,89 @@ impl PreviewState {
         self.start_read(waker);
     }
 
+    pub(crate) fn show_empty_selection(
+        &mut self,
+        owner_path: String,
+        tab_id: String,
+        owner_pane: ActivePane,
+    ) -> bool {
+        if self.open
+            && self.file_path.is_empty()
+            && self.owner_path == owner_path
+            && self.tab_id == tab_id
+            && self.owner_pane == owner_pane
+            && self.empty_selection
+        {
+            return false;
+        }
+        self.archive.close();
+        self.cancel_pdf_worker();
+        self.stop_media_player();
+        self.pdf_preview.clear();
+        self.request_id = self.request_id.wrapping_add(1);
+        self.open = true;
+        self.loading = false;
+        self.kind = None;
+        self.file_path.clear();
+        self.owner_path = owner_path;
+        self.tab_id = tab_id;
+        self.owner_pane = owner_pane;
+        self.media_autoplay = false;
+        self.media_waker = None;
+        self.status = "Select a file to preview.".into();
+        self.content.clear();
+        self.error = None;
+        self.unsupported = false;
+        self.truncated = false;
+        self.empty_selection = true;
+        self.markdown_source_view = false;
+        self.markdown_first_link_focus_key = None;
+        self.image_preview.clear();
+        #[cfg(target_os = "macos")]
+        {
+            self.refreshing = false;
+            self.watchable = false;
+        }
+        true
+    }
+
+    pub(crate) fn matches_target(
+        &self,
+        file_path: &str,
+        owner_path: &str,
+        tab_id: &str,
+        kind: Option<PreviewKind>,
+    ) -> bool {
+        self.open
+            && !self.empty_selection
+            && self.file_path == file_path
+            && self.owner_path == owner_path
+            && self.tab_id == tab_id
+            && self.kind == kind
+    }
+
+    pub(crate) fn set_owner_pane(&mut self, owner_pane: ActivePane) {
+        self.owner_pane = owner_pane;
+    }
+
+    pub(crate) fn owner_path(&self) -> &str {
+        &self.owner_path
+    }
+
+    pub(crate) fn owner_pane(&self) -> ActivePane {
+        self.owner_pane
+    }
+
     pub(crate) fn refresh(&mut self, kind: PreviewKind, waker: Option<Waker>) {
         if !self.open {
             return;
         }
+        self.media_waker = waker.clone();
+        self.cancel_pdf_worker();
         self.request_id = self.request_id.wrapping_add(1);
         self.kind = Some(kind);
         self.unsupported = false;
+        self.stop_media_player();
 
         if matches!(kind, PreviewKind::Archive | PreviewKind::UnsupportedArchive) {
             self.loading = false;
@@ -322,6 +582,7 @@ impl PreviewState {
             self.markdown_source_view = false;
             self.markdown_first_link_focus_key = None;
             self.image_preview.clear();
+            self.pdf_preview.clear();
             #[cfg(target_os = "macos")]
             {
                 self.refreshing = kind == PreviewKind::Archive;
@@ -348,10 +609,84 @@ impl PreviewState {
         } else {
             self.image_preview.clear();
         }
+        if kind == PreviewKind::Pdf {
+            self.loading = true;
+            self.content.clear();
+            self.error = None;
+            self.truncated = false;
+            self.pdf_preview.reset_wheel_cooldowns();
+            self.pdf_preview.clear_pixels();
+            self.status = format!("Loading PDF page {}…", self.pdf_preview.page_index + 1);
+        } else {
+            self.pdf_preview.clear();
+        }
+        if matches!(kind, PreviewKind::Audio | PreviewKind::Video) {
+            self.loading = true;
+            self.content.clear();
+            self.error = None;
+            self.truncated = false;
+            self.status = format!("Loading {} preview…", kind.description());
+        }
         #[cfg(target_os = "macos")]
         {
             self.refreshing = true;
         }
+        self.start_read(waker);
+    }
+
+    pub(crate) fn request_pdf_page(&mut self, page_index: usize, waker: Option<Waker>) {
+        if !self.open
+            || self.kind != Some(PreviewKind::Pdf)
+            || page_index >= self.pdf_preview.page_count
+        {
+            return;
+        }
+        let zoom_percent = self.pdf_preview.zoom_percent;
+        let fit_to_view = self.pdf_preview.fit_to_view;
+        self.request_pdf_render(page_index, zoom_percent, fit_to_view, waker);
+    }
+
+    pub(crate) fn request_pdf_zoom(&mut self, zoom_percent: u16, waker: Option<Waker>) {
+        if !self.open
+            || self.kind != Some(PreviewKind::Pdf)
+            || !(iyeris_core::pdf_preview::MIN_PDF_ZOOM_PERCENT
+                ..=iyeris_core::pdf_preview::MAX_PDF_ZOOM_PERCENT)
+                .contains(&zoom_percent)
+        {
+            return;
+        }
+        self.request_pdf_render(self.pdf_preview.page_index, zoom_percent, false, waker);
+    }
+
+    pub(crate) fn request_pdf_fit(&mut self, zoom_percent: u16, waker: Option<Waker>) {
+        if !self.open
+            || self.kind != Some(PreviewKind::Pdf)
+            || !(iyeris_core::pdf_preview::MIN_PDF_ZOOM_PERCENT
+                ..=iyeris_core::pdf_preview::MAX_PDF_ZOOM_PERCENT)
+                .contains(&zoom_percent)
+        {
+            return;
+        }
+        self.request_pdf_render(self.pdf_preview.page_index, zoom_percent, true, waker);
+    }
+
+    fn request_pdf_render(
+        &mut self,
+        page_index: usize,
+        zoom_percent: u16,
+        fit_to_view: bool,
+        waker: Option<Waker>,
+    ) {
+        self.cancel_pdf_worker();
+        self.request_id = self.request_id.wrapping_add(1);
+        self.pdf_preview.page_index = page_index;
+        self.pdf_preview.zoom_percent = zoom_percent;
+        self.pdf_preview.fit_to_view = fit_to_view;
+        self.pdf_preview.clear_pixels();
+        self.loading = true;
+        self.content.clear();
+        self.error = None;
+        self.status = format!("Loading PDF page {}…", page_index + 1);
         self.start_read(waker);
     }
 
@@ -365,6 +700,7 @@ impl PreviewState {
         if !self.open {
             return;
         }
+        self.cancel_pdf_worker();
         self.request_id = self.request_id.wrapping_add(1);
         #[cfg(target_os = "macos")]
         {
@@ -400,12 +736,26 @@ impl PreviewState {
         });
     }
 
-    fn start_read(&self, waker: Option<Waker>) {
+    fn start_read(&mut self, waker: Option<Waker>) {
         let request_id = self.request_id;
         let owner_path = self.owner_path.clone();
         let tab_id = self.tab_id.clone();
         let file_path = self.file_path.clone();
         let kind = self.kind;
+        let read_limits = PreviewReadLimits {
+            text_bytes: self.text_read_limit_bytes,
+            image_bytes: self.max_image_bytes,
+            media_bytes: self.max_media_bytes,
+        };
+        let page_index = self.pdf_preview.page_index;
+        let zoom_percent = self.pdf_preview.zoom_percent;
+        let cancellation = if kind == Some(PreviewKind::Pdf) {
+            let (cancellation, receiver) = pdf::worker_cancellation();
+            self.pdf_worker_cancel = Some(cancellation.clone());
+            Some((cancellation, receiver))
+        } else {
+            None
+        };
         let sender = self.sender.clone();
         tokio::spawn(async move {
             let result = match preview_target(file_path.clone()).await {
@@ -419,7 +769,15 @@ impl PreviewState {
                     regular_target: false,
                 },
                 Ok(PreviewTarget::Regular) => {
-                    let payload = read_preview_payload(file_path.clone(), kind).await;
+                    let payload = read_preview_payload(
+                        file_path.clone(),
+                        kind,
+                        read_limits,
+                        page_index,
+                        zoom_percent,
+                        cancellation,
+                    )
+                    .await;
                     match preview_target(file_path.clone()).await {
                         Ok(PreviewTarget::Regular) => PreviewCompletionResult::Read {
                             result: payload,
@@ -456,6 +814,8 @@ impl PreviewState {
 
     pub(crate) fn close(&mut self) {
         self.archive.close();
+        self.cancel_pdf_worker();
+        self.stop_media_player();
         self.request_id = self.request_id.wrapping_add(1);
         self.open = false;
         self.loading = false;
@@ -463,14 +823,18 @@ impl PreviewState {
         self.file_path.clear();
         self.owner_path.clear();
         self.tab_id.clear();
+        self.owner_pane = ActivePane::Left;
         self.status.clear();
+        self.media_waker = None;
         self.content.clear();
         self.error = None;
         self.unsupported = false;
         self.truncated = false;
+        self.empty_selection = false;
         self.markdown_source_view = false;
         self.markdown_first_link_focus_key = None;
         self.image_preview.clear();
+        self.pdf_preview.clear();
         #[cfg(target_os = "macos")]
         {
             self.refreshing = false;
@@ -492,14 +856,20 @@ impl PreviewState {
         &mut self,
         current_path: &str,
         current_tab_id: &str,
+        current_pane: ActivePane,
         selected_path: Option<&str>,
     ) -> bool {
         if self.open
             && (self.owner_path != current_path
                 || self.tab_id != current_tab_id
-                || selected_path != Some(self.file_path.as_str()))
+                || self.owner_pane != current_pane
+                || (!self.empty_selection && selected_path != Some(self.file_path.as_str())))
         {
-            self.close();
+            self.show_empty_selection(
+                current_path.to_owned(),
+                current_tab_id.to_owned(),
+                current_pane,
+            );
             return true;
         }
 
@@ -541,6 +911,7 @@ impl PreviewState {
                     result: Ok(payload),
                     regular_target,
                 } => {
+                    self.pdf_worker_cancel = None;
                     #[cfg(target_os = "macos")]
                     {
                         self.refreshing = false;
@@ -566,6 +937,9 @@ impl PreviewState {
                                 Some(PreviewKind::Code) => "Read-only code source preview.".into(),
                                 Some(PreviewKind::Text) => "Read-only text preview.".into(),
                                 Some(PreviewKind::Image)
+                                | Some(PreviewKind::Pdf)
+                                | Some(PreviewKind::Audio)
+                                | Some(PreviewKind::Video)
                                 | Some(PreviewKind::Archive)
                                 | Some(PreviewKind::UnsupportedArchive)
                                 | None => "Read-only text preview.".into(),
@@ -584,6 +958,53 @@ impl PreviewState {
                                 self.error = Some(error);
                             }
                         }
+                        PreviewPayload::Media => {
+                            self.loading = false;
+                            self.content.clear();
+                            self.markdown_first_link_focus_key = None;
+                            self.truncated = false;
+                            self.error = None;
+                            let player_kind = match self.kind {
+                                Some(PreviewKind::Audio) => Some(media::MediaKind::Audio),
+                                Some(PreviewKind::Video) => Some(media::MediaKind::Video),
+                                _ => None,
+                            };
+                            if let Some(player_kind) = player_kind {
+                                match media::LocalMediaPlayer::open_file(
+                                    std::path::Path::new(&self.file_path),
+                                    player_kind,
+                                    self.media_autoplay,
+                                    self.media_waker.clone(),
+                                ) {
+                                    Ok(player) => {
+                                        self.media_player = Some(player);
+                                        self.status =
+                                            format!("Loading {}…", player_kind.description());
+                                    }
+                                    Err(error) => {
+                                        self.status = format!(
+                                            "{} playback failed.",
+                                            player_kind.description()
+                                        );
+                                        self.error = Some(error);
+                                    }
+                                }
+                            }
+                        }
+                        PreviewPayload::Pdf { page, zoom_percent } => {
+                            self.loading = false;
+                            self.content.clear();
+                            self.markdown_first_link_focus_key = None;
+                            self.truncated = page.text_truncated;
+                            self.pdf_preview.apply(page, zoom_percent);
+                            self.status = format!(
+                                "Read-only PDF preview · page {} of {} · {}% zoom.",
+                                self.pdf_preview.page_index + 1,
+                                self.pdf_preview.page_count,
+                                self.pdf_preview.zoom_percent
+                            );
+                            self.error = None;
+                        }
                     }
                     changed = true;
                 }
@@ -591,6 +1012,7 @@ impl PreviewState {
                     result: Err(error),
                     regular_target,
                 } => {
+                    self.pdf_worker_cancel = None;
                     self.loading = false;
                     #[cfg(target_os = "macos")]
                     {
@@ -603,13 +1025,60 @@ impl PreviewState {
                     self.content.clear();
                     self.markdown_first_link_focus_key = None;
                     self.truncated = false;
-                    self.status = if self.kind == Some(PreviewKind::Image) {
-                        "Image preview failed.".into()
-                    } else {
-                        "Preview failed.".into()
+                    self.status = match self.kind {
+                        Some(PreviewKind::Image) => "Image preview failed.".into(),
+                        Some(PreviewKind::Pdf) => "PDF preview failed.".into(),
+                        Some(PreviewKind::Audio) => "Audio preview failed.".into(),
+                        Some(PreviewKind::Video) => "Video preview failed.".into(),
+                        _ => "Preview failed.".into(),
                     };
                     self.error = Some(error.to_string());
                     changed = true;
+                }
+            }
+        }
+        if let Some(player) = &mut self.media_player {
+            changed |= player.poll();
+            let snapshot = player.snapshot();
+            self.loading = matches!(snapshot.state, media::PlaybackState::Loading);
+            match &snapshot.state {
+                media::PlaybackState::Loading => {
+                    self.status = format!("Loading {}…", player.kind().description());
+                    self.error = None;
+                }
+                media::PlaybackState::Ready => {
+                    self.status = format!(
+                        "{} ready · {}",
+                        player.kind().description(),
+                        media::format_time(snapshot.duration_seconds.unwrap_or(0.0))
+                    );
+                    self.error = None;
+                }
+                media::PlaybackState::Playing => {
+                    self.status = format!(
+                        "Playing {} · {} / {}",
+                        player.kind().description(),
+                        media::format_time(snapshot.position_seconds),
+                        media::format_time(snapshot.duration_seconds.unwrap_or(0.0))
+                    );
+                    self.error = None;
+                }
+                media::PlaybackState::Ended => {
+                    self.status = format!(
+                        "Finished {} · {}",
+                        player.kind().description(),
+                        media::format_time(
+                            snapshot
+                                .duration_seconds
+                                .unwrap_or(snapshot.position_seconds)
+                        )
+                    );
+                    self.error = None;
+                }
+                media::PlaybackState::Failed(error) => {
+                    self.status = format!("{} playback failed.", player.kind().description());
+                    self.error = Some(error.clone());
+                    self.loading = false;
                 }
             }
         }
@@ -631,6 +1100,27 @@ impl PreviewState {
             changed = true;
         }
         changed
+    }
+}
+
+impl PreviewState {
+    fn cancel_pdf_worker(&mut self) {
+        if let Some(cancellation) = self.pdf_worker_cancel.take() {
+            cancellation.cancel();
+        }
+    }
+
+    fn stop_media_player(&mut self) {
+        if let Some(mut player) = self.media_player.take() {
+            player.stop();
+        }
+    }
+}
+
+impl Drop for PreviewState {
+    fn drop(&mut self) {
+        self.cancel_pdf_worker();
+        self.stop_media_player();
     }
 }
 
@@ -708,20 +1198,70 @@ async fn read_preview_content(
 async fn read_preview_payload(
     file_path: String,
     kind: Option<PreviewKind>,
+    read_limits: PreviewReadLimits,
+    page_index: usize,
+    zoom_percent: u16,
+    cancellation: Option<(
+        pdf::PdfWorkerCancellation,
+        tokio::sync::watch::Receiver<bool>,
+    )>,
 ) -> Result<PreviewPayload, CoreError> {
+    let PreviewReadLimits {
+        text_bytes,
+        image_bytes,
+        media_bytes,
+    } = read_limits;
+    if matches!(kind, Some(PreviewKind::Audio | PreviewKind::Video)) {
+        return validate_media_file(file_path, media_bytes)
+            .await
+            .map(|()| PreviewPayload::Media);
+    }
+    if kind == Some(PreviewKind::Pdf) {
+        let cancellation = cancellation.ok_or_else(|| {
+            CoreError::Message("PDF preview cancellation was not initialized".into())
+        })?;
+        let (cancellation, receiver) = cancellation;
+        return pdf::render_file_page(
+            file_path,
+            image_bytes,
+            page_index,
+            zoom_percent,
+            cancellation,
+            receiver,
+        )
+        .await
+        .map(|page| PreviewPayload::Pdf { page, zoom_percent });
+    }
     if kind == Some(PreviewKind::Image) {
-        return image_preview::read_image_bytes(file_path)
+        return image_preview::read_image_bytes(file_path, image_bytes)
             .await
             .map(PreviewPayload::Image);
     }
     let read_limit_bytes = if kind == Some(PreviewKind::Markdown) {
         PREVIEW_MARKDOWN_READ_LIMIT_BYTES
     } else {
-        PREVIEW_READ_LIMIT_BYTES
+        text_bytes
     };
     read_preview_content(file_path, read_limit_bytes)
         .await
         .map(PreviewPayload::Text)
+}
+
+async fn validate_media_file(file_path: String, max_bytes: u64) -> Result<(), CoreError> {
+    let metadata = tokio::task::spawn_blocking(move || std::fs::symlink_metadata(file_path))
+        .await
+        .map_err(|error| CoreError::Message(error.to_string()))?
+        .map_err(|error| CoreError::Message(error.to_string()))?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(non_regular_preview_error());
+    }
+    if metadata.len() > max_bytes {
+        return Err(CoreError::Message(format!(
+            "Media file is larger than the configured {} MiB preview limit",
+            max_bytes / (1024 * 1024)
+        )));
+    }
+    Ok(())
 }
 
 fn limit_display_characters(content: &str, max_characters: usize) -> (String, bool) {

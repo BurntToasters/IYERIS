@@ -229,17 +229,14 @@ impl ShortcutAction {
     }
 
     fn run(self, state: &mut BrowserState, tx: &mut Tx) -> bool {
-        if state.settings.dual_pane_enabled
-            && state.settings.active_pane == iyeris_core::settings_v4::ActivePane::Right
+        if !state.settings.enable_tabs
             && matches!(
                 self,
-                Self::Search
-                    | Self::NewFolder
-                    | Self::NewFile
-                    | Self::Copy
-                    | Self::Cut
-                    | Self::Properties
-                    | Self::TogglePreview
+                Self::NewTab
+                    | Self::CloseTab
+                    | Self::NextTab
+                    | Self::PreviousTab
+                    | Self::RestoreClosedTab
             )
         {
             return true;
@@ -271,7 +268,10 @@ impl ShortcutAction {
             }
             Self::NextTab => state.switch_tab_by(1),
             Self::PreviousTab => state.switch_tab_by(-1),
-            Self::NewFolder => state.begin_create_folder(),
+            Self::NewFolder => {
+                state.begin_create_folder();
+                tx.focus_when_shown("file-action-name", true);
+            }
             Self::NewFile => {
                 state.begin_create_file();
                 tx.focus_when_shown("file-action-name", true);
@@ -291,7 +291,6 @@ impl ShortcutAction {
                     || state.batch_rename.is_some()
                     || state.archive.open
                     || state.duplicates.open
-                    || state.preview.open
                     || state.properties.open
                     || state.recovery_open
                     || state.theme_picker_open
@@ -314,7 +313,7 @@ impl ShortcutAction {
             Self::ZoomOut => state.zoom_out(tx),
             Self::ZoomReset => state.zoom_reset(tx),
             Self::Properties => {
-                if let Some(path) = state.selected_path.clone() {
+                if let Some(path) = state.active_pane_selected_path().map(str::to_owned) {
                     state.open_properties(path);
                 }
             }
@@ -323,13 +322,9 @@ impl ShortcutAction {
                 tx.focus_when_shown("browser-address", true);
             }
             Self::TogglePreview => {
-                if state.preview.open {
-                    state.close_preview_panel();
-                } else if let Some(path) = state.selected_path.clone() {
-                    state.open_preview_for(path);
-                    if state.preview.kind == Some(crate::shell_preview::PreviewKind::Markdown) {
-                        tx.focus_when_shown("preview-source-toggle", true);
-                    }
+                state.toggle_preview_panel();
+                if state.preview.kind == Some(crate::shell_preview::PreviewKind::Markdown) {
+                    tx.focus_when_shown("preview-source-toggle", true);
                 }
             }
             Self::NewWindow => {
@@ -624,10 +619,11 @@ fn canonical_key_name(part: &str) -> String {
     .to_owned()
 }
 
-fn is_text_field(key: &str) -> bool {
+pub(crate) fn is_text_field(key: &str) -> bool {
     matches!(
         key,
         "browser-address"
+            | "dual-pane-right-path-input"
             | "command-palette-search"
             | "file-search-field"
             | "file-action-name"

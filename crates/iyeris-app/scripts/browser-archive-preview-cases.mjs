@@ -56,7 +56,9 @@ export default [
     fixtureName: 'archive-preview-basic',
     script: 'fixture:archive-preview-open.json',
     requiresMac: true,
-    captureAtSize: '800x600',
+    captureAtSize: '1000x600',
+    fixtureTimeZone: 'America/Los_Angeles',
+    fixtureLocale: 'de_DE.UTF-8',
     requiredKeys: [
       'preview-panel',
       'preview-title',
@@ -83,8 +85,12 @@ export default [
         row(3, 'Read Me # 17%.txt', 'File', utf8Size('outer archive payload\n')),
       ],
     },
+    labelsEqual: [
+      { key: 'archive-preview-file-name', equals: 'Name: Archive.zip' },
+    ],
     labelsInclude: [
       { key: 'archive-preview-file-type', includes: ['ZIP archive'] },
+      { key: 'archive-preview-file-modified', includes: ['31.12.2023', '16:15:00'] },
       { key: 'archive-preview-file-size', includes: [`${basicBytes.length} B`] },
       { key: 'archive-preview-file-path', includes: ['Archive.zip'] },
     ],
@@ -220,12 +226,10 @@ export default [
     fixtureName: 'archive-preview-selection-change',
     script: 'fixture:archive-preview-selection-change.json',
     requiresMac: true,
-    absentKeys: [
-      'preview-panel',
-      'archive-preview-summary',
-      'archive-preview-entries',
-      'archive-preview-entry-0',
-    ],
+    requiredKeys: ['preview-panel', 'preview-content'],
+    absentKeys: ['archive-preview-summary', 'archive-preview-entries', 'archive-preview-entry-0'],
+    labelsInclude: [{ key: 'preview-content', includes: ['visible fixture file'] }],
+    labelsExclude: [{ key: 'preview-content', excludes: ['Project/nested.txt'] }],
     selectedKeysExactly: ['entry-readme.txt'],
     snapshotDirectory: documents,
     filesystem: [
@@ -257,7 +261,7 @@ export default [
     fixtureName: 'archive-preview-keyboard',
     script: 'fixture:archive-preview-keyboard.json',
     requiresMac: true,
-    captureAtSize: '520x500',
+    captureAtSize: '1000x500',
     requiredKeys: [
       'preview-panel',
       'preview-header',

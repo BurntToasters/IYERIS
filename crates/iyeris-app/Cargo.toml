@@ -19,12 +19,35 @@ workspace = true
 base64 = "0.22"
 iyeris-core = { path = "../iyeris-core" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
-jiff = { version = "1", default-features = false, features = ["std"] }
+icu_calendar = "2.4.0"
+icu_datetime = "2.3.0"
+icu_locale = "2.3.0"
+jiff = {
+  version = "1",
+  default-features = false,
+  features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"],
+}
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "935d040ab509e16fa4d4396385ead51eb2d33d3d" }
+rune-kit = {
+  git = "https://github.com/anomalyco/rune",
+  rev = "935d040ab509e16fa4d4396385ead51eb2d33d3d",
+  default-features = false,
+  features = ["syntax"],
+}
 serde_json = "1"
+sys-locale = "0.3.2"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Rune's Player uses GStreamer for Linux video/audio decode, while macOS and Windows use the
+# native AVFoundation and Media Foundation backends bundled in Rune.
+gstreamer = "=0.25.2"
+gstreamer-app = "=0.25.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "=0.25.1", default-features = false }
 
 [features]
 # Rune's agent tooling (`--script`, `--tree`, `--trace`, `--snap`) in release builds. Off by default.

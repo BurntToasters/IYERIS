@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "sidebar-quick-access-browse" },
+    { "t": 2.1, "type": "tap", "key": "destination-picker-folder-0" },
+    { "t": 2.8, "type": "tap", "key": "destination-picker-confirm" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "dual-pane-right-entry-readme.txt" },
+    { "t": 1.5, "type": "key", "name": " " },
+    { "t": 2.2, "type": "key", "name": "Escape" },
+    { "t": 4.5, "type": "mark", "name": "done" }
+  ]
+}

@@ -184,14 +184,17 @@ function processReadMarker(line, expectedTarget, readRecords, onFirstRead) {
   }
   const actualPath = typeof record.path === 'string' ? path.resolve(record.path) : null;
   if (
+    typeof record.operation_id !== 'string' ||
+    record.operation_id.length === 0 ||
+    readRecords.some((previous) => previous.operationId === record.operation_id) ||
     record.source !== 'automatic' ||
     record.algorithm !== 'sha256' ||
     actualPath !== expectedTarget
   ) {
-    throw new Error('Checksum read marker does not identify the automatic SHA-256 fixture target');
+    throw new Error('Checksum read marker does not identify a distinct automatic SHA-256 operation on the fixture target');
   }
   readRecords.push({
-    operationId: record.operation_id ?? null,
+    operationId: record.operation_id,
     source: record.source,
     algorithm: record.algorithm,
     path: record.path,

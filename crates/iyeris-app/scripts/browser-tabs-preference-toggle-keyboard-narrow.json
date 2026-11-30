@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.1, "type": "tap", "key": "settings-category-appearance" },
+    { "t": 1.4, "type": "key", "name": "ArrowRight" },
+    { "t": 1.6, "type": "key", "name": "ArrowRight" },
+    { "t": 1.8, "type": "key", "name": "ArrowRight" },
+    { "t": 2.0, "type": "key", "name": "Tab" },
+    { "t": 2.3, "type": "key", "name": "Enter" },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}

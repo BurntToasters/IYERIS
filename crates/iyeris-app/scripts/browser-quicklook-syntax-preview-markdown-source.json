@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-syntax-source.md" },
+    { "t": 1.2, "type": "tap", "key": "context-preview" },
+    { "t": 2.8, "type": "tap", "key": "preview-source-toggle" },
+    { "t": 4.5, "type": "mark", "name": "done" }
+  ]
+}

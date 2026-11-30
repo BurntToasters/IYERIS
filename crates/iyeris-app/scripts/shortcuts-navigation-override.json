@@ -1,6 +1,6 @@
 {
   "events": [
-    { "t": 0.8, "type": "tap", "key": "location-downloads" },
+    { "t": 0.8, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 1.4, "type": "key", "name": "Left", "alt": true },
     { "t": 2.0, "type": "key", "name": "n", "ctrl": true, "shift": true },
     { "t": 2.3, "type": "tap", "key": "file-action-name" },

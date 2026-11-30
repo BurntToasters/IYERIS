@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.38, "type": "tap", "key": "settings-category-startup" },
+    { "t": 1.5, "type": "tap", "key": "settings-enable-tabs-toggle" },
+    { "t": 2.1, "type": "tap", "key": "settings-open" },
+    { "t": 3.2, "type": "mark", "name": "done" }
+  ]
+}

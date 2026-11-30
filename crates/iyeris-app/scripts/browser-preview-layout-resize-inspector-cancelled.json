@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 2.4, "type": "tap", "key": "inspector-toggle" },
+    { "t": 3.2, "type": "down", "key": "inspector-resize-grip" },
+    { "t": 3.4, "type": "move", "x": 820, "y": 400 },
+    { "t": 3.6, "type": "key", "name": "Escape" },
+    { "t": 3.8, "type": "up", "x": 820, "y": 400 },
+    { "t": 4.2, "type": "mark", "name": "done" }
+  ]
+}

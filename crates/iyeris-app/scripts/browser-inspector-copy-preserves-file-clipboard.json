@@ -5,7 +5,7 @@
     { "t": 2.0, "type": "tap", "key": "entry-space # 100% café.txt" },
     { "t": 2.5, "type": "tap", "key": "inspector-toggle" },
     { "t": 3.0, "type": "tap", "key": "inspector-copy-name" },
-    { "t": 4.0, "type": "tap", "key": "location-downloads" },
+    { "t": 4.0, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 4.7, "type": "tap", "key": "file-more-actions" },
     { "t": 5.1, "type": "tap", "key": "file-paste" },
     { "t": 8.0, "type": "mark", "name": "done" }

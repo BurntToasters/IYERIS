@@ -40,6 +40,7 @@ shell-words = "1"
 jiff = { version = "1", default-features = false, features = ["std"] }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 fs2 = "0.4"
+hayro = "=0.9.0"
 
 [target.'cfg(not(any(target_os = "windows", target_os = "macos")))'.dependencies]
 open = "5"
@@ -51,10 +52,16 @@ libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["block2", "NSPasteboard", "NSRunningApplication", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSProcessInfo", "NSString", "NSURL", "NSUserDefaults"] }
+objc2-core-foundation = {
+  version = "=0.3.2",
+  default-features = false,
+  features = ["std", "CFDate", "CFDateFormatter", "CFLocale", "CFString", "CFTimeZone"],
+}
 core-foundation = "0.9"
 security-framework-sys = "2.17"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+libloading = "0.8.9"
 winreg = "0.55"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
@@ -81,4 +88,5 @@ windows = { version = "0.58", features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8.9"
 nix = { version = "0.29", features = ["fs", "user"] }

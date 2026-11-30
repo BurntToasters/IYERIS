@@ -81,7 +81,7 @@
     {
       "t": 8.15,
       "type": "tap",
-      "key": "location-downloads"
+      "key": "sidebar-quick-access-downloads"
     },
     {
       "t": 8.6,
@@ -96,7 +96,7 @@
     {
       "t": 10,
       "type": "tap",
-      "key": "location-documents"
+      "key": "sidebar-quick-access-documents"
     },
     {
       "t": 10.7,

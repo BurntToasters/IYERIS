@@ -1,0 +1,18 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "down",
+      "key": "entry-hover-card-alpha.txt"
+    },
+    {
+      "t": 2.2,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

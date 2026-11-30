@@ -7,6 +7,8 @@
 //! - duplicate submits are rejected by `BrowserState` while a command is active;
 //! - undo/redo errors remain visible and do not replace a different directory listing;
 //! - open accepts only a regular non-symlink file before calling the core open service.
+//! - An explicit Quick Look Open launches the host app in fixtures: fixture-only file-open
+//!   actions validate the target then return a receipt without invoking the system opener.
 //! - A context action operates on the active selection instead of its captured menu target: system
 //!   actions carry the selected path and fixture-only policy in the action value.
 //! - Opening an application bundle navigates into its directory or lets a stale non-bundle path
@@ -24,12 +26,14 @@ use std::time::Duration;
 use iyeris_core::CoreError;
 use iyeris_core::file_operations;
 use iyeris_core::seams::EventSink;
-use iyeris_core::settings_v4::ActivePane;
+use iyeris_core::settings_v4::{ActivePane, FileConflictBehavior};
 
 #[derive(Clone, Debug)]
 pub(crate) enum FileAction {
     Open {
         path: String,
+        fixture_only: bool,
+        fixture_failure: Option<String>,
     },
     OpenAppBundle {
         path: String,
@@ -43,6 +47,10 @@ pub(crate) enum FileAction {
     },
     Share {
         path: String,
+        fixture_only: bool,
+        fixture_failure: Option<String>,
+    },
+    OpenTrash {
         fixture_only: bool,
         fixture_failure: Option<String>,
     },
@@ -65,6 +73,7 @@ pub(crate) enum FileAction {
     Copy {
         sources: Vec<String>,
         destination: String,
+        conflict_behavior: FileConflictBehavior,
         resolutions: HashMap<String, String>,
         operation_id: String,
     },
@@ -76,6 +85,7 @@ pub(crate) enum FileAction {
     Move {
         sources: Vec<String>,
         destination: String,
+        conflict_behavior: FileConflictBehavior,
         resolutions: HashMap<String, String>,
         operation_id: String,
     },
@@ -148,6 +158,7 @@ impl FileAction {
             Self::OpenAppBundle { .. } => "Open application bundle",
             Self::OpenTerminal { .. } => "Open in Terminal",
             Self::Share { .. } => "Share",
+            Self::OpenTrash { .. } => "Open Trash",
             Self::CreateFolder { .. } => "Create folder",
             Self::CreateFile { .. } => "Create file",
             Self::Rename { .. } => "Rename",
@@ -168,7 +179,8 @@ impl FileAction {
             Self::Open { .. }
             | Self::OpenAppBundle { .. }
             | Self::OpenTerminal { .. }
-            | Self::Share { .. } => None,
+            | Self::Share { .. }
+            | Self::OpenTrash { .. } => None,
             Self::CreateFolder { parent, .. }
             | Self::CreateFile { parent, .. }
             | Self::BatchRename { parent, .. } => Some(parent.clone()),
@@ -229,7 +241,11 @@ impl FileAction {
 
     pub(crate) async fn execute(self, events: Arc<dyn EventSink>) -> Result<(), CoreError> {
         match self {
-            Self::Open { path } => {
+            Self::Open {
+                path,
+                fixture_only,
+                fixture_failure,
+            } => {
                 let metadata =
                     tokio::fs::symlink_metadata(&path)
                         .await
@@ -241,6 +257,9 @@ impl FileAction {
                     return Err(CoreError::InvalidPath(
                         "Only regular, non-symlink files can be opened from the browser".into(),
                     ));
+                }
+                if fixture_only {
+                    return fixture_action_result("file open request", &path, fixture_failure);
                 }
                 file_operations::open_file(path).await
             }
@@ -304,6 +323,15 @@ impl FileAction {
                 }
                 iyeris_core::system::share_items(vec![path]).await
             }
+            Self::OpenTrash {
+                fixture_only,
+                fixture_failure,
+            } => {
+                if fixture_only {
+                    return fixture_action_result("trash open request", "Trash", fixture_failure);
+                }
+                file_operations::open_trash().await
+            }
             Self::CreateFolder { parent, name } => {
                 file_operations::create_folder(parent, name).await?;
                 Ok(())
@@ -361,14 +389,15 @@ impl FileAction {
             Self::Copy {
                 sources,
                 destination,
+                conflict_behavior,
                 resolutions,
                 operation_id,
             } => {
                 file_operations::copy_items(
                     sources,
                     destination,
-                    Some("ask".into()),
-                    Some(resolutions),
+                    Some(conflict_behavior_name(conflict_behavior).into()),
+                    (conflict_behavior == FileConflictBehavior::Ask).then_some(resolutions),
                     Some(operation_id),
                     events,
                 )
@@ -392,14 +421,15 @@ impl FileAction {
             Self::Move {
                 sources,
                 destination,
+                conflict_behavior,
                 resolutions,
                 operation_id,
             } => {
                 file_operations::move_items(
                     sources,
                     destination,
-                    Some("ask".into()),
-                    Some(resolutions),
+                    Some(conflict_behavior_name(conflict_behavior).into()),
+                    (conflict_behavior == FileConflictBehavior::Ask).then_some(resolutions),
                     Some(operation_id),
                     events,
                 )
@@ -452,6 +482,7 @@ impl FileAction {
                 | Self::OpenAppBundle { .. }
                 | Self::OpenTerminal { .. }
                 | Self::Share { .. }
+                | Self::OpenTrash { .. }
                 | Self::CopyPath { .. }
                 | Self::CopyText { .. }
         )
@@ -464,6 +495,7 @@ impl FileAction {
                 | Self::OpenAppBundle { .. }
                 | Self::OpenTerminal { .. }
                 | Self::Share { .. }
+                | Self::OpenTrash { .. }
                 | Self::CopyPath { .. }
                 | Self::CopyText { .. }
         )
@@ -471,6 +503,11 @@ impl FileAction {
 
     pub(crate) fn success_status(&self) -> Option<String> {
         match self {
+            Self::Open {
+                path, fixture_only, ..
+            } if *fixture_only => Some(format!(
+                "Fixture recorded file open request: {path}; no system action was performed"
+            )),
             Self::OpenAppBundle {
                 path, fixture_only, ..
             } => Some(if *fixture_only {
@@ -484,6 +521,11 @@ impl FileAction {
                 format!("Fixture recorded terminal launch: {path}; no system action was performed")
             } else {
                 format!("Opened terminal at: {path}")
+            }),
+            Self::OpenTrash { fixture_only, .. } => Some(if *fixture_only {
+                "Fixture recorded trash open request; no system action was performed".into()
+            } else {
+                "Opened Trash".into()
             }),
             Self::Share {
                 path, fixture_only, ..
@@ -529,6 +571,15 @@ impl FileAction {
             }
             _ => None,
         }
+    }
+}
+
+fn conflict_behavior_name(behavior: FileConflictBehavior) -> &'static str {
+    match behavior {
+        FileConflictBehavior::Ask => "ask",
+        FileConflictBehavior::Rename => "rename",
+        FileConflictBehavior::Skip => "skip",
+        FileConflictBehavior::Overwrite => "overwrite",
     }
 }
 

@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "scroll", "key": "sidebar-content", "dy": -640, "dur": 0.3 },
+    { "t": 2.0, "type": "tap", "key": "location-downloads" },
+    { "t": 3.3, "type": "mark", "name": "done" }
+  ]
+}

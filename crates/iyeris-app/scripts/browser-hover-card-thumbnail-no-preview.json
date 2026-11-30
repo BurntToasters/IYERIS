@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "move", "key": "entry-hover-card-thumbnail.png" },
+    { "t": 3.2, "type": "mark", "name": "done" }
+  ]
+}

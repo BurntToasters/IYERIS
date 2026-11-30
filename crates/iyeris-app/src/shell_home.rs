@@ -7,7 +7,7 @@
 //! reject stale asynchronous results, navigate real entries through browser history, and preserve
 //! Home settings independently from the legacy v3 settings file.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -20,6 +20,56 @@ use crate::shell::{BrowserState, SidebarLocation};
 use crate::shell_chrome;
 
 pub(crate) const HOME_URI: &str = "iyeris://home";
+static HOME_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-home-destination",
+    view: 24.0,
+    body: r#"<path d="M3 10 12 3l9 7M5.5 8.5v12h13v-12M9 20.5v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static DESKTOP_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-desktop-destination",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="4.5" width="17" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16.5V20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
+};
+static DOCUMENTS_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-documents-destination",
+    view: 24.0,
+    body: r#"<path d="M6 3.5h8l4 4V20H6zM14 3.5V8h4M9 12h6M9 15.5h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static DOWNLOADS_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-downloads-destination",
+    view: 24.0,
+    body: r#"<path d="M12 3.5v11m0 0 4-4m-4 4-4-4M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static PICTURES_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-pictures-destination",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="4.5" width="17" height="15" rx="1" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16.5" cy="9" r="1.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m4 16 5-5 4 4 3-3 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static MUSIC_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-music-destination",
+    view: 24.0,
+    body: r#"<path d="M10 18V5l10-2v13M10 18a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0Zm10-2a2.5 2 0 1 1-5 0 2.5 2 0 0 1 5 0Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static VIDEOS_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-videos-destination",
+    view: 24.0,
+    body: r#"<rect x="3.5" y="5" width="17" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m10 9 5.5 3-5.5 3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>"#,
+};
+static GENERIC_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-folder-destination",
+    view: 24.0,
+    body: r#"<path d="M3 6h6.2l2 2H21v11H3V6Z" fill="currentColor" fill-opacity=".08" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>"#,
+};
+static HOME_ROUTE_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-home-route-mark",
+    view: 24.0,
+    body: r#"<path d="M3 10 12 3l9 7M5.5 8.5v12h13v-12M9 20.5v-6h6v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+static TRASH_DESTINATION_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-trash-destination-mark",
+    view: 24.0,
+    body: r#"<path d="M4 7h16M10 11v6m4-6v6M6.5 7l1 13h9l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 const QUICK_ACCESS_IDS: &[&str] = &[
     "userhome",
     "desktop",
@@ -40,8 +90,65 @@ pub(crate) const QUICK_ACCESS_SETTING_IDS: &[&str] = &[
     "browse",
     "trash",
 ];
+pub(crate) const SIDEBAR_QUICK_ACCESS_SETTING_IDS: &[&str] = &[
+    "userhome",
+    "browse",
+    "desktop",
+    "documents",
+    "downloads",
+    "music",
+    "videos",
+    "trash",
+];
 const SECTION_IDS: &[&str] = &["quick-access", "recents", "bookmarks", "drives"];
 const MAX_HOME_RECENTS: usize = 24;
+static REORDER_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-reorder-handle",
+    view: 20.0,
+    body: r#"<circle cx="6" cy="5" r="1.4" fill="currentColor"/><circle cx="14" cy="5" r="1.4" fill="currentColor"/><circle cx="6" cy="10" r="1.4" fill="currentColor"/><circle cx="14" cy="10" r="1.4" fill="currentColor"/><circle cx="6" cy="15" r="1.4" fill="currentColor"/><circle cx="14" cy="15" r="1.4" fill="currentColor"/>"#,
+};
+static HOME_CUSTOMIZE_CLOSE_MARK: rune::Icon = rune::Icon {
+    name: "iyeris-home-customization-close",
+    view: 20.0,
+    body: r#"<path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>"#,
+};
+
+#[derive(Clone, Copy)]
+enum HomeOrderList {
+    Sections,
+    QuickAccess,
+    SidebarQuickAccess,
+}
+
+#[derive(Clone, Copy)]
+enum OrderDirection {
+    Up,
+    Down,
+}
+
+impl OrderDirection {
+    const fn delta(self) -> isize {
+        match self {
+            Self::Up => -1,
+            Self::Down => 1,
+        }
+    }
+
+    const fn glyph(self) -> &'static str {
+        match self {
+            Self::Up => "↑",
+            Self::Down => "↓",
+        }
+    }
+}
+
+struct HomeOrderEntry<'a> {
+    id: &'a str,
+    label: &'a str,
+    index: usize,
+    item_count: usize,
+    list: HomeOrderList,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct HomeQuickAccessItem {
@@ -49,6 +156,12 @@ pub(crate) struct HomeQuickAccessItem {
     pub(crate) label: String,
     pub(crate) path: String,
     pub(crate) visible: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct SidebarQuickAccessItem {
+    pub(crate) id: String,
+    pub(crate) label: &'static str,
 }
 
 #[derive(Clone, Debug)]
@@ -64,6 +177,7 @@ pub(crate) struct HomeRecentItem {
 pub(crate) struct HomeBookmarkItem {
     pub(crate) path: String,
     pub(crate) label: String,
+    pub(crate) location: String,
 }
 
 #[derive(Clone, Debug)]
@@ -100,6 +214,64 @@ pub(crate) fn is_home_path(path: &str) -> bool {
     path == HOME_URI
 }
 
+pub(crate) fn customization_defaults() -> HomeSettings {
+    let mut settings = HomeSettings::default();
+    // Pictures is a native-only optional destination; the v3 Home catalog did not expose it.
+    settings
+        .hidden_quick_access_items
+        .push("pictures".to_owned());
+    settings
+}
+
+pub(crate) fn sidebar_quick_access_items(state: &BrowserState) -> Vec<SidebarQuickAccessItem> {
+    let hidden = state
+        .home_settings
+        .hidden_sidebar_quick_access_items
+        .iter()
+        .map(String::as_str)
+        .collect::<HashSet<_>>();
+    let order = normalized_order(
+        &state.home_settings.sidebar_quick_access_order,
+        SIDEBAR_QUICK_ACCESS_SETTING_IDS,
+    );
+    let mut items = vec![SidebarQuickAccessItem {
+        id: "home".to_owned(),
+        label: "Home",
+    }];
+    items.extend(
+        order
+            .into_iter()
+            .filter(|id| !hidden.contains(id.as_str()))
+            .filter_map(|id| {
+                let label = sidebar_quick_access_label(&id)?;
+                if matches!(id.as_str(), "browse" | "trash") {
+                    return Some(SidebarQuickAccessItem { id, label });
+                }
+                let location = state.sidebar_tree.get(&format!("location-{id}"))?;
+                Path::new(&location.path)
+                    .is_absolute()
+                    .then_some(SidebarQuickAccessItem { id, label })
+            })
+            .collect::<Vec<_>>(),
+    );
+    items
+}
+
+fn sidebar_quick_access_label(id: &str) -> Option<&'static str> {
+    match id {
+        "home" => Some("Home"),
+        "userhome" => Some("Home Folder"),
+        "browse" => Some("Browse"),
+        "desktop" => Some("Desktop"),
+        "documents" => Some("Documents"),
+        "downloads" => Some("Downloads"),
+        "music" => Some("Music"),
+        "videos" => Some("Videos"),
+        "trash" => Some("Trash"),
+        _ => None,
+    }
+}
+
 pub(crate) async fn load_dashboard(
     home_folder: String,
     locations: Vec<SidebarLocation>,
@@ -126,24 +298,33 @@ pub(crate) async fn load_dashboard(
         }
     };
 
+    match load_sidebar_drives(fixture_drives, home_folder_for_drive).await {
+        Ok(drives) => dashboard.drives = drives,
+        Err(error) => dashboard.error = Some(format!("Drive usage is unavailable: {error}")),
+    }
+    dashboard.loading = false;
+    dashboard
+}
+
+pub(crate) async fn load_sidebar_drives(
+    fixture_drives: bool,
+    fixture_mount_point: String,
+) -> Result<Vec<HomeDriveItem>, String> {
     if fixture_drives {
-        dashboard.drives = vec![HomeDriveItem {
+        return Ok(vec![HomeDriveItem {
             id: "fixture-volume".into(),
             name: "Fixture Volume".into(),
-            mount_point: home_folder_for_drive,
+            mount_point: fixture_mount_point,
             total_space: Some(16 * 1024 * 1024 * 1024),
             available_space: Some(12 * 1024 * 1024 * 1024),
             is_removable: false,
             fs_type: "fixture".into(),
-        }];
-    } else {
-        match directory::get_drive_info().await {
-            Ok(drives) => dashboard.drives = drives.into_iter().map(home_drive).collect(),
-            Err(error) => dashboard.error = Some(format!("Drive usage is unavailable: {error}")),
-        }
+        }]);
     }
-    dashboard.loading = false;
-    dashboard
+    directory::get_drive_info()
+        .await
+        .map(|drives| drives.into_iter().map(home_drive).collect())
+        .map_err(|error| error.to_string())
 }
 
 fn collect_filesystem_sections(
@@ -246,7 +427,7 @@ fn collect_filesystem_sections(
     recent_items.truncate(MAX_HOME_RECENTS);
 
     let mut seen_bookmarks = HashSet::new();
-    let bookmarks = settings
+    let mut bookmarks = settings
         .bookmarks
         .iter()
         .filter(|path| {
@@ -263,9 +444,45 @@ fn collect_filesystem_sections(
             HomeBookmarkItem {
                 path: path.clone(),
                 label,
+                location: String::new(),
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let parent_components = bookmarks
+        .iter()
+        .map(|bookmark| path_parent_components(&bookmark.path))
+        .collect::<Vec<_>>();
+    let mut indexes_by_label = HashMap::<String, Vec<usize>>::new();
+    for (index, bookmark) in bookmarks.iter().enumerate() {
+        indexes_by_label
+            .entry(bookmark.label.clone())
+            .or_default()
+            .push(index);
+    }
+    for indexes in indexes_by_label.values() {
+        let mut suffix_counts = HashMap::<String, usize>::new();
+        for index in indexes {
+            let components = &parent_components[*index];
+            for suffix_len in 1..=components.len() {
+                let suffix = components[components.len() - suffix_len..].join("/");
+                *suffix_counts.entry(suffix).or_default() += 1;
+            }
+        }
+        for index in indexes {
+            let components = &parent_components[*index];
+            let location = (1..=components.len())
+                .map(|suffix_len| components[components.len() - suffix_len..].join("/"))
+                .find(|suffix| suffix_counts.get(suffix) == Some(&1))
+                .or_else(|| {
+                    Path::new(&bookmarks[*index].path)
+                        .parent()
+                        .map(|parent| parent.to_string_lossy().into_owned())
+                })
+                .filter(|location| !location.is_empty())
+                .unwrap_or_else(|| bookmarks[*index].path.clone());
+            bookmarks[*index].location = location;
+        }
+    }
 
     (
         HomeDashboard {
@@ -329,6 +546,39 @@ pub(crate) fn move_value(order: &mut Vec<String>, known: &[&str], id: &str, delt
 }
 
 pub(crate) fn view(state: &BrowserState, theme: &Theme) -> El {
+    let customize_action = if state.home_customize_open {
+        el().key("home-customize-close")
+            .role("button")
+            .label("Close Home customization")
+            .focusable(true)
+            .h(32.0)
+            .w(32.0)
+            .center()
+            .radius(tok::radius::MD)
+            .fill(theme.control_off)
+            .on_press_tx(|state: &mut BrowserState, tx: &mut rune::Tx| {
+                state.request_home_customize_close(tx)
+            })
+            .child(rune::icon(&HOME_CUSTOMIZE_CLOSE_MARK, 16.0).a11y_hidden())
+    } else {
+        el().key("home-customize-open")
+            .role("button")
+            .label("Customize Home")
+            .focusable(true)
+            .h(32.0)
+            .px(12.0)
+            .center()
+            .radius(tok::radius::MD)
+            .fill(theme.control_off)
+            .on_press_tx(|state: &mut BrowserState, tx: &mut rune::Tx| {
+                state.toggle_home_customize(tx)
+            })
+            .child(
+                text("Customize")
+                    .font(shell_chrome::small_style(state))
+                    .color(theme.text),
+            )
+    };
     let heading = row()
         .key("home-heading")
         .w_full()
@@ -341,38 +591,9 @@ pub(crate) fn view(state: &BrowserState, theme: &Theme) -> El {
                 .color(theme.text),
         )
         .child(el().grow(1.0))
-        .child(
-            el().key(if state.home_customize_open {
-                "home-customize-close"
-            } else {
-                "home-customize-open"
-            })
-            .role("button")
-            .label(if state.home_customize_open {
-                "Close Home customization"
-            } else {
-                "Customize Home"
-            })
-            .focusable(true)
-            .h(32.0)
-            .px(12.0)
-            .center()
-            .radius(tok::radius::MD)
-            .fill(theme.control_off)
-            .on_press(|state: &mut BrowserState| state.toggle_home_customize())
-            .child(
-                text(if state.home_customize_open {
-                    "Done"
-                } else {
-                    "Customize"
-                })
-                .font(shell_chrome::small_style(state))
-                .color(theme.text),
-            ),
-        );
+        .child(customize_action);
 
     let mut content = col()
-        .key("home-sections")
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -380,7 +601,13 @@ pub(crate) fn view(state: &BrowserState, theme: &Theme) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
-    content = content.on_scroll_offset(state.home_scroll_offset_handler());
+    if state.home_customize_open {
+        content = content.key("home-customize-sections");
+    } else {
+        content = content
+            .key("home-sections")
+            .on_scroll_offset(state.home_scroll_offset_handler());
+    }
     if state.home_customize_open {
         content = content.child(customization_panel(state, theme));
     }
@@ -422,25 +649,126 @@ pub(crate) fn view(state: &BrowserState, theme: &Theme) -> El {
         }
     }
 
+    let actions = if state.home_customize_open {
+        customization_actions(state, theme)
+    } else {
+        el()
+    };
+
     col()
         .key("home-dashboard")
         .role("main")
         .label("Home dashboard")
+        .focusable(true)
         .w_full()
         .h_full()
         .px(18.0)
         .py(14.0)
         .gap(12.0)
         .child(heading)
+        .child(actions)
         .child(content)
+}
+
+pub(crate) fn discard_confirmation(state: &BrowserState, theme: &Theme) -> Option<El> {
+    if !state.home_customize_discard_open {
+        return None;
+    }
+
+    let dialog = col()
+        .key("home-customize-discard-prompt")
+        .role("alertdialog")
+        .label("Discard unsaved Home customization?")
+        .focus_group()
+        .w_full()
+        .max_w(440.0)
+        .px(18.0)
+        .py(16.0)
+        .gap(12.0)
+        .fill(theme.card)
+        .border(1.0, theme.card_border)
+        .radius(tok::radius::MD)
+        .modal_tx(true, |state: &mut BrowserState, tx: &mut rune::Tx| {
+            state.keep_home_customize_editing(tx);
+        })
+        .child(
+            text("Discard unsaved changes?")
+                .role("heading")
+                .label("Discard unsaved changes?")
+                .font(type_::TITLE)
+                .color(theme.text),
+        )
+        .child(
+            text("Your Home and Sidebar changes have not been saved.")
+                .font(shell_chrome::small_style(state))
+                .color(theme.text_secondary)
+                .wrap(),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .child(discard_button(
+                    "home-customize-discard-keep",
+                    "Keep Editing",
+                    theme,
+                    true,
+                    |state, tx| state.keep_home_customize_editing(tx),
+                ))
+                .child(discard_button(
+                    "home-customize-discard-confirm",
+                    "Discard Changes",
+                    theme,
+                    false,
+                    |state, tx| state.discard_home_customize_changes(tx),
+                )),
+        );
+
+    Some(
+        row()
+            .key("home-customize-discard-overlay")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .px(12.0)
+            .py(12.0)
+            .center()
+            .fill(theme.bg.alpha(0.72))
+            .child(dialog),
+    )
+}
+
+fn discard_button(
+    key: &'static str,
+    label: &'static str,
+    theme: &Theme,
+    autofocus: bool,
+    action: impl Fn(&mut BrowserState, &mut rune::Tx) + 'static,
+) -> El {
+    let mut button = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .h(36.0)
+        .grow(1.0)
+        .px(12.0)
+        .center()
+        .radius(tok::radius::SM)
+        .fill(theme.control_off)
+        .border(1.0, theme.card_border)
+        .on_press_tx(move |state: &mut BrowserState, tx: &mut rune::Tx| action(state, tx))
+        .child(text(label).font(type_::LABEL).color(theme.text));
+    if autofocus {
+        button = button.autofocus();
+    }
+    button
 }
 
 fn quick_access_section(state: &BrowserState, theme: &Theme) -> El {
     let mut cards = row()
         .key("home-quick-access-cards")
         .w_full()
-        .gap(8.0)
-        .scroll_x();
+        .flex_wrap()
+        .gap(12.0);
     let visible = state
         .home_dashboard
         .quick_access
@@ -455,6 +783,19 @@ fn quick_access_section(state: &BrowserState, theme: &Theme) -> El {
             theme,
         ));
     } else {
+        let larger_text = state.settings.large_text
+            || matches!(
+                state.settings.ui_density,
+                iyeris_core::settings_v4::UiDensity::Larger
+            );
+        let compact = state.home_settings.compact_cards;
+        let card_height = match (compact, larger_text) {
+            (true, true) => 76.0,
+            (true, false) => 56.0,
+            (false, true) => 88.0,
+            (false, false) => 68.0,
+        };
+        let icon_size = if larger_text { 24.0 } else { 22.0 };
         for item in visible {
             let path = item.path.clone();
             cards = cards.child(
@@ -462,38 +803,60 @@ fn quick_access_section(state: &BrowserState, theme: &Theme) -> El {
                     .role("button")
                     .label(format!("Open {} folder", item.label))
                     .focusable(true)
-                    .h(if state.home_settings.compact_cards {
-                        64.0
-                    } else {
-                        82.0
-                    })
-                    .min_w(128.0)
+                    .h(card_height)
+                    .grow(1.0)
+                    .min_w(180.0)
                     .px(12.0)
+                    .py(8.0)
                     .radius(tok::radius::MD)
                     .center_y()
                     .fill(theme.card)
                     .border(1.0, theme.card_border)
                     .on_press(move |state: &mut BrowserState| state.navigate(path.clone()))
                     .child(
-                        col()
+                        row()
                             .w_full()
-                            .gap(3.0)
+                            .min_w(0.0)
+                            .gap(10.0)
+                            .center_y()
                             .child(
-                                text(item.label.clone())
-                                    .font(shell_chrome::body_style(state))
-                                    .color(theme.text),
+                                rune::icon(quick_access_mark(&item.id), icon_size)
+                                    .key(format!("home-quick-access-icon-{}", item.id))
+                                    .color(theme.indicator)
+                                    .a11y_hidden(),
                             )
                             .child(
-                                text(path_leaf(&item.path))
-                                    .font(shell_chrome::small_style(state))
-                                    .color(theme.text_secondary)
-                                    .truncate(),
+                                text(item.label.clone())
+                                    .key(format!("home-quick-access-label-{}", item.id))
+                                    .role("text")
+                                    .label(item.label.clone())
+                                    .font(shell_chrome::body_style(state))
+                                    .color(theme.text)
+                                    .grow(1.0)
+                                    .min_w(0.0)
+                                    .max_lines(2)
+                                    .wrap(),
                             ),
                     ),
             );
         }
     }
     section(state, "home-quick-access", "Quick Access", cards, theme)
+}
+
+pub(crate) fn quick_access_mark(id: &str) -> &'static rune::Icon {
+    match id {
+        "home" => &HOME_ROUTE_MARK,
+        "userhome" => &HOME_DESTINATION_MARK,
+        "desktop" => &DESKTOP_DESTINATION_MARK,
+        "documents" => &DOCUMENTS_DESTINATION_MARK,
+        "downloads" => &DOWNLOADS_DESTINATION_MARK,
+        "pictures" => &PICTURES_DESTINATION_MARK,
+        "music" => &MUSIC_DESTINATION_MARK,
+        "videos" => &VIDEOS_DESTINATION_MARK,
+        "trash" => &TRASH_DESTINATION_MARK,
+        _ => &GENERIC_DESTINATION_MARK,
+    }
 }
 
 fn recents_section(state: &BrowserState, theme: &Theme) -> El {
@@ -619,7 +982,11 @@ fn bookmarks_section(state: &BrowserState, theme: &Theme) -> El {
             entries = entries.child(
                 el().key(format!("home-bookmark-{index}"))
                     .role("button")
-                    .label(format!("Open bookmarked folder {}", bookmark.label))
+                    .label(format!(
+                        "Open bookmarked folder {} at {}",
+                        bookmark.label, bookmark.path
+                    ))
+                    .description(format!("Full path: {}", bookmark.path))
                     .focusable(true)
                     .h(if state.home_settings.compact_cards {
                         54.0
@@ -639,11 +1006,17 @@ fn bookmarks_section(state: &BrowserState, theme: &Theme) -> El {
                             .gap(2.0)
                             .child(
                                 text(bookmark.label.clone())
+                                    .key(format!("home-bookmark-title-{index}"))
+                                    .role("text")
+                                    .label(bookmark.label.clone())
                                     .font(shell_chrome::body_style(state))
                                     .color(theme.text),
                             )
                             .child(
-                                text(path_leaf(&bookmark.path))
+                                text(format!("in {}", bookmark.location))
+                                    .key(format!("home-bookmark-location-{index}"))
+                                    .role("text")
+                                    .label(format!("in {}", bookmark.location))
                                     .font(shell_chrome::small_style(state))
                                     .color(theme.text_secondary)
                                     .truncate(),
@@ -773,21 +1146,78 @@ fn empty_section(
         .py(8.0)
 }
 
+fn customization_actions(state: &BrowserState, theme: &Theme) -> El {
+    let action_row = row()
+        .key("home-customize-actions")
+        .w_full()
+        .gap(6.0)
+        .child(customization_action_button(
+            state,
+            "home-customize-reset",
+            "Reset",
+            |state, _tx| state.reset_home_customize_draft(),
+            theme,
+        ))
+        .child(el().grow(1.0))
+        .child(customization_action_button(
+            state,
+            "home-customize-cancel",
+            "Cancel",
+            |state, tx| state.request_home_customize_close(tx),
+            theme,
+        ))
+        .child(customization_action_button(
+            state,
+            "home-customize-save",
+            "Save",
+            |state, tx| {
+                state.save_home_customize();
+                if !state.home_customize_open {
+                    tx.focus("home-customize-open", true);
+                }
+            },
+            theme,
+        ));
+
+    let mut actions = col()
+        .key("home-customize-actions-panel")
+        .role("group")
+        .label("Home customization actions")
+        .w_full()
+        .gap(6.0)
+        .px(12.0)
+        .py(8.0)
+        .radius(tok::radius::MD)
+        .fill(theme.card)
+        .border(1.0, theme.card_border)
+        .child(action_row);
+    if let Some(error) = &state.home_customize_error {
+        actions = actions.child(
+            text("Changes are still here. Retry by selecting Save.")
+                .key("home-customize-save-error")
+                .role("alert")
+                .label("Changes are still here. Retry by selecting Save.")
+                .description(error.clone())
+                .font(shell_chrome::small_style(state))
+                .color(theme.text_secondary)
+                .wrap(),
+        );
+    }
+    actions
+}
+
 fn customization_panel(state: &BrowserState, theme: &Theme) -> El {
+    let draft = &state.home_settings_draft;
     let mut section_controls = row()
         .key("home-setting-sections")
         .w_full()
         .gap(6.0)
         .scroll_x();
     for (id, label, visible) in [
-        (
-            "quick-access",
-            "Quick Access",
-            state.home_settings.show_quick_access,
-        ),
-        ("recents", "Recent Items", state.home_settings.show_recents),
-        ("bookmarks", "Bookmarks", state.home_settings.show_bookmarks),
-        ("drives", "Drives", state.home_settings.show_drives),
+        ("quick-access", "Quick Access", draft.show_quick_access),
+        ("recents", "Recent Items", draft.show_recents),
+        ("bookmarks", "Bookmarks", draft.show_bookmarks),
+        ("drives", "Drives", draft.show_drives),
     ] {
         section_controls = section_controls.child(setting_toggle(
             state,
@@ -799,65 +1229,170 @@ fn customization_panel(state: &BrowserState, theme: &Theme) -> El {
         ));
     }
 
-    let section_order = normalized_order(&state.home_settings.section_order, SECTION_IDS);
+    let section_order = normalized_order(&draft.section_order, SECTION_IDS);
     let mut ordered_sections = col().key("home-section-order").w_full().gap(4.0);
     for (index, id) in section_order.iter().enumerate() {
-        let label = section_label(id);
-        let up_section = id.clone();
-        let down_section = id.clone();
         ordered_sections = ordered_sections.child(order_row(
             state,
             &format!("home-section-order-{id}"),
-            label,
-            index > 0,
-            index + 1 < section_order.len(),
             &format!("home-section-up-{id}"),
             &format!("home-section-down-{id}"),
-            move |state| state.move_home_section(&up_section, -1),
-            move |state| state.move_home_section(&down_section, 1),
+            HomeOrderEntry {
+                id,
+                label: section_label(id),
+                index,
+                item_count: section_order.len(),
+                list: HomeOrderList::Sections,
+            },
             theme,
         ));
     }
 
+    let quick_order = normalized_order(&draft.quick_access_order, QUICK_ACCESS_SETTING_IDS);
+    let mut quick_access_items = state.home_dashboard.quick_access.iter().collect::<Vec<_>>();
+    quick_access_items.sort_by_key(|item| {
+        quick_order
+            .iter()
+            .position(|id| id == &item.id)
+            .unwrap_or(usize::MAX)
+    });
     let mut quick_access_controls = col()
         .key("home-setting-quick-access-items")
         .w_full()
         .gap(4.0);
-    for (index, item) in state.home_dashboard.quick_access.iter().enumerate() {
+    for (index, item) in quick_access_items.iter().enumerate() {
         let id = item.id.clone();
-        let visible = item.visible;
+        let visible = !draft
+            .hidden_quick_access_items
+            .iter()
+            .any(|hidden| hidden == &id);
+        let mut item_row = row()
+            .key(format!("home-setting-item-row-{}", item.id))
+            .w_full()
+            .gap(4.0)
+            .h(30.0)
+            .center_y()
+            .child(setting_toggle(
+                state,
+                &item.label,
+                &format!("home-setting-item-{}", item.id),
+                visible,
+                move |state| state.set_home_quick_access_visible(&id, !visible),
+                theme,
+            ));
+        let id = item.id.clone();
+        item_row = item_row.child(reorder_handle(
+            &format!("home-setting-item-drag-{}", item.id),
+            HomeOrderEntry {
+                id: &id,
+                label: &item.label,
+                index,
+                item_count: quick_access_items.len(),
+                list: HomeOrderList::QuickAccess,
+            },
+            theme,
+        ));
         let up_id = item.id.clone();
         let down_id = item.id.clone();
-        quick_access_controls = quick_access_controls.child(
-            row()
-                .key(format!("home-setting-item-row-{}", item.id))
-                .w_full()
-                .gap(4.0)
-                .child(setting_toggle(
-                    state,
-                    &item.label,
-                    &format!("home-setting-item-{}", item.id),
-                    visible,
-                    move |state| state.set_home_quick_access_visible(&id, !visible),
-                    theme,
-                ))
-                .child(order_button(
-                    state,
-                    &format!("home-setting-item-up-{}", item.id),
-                    "Move up",
-                    index > 0,
-                    move |state| state.move_home_quick_access(&up_id, -1),
-                    theme,
-                ))
-                .child(order_button(
-                    state,
-                    &format!("home-setting-item-down-{}", item.id),
-                    "Move down",
-                    index + 1 < state.home_dashboard.quick_access.len(),
-                    move |state| state.move_home_quick_access(&down_id, 1),
-                    theme,
-                )),
-        );
+        item_row = item_row
+            .child(order_button(
+                state,
+                &format!("home-setting-item-up-{}", item.id),
+                "Move up",
+                index > 0,
+                OrderDirection::Up,
+                move |state, delta| state.move_home_quick_access(&up_id, delta),
+                theme,
+            ))
+            .child(order_button(
+                state,
+                &format!("home-setting-item-down-{}", item.id),
+                "Move down",
+                index + 1 < quick_access_items.len(),
+                OrderDirection::Down,
+                move |state, delta| state.move_home_quick_access(&down_id, delta),
+                theme,
+            ));
+        let focus_id = item.id.clone();
+        let key = format!("home-setting-item-row-{}", item.id);
+        quick_access_controls = quick_access_controls.child(reorderable_row(
+            item_row,
+            key,
+            focus_id,
+            HomeOrderList::QuickAccess,
+        ));
+    }
+
+    let sidebar_order = normalized_order(
+        &draft.sidebar_quick_access_order,
+        SIDEBAR_QUICK_ACCESS_SETTING_IDS,
+    );
+    let mut sidebar_quick_access_controls = col()
+        .key("sidebar-setting-quick-access-items")
+        .w_full()
+        .gap(4.0);
+    for (index, id) in sidebar_order.iter().enumerate() {
+        let Some(label) = sidebar_quick_access_label(id) else {
+            continue;
+        };
+        let visible = !state
+            .home_settings_draft
+            .hidden_sidebar_quick_access_items
+            .iter()
+            .any(|hidden| hidden == id);
+        let toggle_id = id.clone();
+        let mut item_row = row()
+            .key(format!("sidebar-setting-item-row-{id}"))
+            .w_full()
+            .gap(4.0)
+            .h(30.0)
+            .center_y()
+            .child(setting_toggle(
+                state,
+                label,
+                &format!("sidebar-setting-item-{id}"),
+                visible,
+                move |state| state.set_sidebar_quick_access_visible(&toggle_id, !visible),
+                theme,
+            ));
+        item_row = item_row.child(reorder_handle(
+            &format!("sidebar-setting-item-drag-{id}"),
+            HomeOrderEntry {
+                id,
+                label,
+                index,
+                item_count: sidebar_order.len(),
+                list: HomeOrderList::SidebarQuickAccess,
+            },
+            theme,
+        ));
+        let up_id = id.clone();
+        let down_id = id.clone();
+        item_row = item_row
+            .child(order_button(
+                state,
+                &format!("sidebar-setting-item-up-{id}"),
+                "Move up in Sidebar",
+                index > 0,
+                OrderDirection::Up,
+                move |state, delta| state.move_sidebar_quick_access(&up_id, delta),
+                theme,
+            ))
+            .child(order_button(
+                state,
+                &format!("sidebar-setting-item-down-{id}"),
+                "Move down in Sidebar",
+                index + 1 < sidebar_order.len(),
+                OrderDirection::Down,
+                move |state, delta| state.move_sidebar_quick_access(&down_id, delta),
+                theme,
+            ));
+        sidebar_quick_access_controls = sidebar_quick_access_controls.child(reorderable_row(
+            item_row,
+            format!("sidebar-setting-item-row-{id}"),
+            id.clone(),
+            HomeOrderList::SidebarQuickAccess,
+        ));
     }
 
     col()
@@ -889,20 +1424,26 @@ fn customization_panel(state: &BrowserState, theme: &Theme) -> El {
                 .color(theme.text_secondary),
         )
         .child(quick_access_controls)
+        .child(
+            text("Sidebar quick access")
+                .font(shell_chrome::small_style(state))
+                .color(theme.text_secondary),
+        )
+        .child(sidebar_quick_access_controls)
         .child(setting_toggle(
             state,
             "Show drive usage",
             "home-setting-show-disk-usage",
-            state.home_settings.show_disk_usage,
-            |state| state.set_home_disk_usage_visible(!state.home_settings.show_disk_usage),
+            draft.show_disk_usage,
+            |state| state.set_home_disk_usage_visible(!state.home_settings_draft.show_disk_usage),
             theme,
         ))
         .child(setting_toggle(
             state,
             "Compact cards",
             "home-setting-compact-cards",
-            state.home_settings.compact_cards,
-            |state| state.set_home_compact_cards(!state.home_settings.compact_cards),
+            draft.compact_cards,
+            |state| state.set_home_compact_cards(!state.home_settings_draft.compact_cards),
             theme,
         ))
 }
@@ -937,25 +1478,64 @@ fn setting_toggle(
         )
 }
 
-#[allow(clippy::too_many_arguments)]
+fn customization_action_button(
+    state: &BrowserState,
+    key: &'static str,
+    label: &'static str,
+    action: impl Fn(&mut BrowserState, &mut rune::Tx) + 'static,
+    theme: &Theme,
+) -> El {
+    el().key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .h(30.0)
+        .px(10.0)
+        .center()
+        .radius(tok::radius::SM)
+        .fill(theme.control_off)
+        .on_press_tx(move |state: &mut BrowserState, tx: &mut rune::Tx| action(state, tx))
+        .child(
+            text(label)
+                .font(shell_chrome::small_style(state))
+                .color(theme.text),
+        )
+}
+
 fn order_row(
     state: &BrowserState,
     key: &str,
-    label: &str,
-    can_move_up: bool,
-    can_move_down: bool,
     up_key: &str,
     down_key: &str,
-    move_up: impl Fn(&mut BrowserState) + 'static,
-    move_down: impl Fn(&mut BrowserState) + 'static,
+    entry: HomeOrderEntry<'_>,
     theme: &Theme,
 ) -> El {
-    row()
+    let HomeOrderEntry {
+        id,
+        label,
+        index,
+        item_count,
+        list,
+    } = entry;
+    let up_id = id.to_owned();
+    let down_id = id.to_owned();
+    let row = row()
         .key(key.to_owned())
         .w_full()
         .h(30.0)
         .center_y()
         .gap(4.0)
+        .child(reorder_handle(
+            &format!("home-section-drag-{id}"),
+            HomeOrderEntry {
+                id,
+                label,
+                index,
+                item_count,
+                list,
+            },
+            theme,
+        ))
         .child(
             text(label.to_owned())
                 .font(shell_chrome::small_style(state))
@@ -966,18 +1546,81 @@ fn order_row(
             state,
             up_key,
             "Move up",
-            can_move_up,
-            move_up,
+            index > 0,
+            OrderDirection::Up,
+            move |state, delta| move_home_order_item(state, list, &up_id, delta),
             theme,
         ))
         .child(order_button(
             state,
             down_key,
             "Move down",
-            can_move_down,
-            move_down,
+            index + 1 < item_count,
+            OrderDirection::Down,
+            move |state, delta| move_home_order_item(state, list, &down_id, delta),
             theme,
-        ))
+        ));
+    reorderable_row(row, key.to_owned(), id.to_owned(), list)
+}
+
+fn reorderable_row(row: El, key: String, id: String, list: HomeOrderList) -> El {
+    row.focusable(true).on_key(
+        move |state: &mut BrowserState, event: &rune::KeyEvent, tx: &mut rune::Tx| {
+            let delta = match event.key {
+                rune::Key::Up => -1,
+                rune::Key::Down => 1,
+                _ => return false,
+            };
+            move_home_order_item(state, list, &id, delta);
+            tx.focus(key.clone(), true);
+            true
+        },
+    )
+}
+
+fn reorder_handle(key: &str, entry: HomeOrderEntry<'_>, theme: &Theme) -> El {
+    let HomeOrderEntry {
+        id,
+        label,
+        index,
+        item_count,
+        list,
+    } = entry;
+    let drag_id = id.to_owned();
+    let start_index = index;
+    el().key(key.to_owned())
+        .role("button")
+        .label(format!("Drag to reorder {label}"))
+        .focusable(true)
+        .size(26.0, 28.0)
+        .center()
+        .radius(tok::radius::SM)
+        .fill(theme.control_off)
+        .on_drag(
+            move |state: &mut BrowserState, drag: &mut rune::Drag, _tx: &mut rune::Tx| match drag
+                .phase
+            {
+                rune::Phase::Down => drag.data = start_index as f32,
+                rune::Phase::Move => {}
+                rune::Phase::Up if !drag.cancelled() => {
+                    let start = drag.data.round() as isize;
+                    let offset = (drag.dy / 32.0).round() as isize;
+                    let last = item_count.saturating_sub(1) as isize;
+                    let target = (start + offset).clamp(0, last);
+                    move_home_order_item(state, list, &drag_id, target - start);
+                }
+                rune::Phase::Up => {}
+            },
+        )
+        .child(rune::icon(&REORDER_MARK, 15.0))
+}
+
+fn move_home_order_item(state: &mut BrowserState, list: HomeOrderList, id: &str, delta: isize) {
+    match list {
+        HomeOrderList::Sections => state.move_home_section(id, delta),
+        HomeOrderList::QuickAccess => state.move_home_quick_access(id, delta),
+        HomeOrderList::SidebarQuickAccess => state.move_sidebar_quick_access(id, delta),
+    }
 }
 
 fn order_button(
@@ -985,9 +1628,11 @@ fn order_button(
     key: &str,
     label: &'static str,
     enabled: bool,
-    action: impl Fn(&mut BrowserState) + 'static,
+    direction: OrderDirection,
+    action: impl Fn(&mut BrowserState, isize) + 'static,
     theme: &Theme,
 ) -> El {
+    let glyph_key = format!("{key}-glyph");
     el().key(key.to_owned())
         .role("button")
         .label(label)
@@ -997,9 +1642,10 @@ fn order_button(
         .center()
         .radius(tok::radius::SM)
         .fill(theme.control_off)
-        .on_press(move |state: &mut BrowserState| action(state))
+        .on_press(move |state: &mut BrowserState| action(state, direction.delta()))
         .child(
-            text(if label == "Move up" { "↑" } else { "↓" })
+            text(direction.glyph())
+                .key(glyph_key)
                 .font(shell_chrome::small_style(state))
                 .color(theme.text),
         )
@@ -1021,6 +1667,21 @@ fn path_leaf(path: &str) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| path.to_owned())
+}
+
+fn path_parent_components(path: &str) -> Vec<String> {
+    Path::new(path)
+        .parent()
+        .map(|parent| {
+            parent
+                .components()
+                .filter_map(|component| match component {
+                    std::path::Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn format_timestamp(seconds: f64) -> String {

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { createKnownPreviewPng, createOversizedPreviewPng } from './preview-fixture-images.mjs';
 import {
   ARCHIVE_PREVIEW_BASIC_ENTRIES,
@@ -16,8 +17,36 @@ import {
 } from './archive-preview-fixtures.mjs';
 import { fileDropPaths, fileDropScript, FILE_DROP_BYTES } from './file-drop-fixtures.mjs';
 
+import {
+  createPdfFixtureFiles,
+  writePdfPreviewFixtureScripts,
+} from './pdf-preview-fixtures.mjs';
+import { createMediaPreviewFixtureFiles } from './media-preview-fixtures.mjs';
+
 const suppliedRoot = process.argv[2];
 const fixtureName = process.argv[3] ?? '';
+const primaryModifierScriptTemplates = [
+  'browser-preview-follow-selection-list.json',
+  'browser-preview-follow-selection-keyboard.json',
+  'browser-preview-follow-selection-grid.json',
+  'browser-preview-follow-selection-right-pane.json',
+  'browser-preview-follow-selection-column.json',
+  'browser-preview-follow-selection-folder.json',
+  'browser-preview-follow-selection-multiple.json',
+  'browser-preview-toggle-empty.json',
+];
+const primaryModifierFixture =
+  fixtureName.startsWith('preview-follow-selection') || fixtureName === 'preview-toggle-empty';
+const fixturePlatformOverride =
+  primaryModifierFixture
+    ? process.env.IYERIS_FIXTURE_PLATFORM_OVERRIDE
+    : undefined;
+if (
+  fixturePlatformOverride !== undefined &&
+  !['darwin', 'win32', 'linux'].includes(fixturePlatformOverride)
+) {
+  throw new Error('IYERIS_FIXTURE_PLATFORM_OVERRIDE must be darwin, win32, or linux');
+}
 const inboundClipboardPayloadArgument = process.argv[4];
 let inboundClipboardPayload = null;
 if (inboundClipboardPayloadArgument !== undefined) {
@@ -29,6 +58,7 @@ if (inboundClipboardPayloadArgument !== undefined) {
 }
 const hasHomeSeed =
   fixtureName.startsWith('home-') ||
+  fixtureName.startsWith('sidebar-quick-access-') ||
   fixtureName.startsWith('shell-home-') ||
   fixtureName === 'shell-chrome-home';
 const shortcutOverrides = {
@@ -75,11 +105,11 @@ if (
   const events =
     fixtureName === 'shortcuts-navigation-defaults'
       ? [
-          { t: 0.8, type: 'tap', key: 'location-downloads' },
+          { t: 0.8, type: 'tap', key: 'sidebar-quick-access-downloads' },
           ...(isMac
             ? [
                 key('Left', { t: 1.4, alt: true }),
-                { t: 2.0, type: 'tap', key: 'location-downloads' },
+                { t: 2.0, type: 'tap', key: 'sidebar-quick-access-downloads' },
                 key('[', { t: 2.6, cmd: true }),
                 key(']', { t: 3.2, cmd: true }),
                 key('Up', { t: 3.8, cmd: true }),
@@ -87,7 +117,7 @@ if (
               ]
             : [
                 key('Left', { t: 1.4, alt: true }),
-                { t: 2.0, type: 'tap', key: 'location-downloads' },
+                { t: 2.0, type: 'tap', key: 'sidebar-quick-access-downloads' },
                 key('Left', { t: 2.6, alt: true }),
                 key('Right', { t: 3.2, alt: true }),
                 key('Up', { t: 3.8, alt: true }),
@@ -169,7 +199,7 @@ if (fixtureName.startsWith('home-')) {
                       { t: 1.8, type: 'tap', key: 'home-setting-item-documents' },
                       { t: 2.3, type: 'tap', key: 'home-setting-item-down-downloads' },
                       { t: 2.8, type: 'tap', key: 'home-section-down-quick-access' },
-                      { t: 3.6, type: 'tap', key: 'home-customize-close' },
+                      { t: 3.6, type: 'tap', key: 'home-customize-save' },
                       { t: 4.4, type: 'tap', key: 'home-recent-pin-0' },
                       { t: 6.0, type: 'mark', name: 'done' },
                     ]
@@ -256,7 +286,7 @@ if (
     fixtureName === 'shortcuts-new-file-conflict'
   ) {
     const newFileName =
-      fixtureName === 'shortcuts-new-file-conflict' ? 'readme.txt' : 'keyboard-created.txt';
+      fixtureName === 'shortcuts-new-file-conflict' ? 'readme' : 'keyboard-created';
     events = [
       key('m', 0.8, { ...primary, shift: true }),
       { t: 1.2, type: 'tap', key: 'file-action-name' },
@@ -277,12 +307,86 @@ if (
   } else {
     events = [
       key('t', 0.8, primary),
-      { t: 2.0, type: 'tap', key: 'location-downloads' },
+      { t: 2.0, type: 'tap', key: 'sidebar-quick-access-downloads' },
       { t: 4.0, type: 'tap', key: 'entry-download.txt' },
       key('w', 4.8, primary),
       key('t', 6.2, { ...primary, shift: true }),
       { t: 9.0, type: 'mark', name: 'done' },
     ];
+  }
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(scriptDirectory, `${fixtureName}.json`),
+    `${JSON.stringify({ events }, null, 2)}\n`,
+    { flag: 'wx' }
+  );
+}
+
+if (fixtureName.startsWith('desktop-menu-active-pane-')) {
+  const isMac = process.platform === 'darwin';
+  const primary = isMac ? { cmd: true } : { ctrl: true };
+  const key = (name, t, modifiers = {}) => ({ t, type: 'key', name, ...modifiers });
+  const tap = (item, t) => ({ t, type: 'tap', key: item });
+  let events;
+  if (fixtureName.endsWith('-keyboard-folder')) {
+    events = [
+      tap('entry-left-owner.txt', 0.9),
+      tap('dual-pane-right-entry-right-owner.txt', 1.2),
+      key('n', 1.6, { ...primary, shift: true }),
+      key('Escape', 3.4),
+      { t: 5.0, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName.endsWith('-palette-file')) {
+    events = [
+      tap('entry-left-owner.txt', 0.9),
+      tap('dual-pane-right-entry-right-owner.txt', 1.2),
+      key('k', 1.6, primary),
+      { t: 1.9, type: 'type', text: 'New File', every: 0.04 },
+      tap('command-result-new-file', 2.7),
+      tap('file-action-name', 3.5),
+      { t: 3.7, type: 'type', text: 'Palette Created', every: 0.02 },
+      key('Enter', 4.5),
+      { t: 6.0, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName.endsWith('-keyboard-copy')) {
+    events = [
+      tap('entry-left-owner.txt', 0.9),
+      tap('dual-pane-right-entry-right-owner.txt', 1.2),
+      key('c', 1.6, primary),
+      tap('dual-pane-right-entry-Target', 2.5),
+      key('Enter', 2.8),
+      key('v', 3.5, primary),
+      { t: 5.5, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName.endsWith('-keyboard-cut')) {
+    events = [
+      tap('entry-left-owner.txt', 0.9),
+      tap('dual-pane-right-entry-right-owner.txt', 1.2),
+      key('x', 1.6, primary),
+      tap('dual-pane-right-entry-Target', 2.5),
+      key('Enter', 2.8),
+      key('v', 3.5, primary),
+      { t: 5.5, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName.endsWith('-keyboard-properties')) {
+    events = [
+      tap('entry-left-owner.txt', 0.9),
+      tap('dual-pane-right-entry-right-owner.txt', 1.2),
+      ...(isMac ? [key('i', 1.6, primary)] : [key('Enter', 1.6, { alt: true })]),
+      { t: 3.8, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName.endsWith('-local-search')) {
+    events = [
+      tap('entry-left-owner.txt', 0.9),
+      tap('dual-pane-right-entry-right-owner.txt', 1.2),
+      key('f', 1.6, primary),
+      { t: 1.9, type: 'type', text: 'right-owner', every: 0.03 },
+      key('Enter', 2.8),
+      { t: 5.0, type: 'mark', name: 'done' },
+    ];
+  } else {
+    throw new Error(`Unknown active-pane desktop-menu fixture: ${fixtureName}`);
   }
   const scriptDirectory = path.join(fixtureRoot, 'scripts');
   fs.mkdirSync(scriptDirectory, { recursive: true });
@@ -582,8 +686,301 @@ fs.mkdirSync(path.join(fixtureRoot, 'profile'));
 fs.writeFileSync(path.join(documents, 'Project', 'nested.txt'), 'nested fixture file\n', {
   flag: 'wx',
 });
-fs.writeFileSync(path.join(documents, 'readme.txt'), 'visible fixture file\n', { flag: 'wx' });
+if (fixtureName === 'text-surface-read-limits') {
+  const line = 'a fixture line. '.repeat(7).slice(0, -1) + '\n';
+  const bytes = Buffer.from(line.repeat(1000));
+  for (const [boundary, before, after] of [
+    [50 * 1024, 'PREVIEW_END', 'AFTER_PREVIEW'],
+    [100 * 1024, 'QUICK_LOOK_END', 'AFTER_QUICK_LOOK'],
+  ]) {
+    bytes.write(before, boundary - before.length, 'ascii');
+    bytes.write(after, boundary, 'ascii');
+  }
+  fs.writeFileSync(path.join(documents, 'readme.txt'), bytes, { flag: 'wx' });
+} else {
+  fs.writeFileSync(path.join(documents, 'readme.txt'), 'visible fixture file\n', { flag: 'wx' });
+}
 fs.writeFileSync(path.join(documents, '.hidden.txt'), 'hidden fixture file\n', { flag: 'wx' });
+if (fixtureName === 'file-preferences') {
+  const samples = path.join(documents, 'Preference Samples');
+  const extensions = path.join(samples, 'Extension Samples');
+  const dates = path.join(samples, 'Date Samples');
+  const checkboxes = path.join(samples, 'Checkbox Samples');
+  const rightSamples = path.join(isolatedHome, 'Downloads', 'Right Preference Samples');
+  for (const directory of [samples, extensions, dates, checkboxes, rightSamples]) {
+    fs.mkdirSync(directory);
+  }
+  for (const [name, contents] of [
+    ['.env', 'hidden extension fixture\n'],
+    ['archive.tar.gz', 'compound suffix fixture\n'],
+    ['note.v1.md', 'versioned suffix fixture\n'],
+    ['plain', 'extensionless fixture\n'],
+  ]) {
+    fs.writeFileSync(path.join(extensions, name), contents, { flag: 'wx' });
+  }
+  const dottedFolder = path.join(extensions, 'Folder.v2');
+  fs.mkdirSync(dottedFolder);
+  fs.writeFileSync(path.join(dottedFolder, 'child.txt'), 'dotted folder fixture\n', {
+    flag: 'wx',
+  });
+  const datedFiles = [
+    ['z-early.txt', '2024-01-01T00:15:00.000Z'],
+    ['a-late.txt', '2024-01-01T00:30:00.000Z'],
+    ['0-nextday.txt', '2024-01-01T09:30:00.000Z'],
+  ];
+  for (const [name, modified] of datedFiles) {
+    const target = path.join(dates, name);
+    fs.writeFileSync(target, `modified-date fixture: ${name}\n`, { flag: 'wx' });
+    const timestamp = new Date(modified);
+    fs.utimesSync(target, timestamp, timestamp);
+  }
+  for (const name of ['alpha.txt', 'beta.txt', 'gamma.txt']) {
+    fs.writeFileSync(path.join(checkboxes, name), `checkbox fixture: ${name}\n`, {
+      flag: 'wx',
+    });
+  }
+  const rightDate = path.join(rightSamples, 'right-date.txt');
+  fs.writeFileSync(rightDate, 'right pane modified-date fixture\n', { flag: 'wx' });
+  const rightTimestamp = new Date('2024-01-01T00:15:00.000Z');
+  fs.utimesSync(rightDate, rightTimestamp, rightTimestamp);
+  const dottedTimestamp = new Date('2020-02-03T04:05:06.000Z');
+  fs.utimesSync(dottedFolder, dottedTimestamp, dottedTimestamp);
+}
+if (fixtureName === 'home-bookmark-locations') {
+  const projectReports = path.join(documents, 'Projects', '2025', 'Reports');
+  const personalReports = path.join(isolatedHome, 'Downloads', 'Personal', '2025', 'Reports');
+  fs.mkdirSync(projectReports, { recursive: true });
+  fs.mkdirSync(personalReports, { recursive: true });
+  fs.writeFileSync(path.join(projectReports, 'client-only.txt'), 'Projects 2025 Reports destination\n', {
+    flag: 'wx',
+  });
+  fs.writeFileSync(path.join(personalReports, 'archive-only.txt'), 'Personal 2025 Reports destination\n', {
+    flag: 'wx',
+  });
+}
+if (fixtureName === 'desktop-menu') {
+  const project = path.join(documents, 'Project');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'project-only.txt'), 'menu navigation fixture\n', {
+    flag: 'wx',
+  });
+}
+if (fixtureName === 'create-default-collisions') {
+  const parent = path.join(documents, 'Creation');
+  fs.mkdirSync(path.join(parent, 'New Folder'), { recursive: true });
+  fs.writeFileSync(path.join(parent, 'New Folder', 'keep.txt'), 'original folder contents\n', { flag: 'wx' });
+  fs.writeFileSync(path.join(parent, 'File.txt'), 'original file contents\n', { flag: 'wx' });
+  // These names have the opposite type. They still occupy the next candidate.
+  fs.mkdirSync(path.join(parent, 'File (2).txt'));
+  fs.writeFileSync(path.join(parent, 'New Folder (2)'), 'second folder name occupied by a file\n', { flag: 'wx' });
+}
+if (fixtureName === 'desktop-menu-active-pane' || fixtureName.startsWith('desktop-menu-active-pane-')) {
+  const leftOwner = path.join(documents, 'Menu Left Owner');
+  const rightOwner = path.join(isolatedHome, 'Downloads', 'Menu Right Owner');
+  fs.mkdirSync(leftOwner, { recursive: true });
+  fs.mkdirSync(path.join(rightOwner, 'Target'), { recursive: true });
+  fs.writeFileSync(path.join(leftOwner, 'left-owner.txt'), 'left pane menu owner fixture\n', {
+    flag: 'wx',
+  });
+  fs.writeFileSync(path.join(rightOwner, 'right-owner.txt'), 'right pane menu owner fixture\n', {
+    flag: 'wx',
+  });
+}
+if (fixtureName === 'folder-icon-picker') {
+  const project = path.join(documents, 'Project');
+  const deepFolder = path.join(project, 'Deep');
+  const deepLeaf = path.join(deepFolder, 'Leaf');
+  const sibling = path.join(documents, 'Other Folder');
+  const linkedProject = path.join(documents, 'Linked Project');
+  const brokenDirectoryLink = path.join(documents, 'Broken Folder Link');
+  const fileLink = path.join(documents, 'Project File Link.txt');
+  const appBundle = path.join(documents, 'Fixture.app');
+  const appContents = path.join(appBundle, 'Contents');
+  const rightFolder = path.join(isolatedHome, 'Downloads', 'Right Folder');
+  const repeatedAncestorLeaf = path.join(
+    documents,
+    'A',
+    'archive',
+    'B',
+    'archive',
+    'C'
+  );
+  const repeatedCrumbChild = path.join(isolatedHome, 'Reports', 'Reports', 'Child');
+  fs.mkdirSync(sibling);
+  fs.mkdirSync(deepLeaf, { recursive: true });
+  fs.mkdirSync(repeatedAncestorLeaf, { recursive: true });
+  fs.mkdirSync(repeatedCrumbChild, { recursive: true });
+  fs.mkdirSync(path.join(appContents, 'MacOS'), { recursive: true });
+  fs.mkdirSync(rightFolder);
+  fs.writeFileSync(path.join(sibling, 'inside.txt'), 'sibling folder fixture\n', { flag: 'wx' });
+  fs.writeFileSync(path.join(appContents, 'Info.plist'), '<plist><dict/></plist>\n', {
+    flag: 'wx',
+  });
+  fs.writeFileSync(path.join(appContents, 'MacOS', 'fixture-app'), 'fixture bundle payload\n', {
+    flag: 'wx',
+  });
+  fs.writeFileSync(path.join(rightFolder, 'inside.txt'), 'right pane folder fixture\n', {
+    flag: 'wx',
+  });
+  fs.writeFileSync(path.join(repeatedAncestorLeaf, 'nested.txt'), 'nested ancestor fixture\n', {
+    flag: 'wx',
+  });
+  fs.writeFileSync(path.join(repeatedCrumbChild, 'inside.txt'), 'repeated crumb fixture\n', {
+    flag: 'wx',
+  });
+  const timestamp = new Date('2022-04-05T06:07:08.000Z');
+  for (const directory of [project, deepFolder, deepLeaf, sibling, appBundle, appContents, rightFolder]) {
+    fs.utimesSync(directory, timestamp, timestamp);
+  }
+  const symlinks = [
+    { target: project, linkPath: linkedProject, kind: 'directory' },
+    {
+      target: path.join(documents, 'missing-folder-icon-target'),
+      linkPath: brokenDirectoryLink,
+      kind: 'directory',
+    },
+    { target: path.join(documents, 'readme.txt'), linkPath: fileLink, kind: 'file' },
+  ];
+  const createdSymlinks = [];
+  let folderIconSymlink = { available: true };
+  try {
+    for (const symlink of symlinks) {
+      const type =
+        process.platform !== 'win32'
+          ? undefined
+          : symlink.kind === 'directory'
+            ? 'junction'
+            : 'file';
+      fs.symlinkSync(symlink.target, symlink.linkPath, type);
+      createdSymlinks.push(symlink.linkPath);
+    }
+  } catch (error) {
+    for (const linkPath of createdSymlinks) {
+      fs.unlinkSync(linkPath);
+    }
+    if (process.platform !== 'win32' || !['EACCES', 'EPERM'].includes(error.code)) {
+      throw error;
+    }
+    folderIconSymlink = {
+      available: false,
+      reason: `Windows denied fixture symlink creation (${error.code}); Developer Mode or elevation may be required`,
+    };
+  }
+  fs.writeFileSync(
+    path.join(fixtureRoot, 'fixture-capabilities.json'),
+    `${JSON.stringify({ folderIconSymlink }, null, 2)}\n`,
+    { flag: 'wx' }
+  );
+}
+if (fixtureName.startsWith('preview-follow-selection')) {
+  fs.writeFileSync(path.join(documents, 'followup.txt'), 'second preview fixture\n', { flag: 'wx' });
+}
+if (primaryModifierFixture) {
+  const fixturePlatform = fixturePlatformOverride ?? process.platform;
+  const primaryModifier = fixturePlatform === 'darwin' ? 'cmd' : 'ctrl';
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
+  for (const filename of primaryModifierScriptTemplates) {
+    const template = JSON.parse(
+      fs.readFileSync(path.join(sourceDirectory, filename), 'utf8')
+    );
+    const events = template.events.map((event) => {
+      const rewritten = { ...event };
+      if (rewritten.cmd === true) {
+        delete rewritten.cmd;
+        rewritten[primaryModifier] = true;
+      }
+      if (typeof rewritten.hold === 'string') {
+        rewritten.hold = rewritten.hold
+          .split('+')
+          .map((modifier) => (modifier === 'cmd' ? primaryModifier : modifier))
+          .join('+');
+      }
+      return rewritten;
+    });
+    fs.writeFileSync(
+      path.join(scriptDirectory, filename),
+      `${JSON.stringify({ ...template, events }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+  }
+}
+if (fixtureName === 'pdf-preview' || fixtureName === 'pdf-preview-stale') {
+  createPdfFixtureFiles(documents, { includeSlow: fixtureName === 'pdf-preview-stale' });
+  writePdfPreviewFixtureScripts(path.join(fixtureRoot, 'scripts'));
+}
+if (fixtureName === 'media-preview') {
+  createMediaPreviewFixtureFiles(documents, fixtureRoot);
+}
+if (fixtureName === 'syntax-highlight') {
+  const rustSource = [
+    '// leading comment\tretained',
+    'fn main() {',
+    '\tlet label = "λ syntax";',
+    '    let count: usize = 3;',
+    '    println!("{label}: {count}");',
+    '}',
+    '',
+  ].join('\n');
+  const markdownSource = [
+    '# Markdown source fixture',
+    '',
+    '```rust',
+    'fn markdown_source() {',
+    '\tlet title = "markdown λ";',
+    '}',
+    '```',
+    '',
+  ].join('\n');
+  const scalaSource = [
+    'object SyntaxSample {',
+    '  def main(args: Array[String]): Unit = {',
+    '    println("scala λ")',
+    '  }',
+    '}',
+    '',
+  ].join('\n');
+  const aliasSources = [
+    [
+      'syntax-fallback.ini',
+      ['# config fixture', '[application]', 'name = "ini λ"', 'count = 3', ''].join('\n'),
+    ],
+    [
+      'syntax-sample.sass',
+      ['$accent: #336699;', '.button {', '  color: $accent;', '}', ''].join('\n'),
+    ],
+    [
+      'syntax-sample.perl',
+      ['my $message = "perl λ";', 'print "$message\\n";', ''].join('\n'),
+    ],
+    [
+      'syntax-sample.cmake',
+      [
+        'set(SYNTAX_VALUE "cmake λ")',
+        'if(SYNTAX_VALUE)',
+        '  message(STATUS "${SYNTAX_VALUE}")',
+        'endif()',
+        '',
+      ].join('\n'),
+    ],
+    [
+      'CMakeLists.txt',
+      ['cmake_minimum_required(VERSION 3.20)', 'project(SyntaxSample)', ''].join('\n'),
+    ],
+    [
+      'Makefile',
+      ['.PHONY: all', 'all:', '\t@echo "make λ"', ''].join('\n'),
+    ],
+    ['Dockerfile', ['FROM alpine:3', 'RUN echo "docker λ"', ''].join('\n')],
+  ];
+  fs.writeFileSync(path.join(documents, 'syntax-sample.rs'), rustSource, { flag: 'wx' });
+  fs.writeFileSync(path.join(documents, 'syntax-source.md'), markdownSource, { flag: 'wx' });
+  fs.writeFileSync(path.join(documents, 'syntax-sample.scala'), scalaSource, { flag: 'wx' });
+  for (const [filename, source] of aliasSources) {
+    fs.writeFileSync(path.join(documents, filename), source, { flag: 'wx' });
+  }
+}
 if (fixtureName === 'checksum-auto-under-limit') {
   fs.writeFileSync(
     path.join(documents, 'auto-under-limit.bin'),
@@ -613,6 +1010,70 @@ if (fixtureName.startsWith('browser-list-column-width-sort-')) {
 fs.writeFileSync(path.join(isolatedHome, 'Downloads', 'download.txt'), 'download fixture file\n', {
   flag: 'wx',
 });
+
+if (fixtureName === 'hover-card-shared') {
+  const hoverDirectory = path.join(isolatedHome, 'HoverCards');
+  fs.mkdirSync(path.join(hoverDirectory, 'hover-card-folder'), { recursive: true });
+  const writeMetadataFixture = (directory, name, size, modified) => {
+    const target = path.join(directory, name);
+    fs.writeFileSync(target, Buffer.alloc(size, 0x68), { flag: 'wx' });
+    const timestamp = new Date(modified).getTime() / 1000;
+    fs.utimesSync(target, timestamp, timestamp);
+  };
+  writeMetadataFixture(hoverDirectory, 'hover-card-alpha.txt', 7, '2021-06-07T08:09:10.000Z');
+  writeMetadataFixture(hoverDirectory, 'hover-card-beta.md', 31, '2022-02-03T04:05:06.000Z');
+  writeMetadataFixture(hoverDirectory, 'scroll-entry-00.txt', 11, '2022-03-04T05:06:07.000Z');
+  writeMetadataFixture(hoverDirectory, 'z-hover-card-edge.txt', 23, '2019-01-02T03:04:05.000Z');
+  for (let index = 1; index < 48; index += 1) {
+    writeMetadataFixture(
+      hoverDirectory,
+      `scroll-entry-${String(index).padStart(2, '0')}.txt`,
+      12 + index,
+      '2022-03-04T05:06:07.000Z'
+    );
+  }
+  const rightDirectory = path.join(isolatedHome, 'Downloads');
+  writeMetadataFixture(rightDirectory, 'hover-card-right.md', 251, '2023-08-09T10:11:12.000Z');
+  const folderTimestamp = new Date('2018-04-05T06:07:08.000Z').getTime() / 1000;
+  fs.utimesSync(path.join(hoverDirectory, 'hover-card-folder'), folderTimestamp, folderTimestamp);
+  fs.utimesSync(hoverDirectory, folderTimestamp, folderTimestamp);
+}
+
+if (fixtureName.startsWith('hover-card-thumbnail')) {
+  const hoverDirectory = path.join(isolatedHome, 'HoverCards');
+  fs.mkdirSync(hoverDirectory, { recursive: true });
+  const colors = {
+    topLeft: [255, 0, 0, 255],
+    topRight: [0, 255, 0, 255],
+    bottomLeft: [0, 0, 255, 255],
+    bottomRight: [255, 255, 0, 255],
+  };
+  const timestamp = new Date('2021-06-07T08:09:10.000Z').getTime() / 1000;
+  const writeImage = (name, bytes) => {
+    const imagePath = path.join(hoverDirectory, name);
+    fs.writeFileSync(imagePath, bytes, { flag: 'wx' });
+    fs.utimesSync(imagePath, timestamp, timestamp);
+  };
+
+  if (fixtureName === 'hover-card-thumbnail') {
+    writeImage('hover-card-thumbnail.png', createKnownPreviewPng(160, 40, colors));
+  } else if (fixtureName === 'hover-card-thumbnail-malformed') {
+    writeImage('hover-card-malformed.png', Buffer.from('not a valid PNG image fixture\n'));
+  } else if (fixtureName === 'hover-card-thumbnail-oversize') {
+    const validPng = createKnownPreviewPng(160, 40, colors);
+    const overLimitBytes = 1024 * 1024 + 1;
+    writeImage(
+      'hover-card-over-limit.png',
+      Buffer.concat([validPng, Buffer.alloc(overLimitBytes - validPng.length)])
+    );
+  } else if (fixtureName === 'hover-card-thumbnail-stale-target') {
+    writeImage('hover-card-stale-source.png', createKnownPreviewPng(4096, 4096, colors));
+    const targetPath = path.join(hoverDirectory, 'hover-card-stale-target.txt');
+    fs.writeFileSync(targetPath, 'stale image target switch fixture\n', { flag: 'wx' });
+    fs.utimesSync(targetPath, timestamp, timestamp);
+  }
+  fs.utimesSync(hoverDirectory, timestamp, timestamp);
+}
 
 if (fixtureName.startsWith('file-drop-')) {
   const paths = fileDropPaths(fixtureRoot);
@@ -1105,6 +1566,27 @@ if (indexerFixture) {
   }
 }
 
+if (fixtureName === 'global-search-indexer-rebuild') {
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(scriptDirectory, 'tour-invalid-profile.json'),
+    `${JSON.stringify(
+      {
+        events: [
+          { t: 0.3, focus: true },
+          { t: 0.6, type: 'tap', key: 'settings-open' },
+          { t: 0.9, type: 'tap', key: 'settings-category-indexing' },
+          { t: 1.6, type: 'mark', name: 'done' },
+        ],
+      },
+      null,
+      2
+    )}\n`,
+    { flag: 'wx' }
+  );
+}
+
 if (fixtureName.startsWith('search-filter-') || fixtureName.startsWith('global-search-filter-')) {
   const isGlobal = fixtureName.startsWith('global-search-filter-');
   const sizeDate = (date) => new Date(date).getTime() / 1000;
@@ -1486,7 +1968,7 @@ if (fixtureName === 'search-contents') {
     fs.writeFileSync(path.join(directory, name), contents, { flag: 'wx' });
   }
 }
-if (fixtureName === 'file-conflict') {
+if (fixtureName === 'file-conflict' || fixtureName === 'transfer-progress-conflict') {
   fs.writeFileSync(
     path.join(isolatedHome, 'Downloads', 'readme.txt'),
     'destination before conflict\n',
@@ -1601,6 +2083,268 @@ if (fixtureName.startsWith('settings-')) {
     { flag: 'wx' }
   );
 }
+if (fixtureName.startsWith('tour-')) {
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  const key = (name, t, modifiers = {}) => ({ t, type: 'key', name, ...modifiers });
+  let scriptName = `${fixtureName}.json`;
+  let events;
+  if (fixtureName === 'tour-first-launch-prompt' || fixtureName === 'tour-v3-migration') {
+    events = [{ t: 2.2, type: 'mark', name: 'done' }];
+  } else if (fixtureName === 'tour-first-launch-skip') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-skip' },
+      { t: 2.8, type: 'mark', name: 'done' },
+    ];
+    fs.writeFileSync(
+      path.join(scriptDirectory, 'tour-restart-no-prompt.json'),
+      `${JSON.stringify({ events: [{ t: 2.2, type: 'mark', name: 'done' }] }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+  } else if (fixtureName === 'tour-keyboard-navigation') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      key('ArrowRight', 2.3),
+      key('ArrowLeft', 2.6),
+      key('ArrowRight', 2.9),
+      { t: 3.4, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-space-skip-keyboard') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      key('Tab', 2.2, { shift: true }),
+      key(' ', 2.5),
+      { t: 3.2, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-address-path-control-anchor') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      key('ArrowRight', 2.3),
+      key('ArrowRight', 2.6),
+      { t: 3.1, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-escape') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      key('ArrowRight', 2.3),
+      key('Escape', 2.7),
+      { t: 3.3, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-close-pointer') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      { t: 2.4, type: 'tap', key: 'tour-close' },
+      { t: 3.1, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-close-keyboard') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      key('Tab', 2.3),
+      key('Enter', 2.6),
+      { t: 3.2, type: 'mark', name: 'done' },
+    ];
+  } else if (
+    fixtureName === 'tour-preview-anchor-wide' ||
+    fixtureName === 'tour-preview-anchor-narrow'
+  ) {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      ...Array.from({ length: 8 }, (_, index) => key('ArrowRight', 2.3 + index * 0.18)),
+      { t: 4.1, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-finish') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      ...Array.from({ length: 11 }, (_, index) => key('ArrowRight', 2.3 + index * 0.2)),
+      { t: 4.8, type: 'tap', key: 'tour-next' },
+      { t: 5.5, type: 'mark', name: 'done' },
+    ];
+    fs.writeFileSync(
+      path.join(scriptDirectory, 'tour-restart-no-prompt.json'),
+      `${JSON.stringify({ events: [{ t: 2.2, type: 'mark', name: 'done' }] }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+  } else if (fixtureName === 'tour-replay-about') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.9, type: 'tap', key: 'settings-category-about' },
+      { t: 1.3, type: 'tap', key: 'settings-about-replay' },
+      { t: 2.1, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-replay-escape') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.9, type: 'tap', key: 'settings-category-about' },
+      { t: 1.3, type: 'tap', key: 'settings-about-replay' },
+      key('Escape', 2.1),
+      { t: 2.8, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-narrow-bounds') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      { t: 2.5, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-target-missing') {
+    events = [
+      { t: 1.9, type: 'tap', key: 'tour-prompt-start' },
+      { t: 2.6, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-invalid-profile') {
+    events = [{ t: 2.2, type: 'mark', name: 'done' }];
+  } else if (fixtureName === 'tour-settings-about') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.9, type: 'tap', key: 'settings-category-about' },
+      key('Tab', 1.2),
+      { t: 1.8, type: 'mark', name: 'done' },
+    ];
+  } else if (
+    fixtureName === 'tour-settings-search-enter' ||
+    fixtureName === 'tour-settings-search-count'
+  ) {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1.0, type: 'type', text: 'Enable tabs', every: 0.03 },
+      ...(fixtureName === 'tour-settings-search-enter'
+        ? [key('Enter', 2.2)]
+        : [
+            { t: 2.2, type: 'tap', key: 'settings-search-count' },
+            { t: 2.5, type: 'tap', key: 'settings-search-result-0' },
+            { t: 2.8, type: 'tap', key: 'settings-enable-tabs-toggle' },
+          ]),
+      { t: 3.7, type: 'mark', name: 'done' },
+    ];
+    if (fixtureName === 'tour-settings-search-count') {
+      fs.writeFileSync(
+        path.join(scriptDirectory, 'tour-settings-restart.json'),
+        `${JSON.stringify(
+          {
+            events: [
+              { t: 0.4, type: 'tap', key: 'settings-open' },
+              { t: 0.8, type: 'tap', key: 'settings-category-startup' },
+              { t: 1.4, type: 'mark', name: 'done' },
+            ],
+          },
+          null,
+          2
+        )}\n`,
+        { flag: 'wx' }
+      );
+    }
+  } else if (fixtureName === 'tour-settings-search-empty') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1.0, type: 'type', text: 'nothing can match this query', every: 0.02 },
+      { t: 2.6, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-settings-search-clear') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1.0, type: 'type', text: 'Enable tabs', every: 0.03 },
+      key('Escape', 2.2),
+      { t: 2.9, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-settings-search-results') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1.0, type: 'type', text: 'search', every: 0.03 },
+      { t: 1.8, type: 'tap', key: 'settings-category-data' },
+      key('Tab', 2.2),
+      { t: 2.8, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-settings-search-select-second') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1.0, type: 'type', text: 'search', every: 0.03 },
+      { t: 1.8, type: 'tap', key: 'settings-category-data' },
+      { t: 2.3, type: 'tap', key: 'settings-search-result-1' },
+      { t: 2.9, type: 'mark', name: 'done' },
+    ];
+  } else if (['tour-settings-search-alias-dotfiles', 'tour-settings-search-alias-vcs'].includes(fixtureName)) {
+    const query = fixtureName.slice('tour-settings-search-alias-'.length);
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1, type: 'type', text: query, every: 0.03 },
+      { t: 1.8, type: 'tap', key: 'settings-search-result-0' },
+      { t: 2.4, type: 'mark', name: 'done' },
+    ];
+  } else if (fixtureName === 'tour-settings-search-visible-label') {
+    events = [
+      { t: 0.4, type: 'tap', key: 'settings-open' },
+      { t: 0.8, type: 'tap', key: 'settings-search-field' },
+      { t: 1.0, type: 'type', text: 'Sort by Date', every: 0.03 },
+      { t: 2.2, type: 'mark', name: 'done' },
+    ];
+  } else {
+    events = [{ t: 1.4, type: 'mark', name: 'done' }];
+  }
+  if (!events.some((event) => event.focus === true)) {
+    events.unshift({ t: 0.3, focus: true });
+  }
+  fs.writeFileSync(
+    path.join(scriptDirectory, scriptName),
+    `${JSON.stringify({ events }, null, 2)}\n`,
+    { flag: 'wx' }
+  );
+}
+if (fixtureName.startsWith('preview-toolbar-toggle')) {
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(scriptDirectory, 'browser-preview-toolbar-toggle.json'),
+    `${JSON.stringify({
+      events: [
+        { t: 0.3, focus: true },
+        { t: 0.8, type: 'tap', key: 'entry-readme.txt' },
+        { t: 1.1, type: 'tap', key: 'file-more-actions' },
+        { t: 1.5, type: 'tap', key: 'preview-toggle-btn' },
+        { t: 1.9, type: 'tap', key: 'file-more-actions' },
+        { t: 2.8, type: 'mark', name: 'done' },
+      ],
+    }, null, 2)}\n`,
+    { flag: 'wx' }
+  );
+}
+if (fixtureName.startsWith('settings-view-controls-')) {
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(scriptDirectory, 'settings-view-controls.json'),
+    `${JSON.stringify(
+      {
+        events:
+          fixtureName === 'settings-view-controls-search-enter'
+            ? [
+                { t: 0.3, focus: true },
+                { t: 0.6, type: 'tap', key: 'settings-open' },
+                { t: 0.9, type: 'tap', key: 'settings-search-field' },
+                { t: 1.1, type: 'type', text: 'Preview Bottom', every: 0.03 },
+                { t: 2.1, type: 'key', name: 'Enter' },
+                { t: 2.6, type: 'key', name: 'Enter' },
+                { t: 3.1, type: 'key', name: 'Enter' },
+                { t: 3.8, type: 'mark', name: 'done' },
+              ]
+            : [
+                { t: 0.3, focus: true },
+                { t: 0.6, type: 'tap', key: 'settings-open' },
+                { t: 1.0, type: 'tap', key: 'settings-category-view' },
+                { t: 1.4, type: 'scroll', key: 'settings-panel-scroll', dy: -2000, dur: 0.3 },
+                { t: 2.4, type: 'tap', key: 'settings-preview-position-bottom' },
+                { t: 3.3, type: 'mark', name: 'done' },
+              ],
+      },
+      null,
+      2
+    )}\n`,
+    { flag: 'wx' }
+  );
+}
 if (fixtureName === 'preview-unsupported') {
   fs.writeFileSync(path.join(documents, 'binary.bin'), Buffer.from([0, 1, 2, 3, 255]), {
     flag: 'wx',
@@ -1692,6 +2436,86 @@ if (fixtureName.startsWith('preview-image-') || fixtureName === 'watcher-image-r
     );
   }
 }
+if (fixtureName === 'quicklook-context-target') {
+  fs.writeFileSync(
+    path.join(documents, 'preview-image-known.png'),
+    createKnownPreviewPng(160, 80, {
+      topLeft: [255, 0, 0, 255],
+      topRight: [0, 255, 0, 255],
+      bottomLeft: [0, 0, 255, 255],
+      bottomRight: [255, 255, 0, 255],
+    }),
+    { flag: 'wx' }
+  );
+}
+if (fixtureName === 'quicklook-image' || fixtureName === 'quicklook-image-zoom') {
+  const colors = {
+    topLeft: [255, 0, 0, 255],
+    topRight: [0, 255, 0, 255],
+    bottomLeft: [0, 0, 255, 255],
+    bottomRight: [255, 255, 0, 255],
+  };
+  const isZoomFixture = fixtureName === 'quicklook-image-zoom';
+  fs.writeFileSync(
+    path.join(documents, isZoomFixture ? 'quicklook-zoom.png' : 'quicklook-image.png'),
+    createKnownPreviewPng(isZoomFixture ? 1024 : 160, isZoomFixture ? 512 : 80, colors),
+    { flag: 'wx' }
+  );
+}
+if (fixtureName === 'quicklook-image-malformed') {
+  fs.writeFileSync(path.join(documents, 'malformed.png'), 'not a PNG image', { flag: 'wx' });
+}
+if (fixtureName === 'quicklook-oversized') {
+  const oversizedPath = path.join(documents, 'oversized.png');
+  const descriptor = fs.openSync(oversizedPath, 'wx');
+  try {
+    fs.ftruncateSync(descriptor, 50 * 1024 * 1024 + 1);
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+if (fixtureName === 'quicklook-symlink-selection') {
+  fs.writeFileSync(
+    path.join(documents, 'preview-image-known.png'),
+    createKnownPreviewPng(160, 80, {
+      topLeft: [255, 0, 0, 255],
+      topRight: [0, 255, 0, 255],
+      bottomLeft: [0, 0, 255, 255],
+      bottomRight: [255, 255, 0, 255],
+    }),
+    { flag: 'wx' }
+  );
+  const symlinkPath = path.join(documents, 'preview-link.png');
+  try {
+    fs.symlinkSync('preview-image-known.png', symlinkPath);
+    fs.writeFileSync(
+      path.join(fixtureRoot, 'fixture-capabilities.json'),
+      `${JSON.stringify({ quicklookSymlink: { available: true } }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+  } catch (error) {
+    if (
+      process.platform !== 'win32' ||
+      !['EACCES', 'EPERM', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)
+    ) {
+      throw error;
+    }
+    fs.writeFileSync(
+      path.join(fixtureRoot, 'fixture-capabilities.json'),
+      `${JSON.stringify(
+        {
+          quicklookSymlink: {
+            available: false,
+            reason: `Windows denied symlink creation (${error.code}); Developer Mode or elevation may be required`,
+          },
+        },
+        null,
+        2
+      )}\n`,
+      { flag: 'wx' }
+    );
+  }
+}
 if (fixtureName === 'preview-read-error') {
   const sensitiveFolder = path.join(documents, '.ssh');
   fs.mkdirSync(sensitiveFolder);
@@ -1741,6 +2565,10 @@ if (fixtureName.startsWith('archive-preview-')) {
     ].includes(fixtureName)
   ) {
     writeZip('Archive.zip', ARCHIVE_PREVIEW_BASIC_ENTRIES);
+  }
+  if (fixtureName === 'archive-preview-basic') {
+    const stamp = new Date('2024-01-01T00:15:00Z');
+    fs.utimesSync(path.join(documents, 'Archive.zip'), stamp, stamp);
   }
   if (fixtureName === 'archive-preview-switch') {
     writeZip('Second.zip', ARCHIVE_PREVIEW_SECOND_ENTRIES);
@@ -1837,6 +2665,211 @@ if (fixtureName === 'archive-cancel') {
   }
   fs.writeFileSync(path.join(documents, 'archive-cancel.bin'), bytes, { flag: 'wx' });
 }
+if (fixtureName.startsWith('archive-extract-')) {
+  const writeArchive = (name, entries) =>
+    fs.writeFileSync(path.join(documents, name), createStoredZip(entries), { flag: 'wx' });
+  const writeScript = (name, events) => {
+    const scriptDirectory = path.join(fixtureRoot, 'scripts');
+    fs.mkdirSync(scriptDirectory, { recursive: true });
+    fs.writeFileSync(
+      path.join(scriptDirectory, name),
+      `${JSON.stringify({ events }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+  };
+  const downloads = path.join(isolatedHome, 'Downloads');
+  const openArchive = (name) => [
+    { t: 2.3, type: 'tap', key: `entry-${name}` },
+    { t: 2.7, type: 'tap', key: 'file-more-actions' },
+    { t: 3.1, type: 'tap', key: 'archive-open' },
+  ];
+  const selectAllModifier = process.platform === 'darwin' ? { cmd: true } : { ctrl: true };
+  const setInput = (t, key, text) => [
+    { t, type: 'tap', key },
+    { t: t + 0.1, type: 'key', name: 'a', ...selectAllModifier },
+    { t: t + 0.2, type: 'type', text, every: 0.015 },
+  ];
+  const inputReadyAt = (t, text) => t + 0.2 + text.length * 0.015 + 0.4;
+
+  if (fixtureName === 'archive-extract-parent-typed') {
+    const parent = path.join(documents, 'Typed Parent');
+    fs.mkdirSync(parent);
+    writeArchive('Typed.zip', [
+      { name: 'image.txt', contents: 'cross-platform typed parent member\n' },
+      { name: 'notes/readme.txt', contents: 'nested cross-platform typed parent member\n' },
+    ]);
+    const submitAt = inputReadyAt(4.3, parent) + 0.25;
+    writeScript('browser-archive-extract-parent-typed-cross-platform.json', [
+      ...openArchive('Typed.zip'),
+      ...setInput(4.3, 'archive-extract-parent', parent),
+      { t: submitAt, type: 'tap', key: 'archive-extract-submit' },
+      { t: submitAt + 3.0, type: 'mark', name: 'done' },
+    ]);
+  } else if (fixtureName === 'archive-extract-parent-punctuation') {
+    const parent = path.join(documents, 'Typed Parent');
+    fs.mkdirSync(parent);
+    writeArchive('Q1:photos?.zip', [
+      { name: 'image.txt', contents: 'punctuation archive image member\n' },
+      { name: 'notes/readme.txt', contents: 'nested punctuation archive member\n' },
+    ]);
+    const submitAt = inputReadyAt(4.3, parent) + 0.25;
+    writeScript('browser-archive-extract-parent-typed-sanitized.json', [
+      ...openArchive('Q1:photos?.zip'),
+      ...setInput(4.3, 'archive-extract-parent', parent),
+      { t: submitAt, type: 'tap', key: 'archive-extract-submit' },
+      { t: submitAt + 3.0, type: 'mark', name: 'done' },
+    ]);
+  } else if (fixtureName === 'archive-extract-parent-picker') {
+    fs.mkdirSync(path.join(documents, 'Picker Parent'));
+    writeArchive('Picker.zip', [
+      { name: 'image.txt', contents: 'picker-selected archive member\n' },
+    ]);
+  } else if (fixtureName === 'archive-extract-parent-cancel') {
+    const parent = path.join(documents, 'Cancel Parent');
+    fs.mkdirSync(path.join(documents, 'Cancel Parent'));
+    writeArchive('Cancel.zip', [
+      { name: 'image.txt', contents: 'cancel-preserved archive member\n' },
+    ]);
+    const browseAt = inputReadyAt(4.3, parent) + 0.2;
+    writeScript('browser-archive-extract-parent-picker-cancel-preserves-draft.json', [
+      ...openArchive('Cancel.zip'),
+      ...setInput(4.3, 'archive-extract-parent', parent),
+      { t: browseAt, type: 'tap', key: 'archive-extract-parent-browse' },
+      { t: browseAt + 0.3, type: 'tap', key: 'destination-picker-up' },
+      { t: browseAt + 0.9, type: 'tap', key: 'destination-picker-folder-1' },
+      { t: browseAt + 1.3, type: 'tap', key: 'destination-picker-cancel' },
+      { t: browseAt + 1.9, type: 'tap', key: 'archive-extract-submit' },
+      { t: browseAt + 4.2, type: 'mark', name: 'done' },
+    ]);
+  } else if (fixtureName === 'archive-extract-refresh-new-folder') {
+    const largePayload = Buffer.alloc(64 * 1024 * 1024, 0x52);
+    writeArchive('Refresh.zip', [
+      { name: 'visible.txt', contents: 'new-folder refresh member\n' },
+      { name: 'large-payload.bin', contents: largePayload },
+    ]);
+    const submitAt = inputReadyAt(4.3, downloads) + 0.25;
+    writeScript('browser-archive-extract-refresh-new-folder.json', [
+      ...openArchive('Refresh.zip'),
+      ...setInput(4.3, 'archive-extract-parent', downloads),
+      { t: submitAt, type: 'tap', key: 'archive-extract-submit' },
+      { t: submitAt + 0.08, type: 'tap', key: 'archive-close' },
+      { t: submitAt + 0.35, type: 'tap', key: 'dual-pane-right-activate' },
+      { t: submitAt + 6.0, type: 'mark', name: 'done' },
+    ]);
+  } else if (fixtureName === 'archive-extract-refresh-reuse-folder') {
+    const destination = path.join(downloads, 'Reuse');
+    fs.mkdirSync(destination);
+    fs.writeFileSync(path.join(destination, 'sentinel.txt'), 'preserve opposite-pane sentinel\n', {
+      flag: 'wx',
+    });
+    writeArchive('Reuse.zip', [
+      { name: 'new-one.txt', contents: 'opposite pane new member one\n' },
+      { name: 'Nested/new-two.txt', contents: 'opposite pane new member two\n' },
+    ]);
+    const inputReady = inputReadyAt(4.3, downloads);
+    const submitAt = inputReady + 1.05;
+    writeScript('browser-archive-extract-refresh-reuse-folder.json', [
+      { t: 1.8, type: 'tap', key: 'dual-pane-right-entry-sentinel.txt' },
+      ...openArchive('Reuse.zip'),
+      ...setInput(4.3, 'archive-extract-parent', downloads),
+      { t: inputReady + 0.2, type: 'scroll', key: 'archive-extract-controls', dy: -140, dur: 0.3 },
+      { t: inputReady + 0.6, type: 'tap', key: 'archive-reuse-existing' },
+      { t: submitAt, type: 'tap', key: 'archive-extract-submit' },
+      { t: submitAt + 0.08, type: 'tap', key: 'archive-close' },
+      { t: submitAt + 0.35, type: 'tap', key: 'dual-pane-right-activate' },
+      { t: submitAt + 4.5, type: 'mark', name: 'done' },
+    ]);
+  } else if (fixtureName === 'archive-extract-reuse') {
+    const destination = path.join(documents, 'Reuse');
+    fs.mkdirSync(destination);
+    fs.writeFileSync(path.join(destination, 'sentinel.txt'), 'preserve reuse sentinel\n', {
+      flag: 'wx',
+    });
+    writeArchive('Reuse.zip', [
+      { name: 'new-one.txt', contents: 'new first member\n' },
+      { name: 'Nested/new-two.txt', contents: 'new nested member\n' },
+    ]);
+  } else if (fixtureName === 'archive-extract-reuse-collision') {
+    const destination = path.join(documents, 'Conflict');
+    fs.mkdirSync(destination);
+    fs.writeFileSync(path.join(destination, 'sentinel.txt'), 'preserve conflict sentinel\n', {
+      flag: 'wx',
+    });
+    fs.writeFileSync(path.join(destination, 'z-collision.txt'), 'preserve collision bytes\n', {
+      flag: 'wx',
+    });
+    writeArchive('Conflict.zip', [
+      { name: 'a-new.txt', contents: 'temporary new member\n' },
+      { name: 'z-collision.txt', contents: 'archive collision bytes\n' },
+    ]);
+  } else if (fixtureName === 'archive-extract-symlink') {
+    const target = path.join(documents, 'Symlink Target');
+    fs.mkdirSync(target);
+    fs.writeFileSync(path.join(target, 'sentinel.txt'), 'preserve symlink target bytes\n', {
+      flag: 'wx',
+    });
+    const link = path.join(documents, 'Link');
+    let archiveExtractSymlink = { available: true };
+    try {
+      fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : undefined);
+    } catch (error) {
+      if (process.platform !== 'win32' || !['EACCES', 'EPERM'].includes(error.code)) throw error;
+      archiveExtractSymlink = {
+        available: false,
+        reason: `Windows denied fixture symlink creation (${error.code}); Developer Mode or elevation may be required`,
+      };
+    }
+    fs.writeFileSync(
+      path.join(fixtureRoot, 'fixture-capabilities.json'),
+      `${JSON.stringify({ archiveExtractSymlink }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+    writeArchive('Link.zip', [{ name: 'new-file.txt', contents: 'must not follow symlink\n' }]);
+  } else if (fixtureName === 'archive-extract-parent-symlink') {
+    const target = path.join(documents, 'Alias Target');
+    const alias = path.join(documents, 'Alias');
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, alias);
+    fs.writeFileSync(
+      path.join(fixtureRoot, 'fixture-capabilities.json'),
+      `${JSON.stringify({ archiveExtractParentSymlink: { available: true } }, null, 2)}\n`,
+      { flag: 'wx' }
+    );
+    writeArchive('Alias.zip', [
+      { name: 'image.txt', contents: 'parent symlink canonicalization succeeds\n' },
+    ]);
+    const submitAt = inputReadyAt(4.3, alias) + 0.25;
+    writeScript('browser-archive-extract-parent-symlink-canonicalized.json', [
+      ...openArchive('Alias.zip'),
+      ...setInput(4.3, 'archive-extract-parent', alias),
+      { t: submitAt, type: 'tap', key: 'archive-extract-submit' },
+      { t: submitAt + 3.0, type: 'mark', name: 'done' },
+    ]);
+  } else if (
+    fixtureName === 'archive-extract-password-reveal' ||
+    fixtureName === 'archive-extract-password-mask'
+  ) {
+    writeArchive('Visibility.zip', [
+      { name: 'ordinary.txt', contents: 'ordinary ZIP entry\n' },
+    ]);
+  } else if (fixtureName === 'archive-extract-progress') {
+    const members = Array.from({ length: 2000 }, (_, index) => ({
+      name: `member-${String(index).padStart(4, '0')}.bin`,
+      contents: '0123456789abcdef'.repeat(2048),
+    }));
+    writeArchive('Progress.zip', members);
+  } else if (fixtureName === 'archive-extract-late-cancel-success') {
+    writeArchive('Race.zip', [
+      { name: 'race.txt', contents: 'late cancel race success\n' },
+    ]);
+  } else if (fixtureName === 'archive-extract-hide-panel') {
+    const members = Array.from({ length: 1000 }, (_, index) => ({
+      name: `member-${String(index).padStart(3, '0')}.bin`,
+      contents: 'hidden panel fixture bytes\n'.repeat(2048),
+    }));
+    writeArchive('Hidden.zip', members);
+  }
+}
 if (fixtureName.startsWith('transfer-progress-')) {
   fs.writeFileSync(path.join(documents, 'transfer-first.txt'), 'first cancellable source\n', {
     flag: 'wx',
@@ -1895,6 +2928,8 @@ fs.writeFileSync(
       schemaVersion: 1,
       startupPath: gitStatusFixture
         ? gitStatusRepo
+        : fixtureName === 'file-preferences'
+          ? path.join(documents, 'Preference Samples', 'Extension Samples')
         : hasHomeSeed
           ? 'iyeris://home'
           : fixtureName === 'v3-reference-grid'
@@ -2086,6 +3121,57 @@ if (hasHomeSeed) {
   );
 }
 
+if (fixtureName === 'folder-navigation-skip') {
+  const scrollDirectory = path.join(documents, 'Skip Virtual');
+  fs.mkdirSync(scrollDirectory);
+  for (let index = 0; index < 220; index += 1) {
+    const name = `item-${String(index).padStart(3, '0')}.txt`;
+    fs.writeFileSync(path.join(scrollDirectory, name), `virtual skip fixture ${index}\n`, {
+      flag: 'wx',
+    });
+  }
+  fs.writeFileSync(path.join(scrollDirectory, 'zz-selected.txt'), 'selected virtual row\n', {
+    flag: 'wx',
+  });
+}
+if (fixtureName === 'folder-navigation-outside-home') {
+  const currentPath = path.join(fixtureRoot, 'Mounted Volume', 'Library', 'Nested');
+  const nested = currentPath;
+  fs.mkdirSync(nested, { recursive: true });
+  fs.writeFileSync(path.join(nested, 'inside.txt'), 'outside-home breadcrumb fixture\n', {
+    flag: 'wx',
+  });
+  const pathRoot = path.parse(currentPath).root;
+  const normalComponents = path
+    .relative(pathRoot, currentPath)
+    .split(path.sep)
+    .filter(Boolean);
+  const targetIndex = normalComponents.indexOf('Mounted Volume') - 1;
+  if (targetIndex < 0) {
+    throw new Error('Mounted Volume must be a collapsed breadcrumb ancestor');
+  }
+  const scriptDirectory = path.join(fixtureRoot, 'scripts');
+  fs.mkdirSync(scriptDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(scriptDirectory, 'browser-folder-navigation-outside-home.json'),
+    `${JSON.stringify(
+      {
+        events: [
+          { t: 1.0, type: 'tap', key: 'breadcrumb-collapsed-menu-button' },
+          {
+            t: 2.0,
+            type: 'tap',
+            key: `breadcrumb-ancestor-item-${targetIndex}-Mounted Volume`,
+          },
+          { t: 4.0, type: 'mark', name: 'done' },
+        ],
+      },
+      null,
+      2
+    )}\n`,
+    { flag: 'wx' }
+  );
+}
 const scriptDir = path.join(fixtureRoot, 'scripts');
 fs.mkdirSync(scriptDir, { recursive: true });
 const addressScript = (targetPath) => ({

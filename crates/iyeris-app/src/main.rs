@@ -34,11 +34,15 @@ mod shell_chrome;
 mod shell_columns;
 mod shell_command_palette;
 mod shell_delete;
+mod shell_desktop;
 mod shell_dual_pane;
 mod shell_duplicates;
 mod shell_file_drop;
+mod shell_folder_icon_icons;
+mod shell_folder_icon_picker;
 mod shell_git_status;
 mod shell_home;
+mod shell_hover_card;
 mod shell_inbound_clipboard;
 mod shell_indexer;
 mod shell_inspector_checksum;
@@ -49,11 +53,14 @@ mod shell_permissions;
 mod shell_permissions_view;
 mod shell_preview;
 mod shell_properties;
+mod shell_quicklook;
 mod shell_recovery;
 mod shell_search;
 mod shell_search_filters;
 mod shell_settings;
 mod shell_shortcuts;
+mod shell_theme_editor;
+mod shell_tour;
 mod shell_transfer;
 mod shell_utility;
 mod shell_view;
@@ -80,7 +87,18 @@ use rune::AppSpec;
 /// 18. Review uses host settings or fabricated files: load seeded files/settings through the fixed provider.
 /// 19. Review changes normal locking: plain launch keeps the guard; fixture mode never touches it.
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    let args_os: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args_os
+        .get(1)
+        .is_some_and(|argument| argument == shell_preview::pdf::WORKER_MODE_ARGUMENT)
+    {
+        let exit_code = shell_preview::pdf::run_worker_mode(&args_os[2..]);
+        std::process::exit(exit_code);
+    }
+    let args: Vec<String> = args_os
+        .iter()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
     if args
         .iter()
         .skip(1)
@@ -138,9 +156,13 @@ fn main() {
             std::process::exit(2);
         }
         let (home, locations) = shell::fixture_locations(&root);
-        let _runtime_guard = runtime.enter();
         let config = shell::fixture_config(root, home, locations, shell::FixtureOptions::default());
-        if let Err(error) = shell::run_fixture(config) {
+        let result = {
+            let _runtime_guard = runtime.enter();
+            shell::run_fixture(config)
+        };
+        runtime.block_on(shell_preview::pdf::shutdown_running_workers());
+        if let Err(error) = result {
             eprintln!("Failed to run the IYERIS Home review fixture: {error}");
             std::process::exit(1);
         }
@@ -159,6 +181,7 @@ fn main() {
             let _runtime_guard = runtime.enter();
             shell::run_live(config, false)
         };
+        runtime.block_on(shell_preview::pdf::shutdown_running_workers());
         drop(runtime);
         if let Err(error) = live_run.finish_after_runtime() {
             eprintln!("Failed to run the IYERIS native window fixture: {error}");
@@ -193,14 +216,18 @@ fn main() {
     // Fixture locations stay inside the explicit fixture root and do not inspect host desktop folders.
     if let Some(root) = fixture_root {
         let (home, locations) = shell::fixture_locations(&root);
-        let _runtime_guard = runtime.enter();
         let config = shell::fixture_config(
             root,
             home,
             locations,
             shell::FixtureOptions::from_args(&extra_args),
         );
-        if let Err(error) = shell::run_fixture(config) {
+        let result = {
+            let _runtime_guard = runtime.enter();
+            shell::run_fixture(config)
+        };
+        runtime.block_on(shell_preview::pdf::shutdown_running_workers());
+        if let Err(error) = result {
             eprintln!("Failed to run the browser fixture: {error}");
             std::process::exit(1);
         }
@@ -220,6 +247,7 @@ fn main() {
             let minimized = shell::minimized_requested(&extra_args);
             shell::run_live(config, minimized)
         };
+        runtime.block_on(shell_preview::pdf::shutdown_running_workers());
         // Runtime shutdown waits for spawn_blocking filesystem jobs. Keep the
         // v4 instance lock until those jobs finish and lifecycle history is
         // discarded, even when Rune returned an error.

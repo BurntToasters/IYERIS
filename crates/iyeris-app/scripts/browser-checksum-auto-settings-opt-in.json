@@ -2,6 +2,7 @@
   "events": [
     { "t": 0.3, "focus": true },
     { "t": 0.5, "type": "tap", "key": "settings-open" },
+    { "t": 0.78, "type": "tap", "key": "settings-category-advanced" },
     { "t": 0.9, "type": "tap", "key": "settings-auto-checksum-toggle" },
     { "t": 1.3, "type": "tap", "key": "settings-close" },
     { "t": 1.7, "type": "tap", "key": "inspector-toggle" },

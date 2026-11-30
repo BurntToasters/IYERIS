@@ -29,6 +29,7 @@ pub(crate) struct WatchEvent {
     pub key: WatchKey,
     pub generation: u64,
     pub kind: WatchEventKind,
+    pub paths: Vec<String>,
 }
 
 pub(crate) struct WindowEventSink {
@@ -70,12 +71,89 @@ impl EventSink for WindowEventSink {
             "watched-dir-removed" => WatchEventKind::Removed,
             _ => return,
         };
+        let paths = payload
+            .get("eventPaths")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect();
         if self
             .sender
             .send(WatchEvent {
                 key: self.key.clone(),
                 generation: self.generation,
                 kind,
+                paths,
+            })
+            .is_ok()
+            && let Some(waker) = &self.waker
+        {
+            waker();
+        }
+    }
+}
+
+pub(crate) struct PreviewFileEventSink {
+    key: WatchKey,
+    target_path: String,
+    generation: u64,
+    sender: mpsc::Sender<WatchEvent>,
+    waker: Option<Waker>,
+}
+
+impl PreviewFileEventSink {
+    pub(crate) fn new(
+        key: WatchKey,
+        target_path: String,
+        generation: u64,
+        sender: mpsc::Sender<WatchEvent>,
+        waker: Option<Waker>,
+    ) -> Self {
+        Self {
+            key,
+            target_path: PathBuf::from(target_path).to_string_lossy().into_owned(),
+            generation,
+            sender,
+            waker,
+        }
+    }
+}
+
+impl EventSink for PreviewFileEventSink {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        let Some(path) = payload.get("dirPath").and_then(serde_json::Value::as_str) else {
+            return;
+        };
+        if PathBuf::from(path).to_string_lossy() != self.key.path {
+            return;
+        }
+        let (kind, paths) = match event {
+            "directory-changed" => {
+                let paths = payload
+                    .get("eventPaths")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(|path| PathBuf::from(path).to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                if !paths.iter().any(|path| path == &self.target_path) {
+                    return;
+                }
+                (WatchEventKind::Changed, paths)
+            }
+            "watched-dir-removed" => (WatchEventKind::Removed, Vec::new()),
+            _ => return,
+        };
+        if self
+            .sender
+            .send(WatchEvent {
+                key: self.key.clone(),
+                generation: self.generation,
+                kind,
+                paths,
             })
             .is_ok()
             && let Some(waker) = &self.waker

@@ -1,0 +1,50 @@
+{
+  "events": [
+    {
+      "t": 0.45,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 0.75,
+      "type": "tap",
+      "key": "theme-picker"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "theme-editor-open"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "theme-editor-name"
+    },
+    {
+      "t": 1.6,
+      "type": "key",
+      "name": "End"
+    },
+    {
+      "t": 1.7,
+      "type": "key",
+      "name": "Home",
+      "shift": true
+    },
+    {
+      "t": 1.8,
+      "type": "key",
+      "name": "Backspace"
+    },
+    {
+      "t": 3.2,
+      "type": "tap",
+      "key": "theme-editor-save"
+    },
+    {
+      "t": 5.5,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

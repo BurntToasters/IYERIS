@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "home-quick-access-documents" },
+    { "t": 2.0, "type": "tap", "key": "settings-open" },
+    { "t": 2.48, "type": "tap", "key": "settings-category-view" },
+    { "t": 2.6, "type": "tap", "key": "settings-folder-tree-toggle" },
+    { "t": 3.0, "type": "tap", "key": "settings-close" },
+    { "t": 3.6, "type": "tap", "key": "sidebar-section-toggle-drives" },
+    { "t": 4.4, "type": "mark", "name": "done" }
+  ]
+}

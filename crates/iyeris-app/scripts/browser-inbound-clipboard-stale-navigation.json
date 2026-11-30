@@ -2,7 +2,7 @@
   "events": [
     { "t": 1.2, "type": "tap", "key": "file-more-actions" },
     { "t": 1.8, "type": "tap", "key": "file-paste" },
-    { "t": 2.2, "type": "tap", "key": "location-downloads" },
+    { "t": 2.2, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 6.0, "type": "mark", "name": "done" }
   ]
 }

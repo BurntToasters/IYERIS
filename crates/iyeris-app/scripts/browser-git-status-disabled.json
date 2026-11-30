@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.28, "type": "tap", "key": "settings-category-advanced" },
     { "t": 1.4, "type": "tap", "key": "settings-git-status-toggle" },
     { "t": 2.0, "type": "tap", "key": "settings-close" },
     { "t": 2.8, "type": "double-click", "key": "entry-nested folder" },

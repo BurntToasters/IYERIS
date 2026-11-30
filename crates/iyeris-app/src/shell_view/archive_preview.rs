@@ -185,15 +185,19 @@ fn entry_row(index: usize, entry: &iyeris_core::archive::ArchiveEntry, theme: &T
 
 fn file_info(state: &BrowserState, theme: &Theme) -> El {
     let item = state
-        .active_pane_items()
+        .pane_items(state.preview.owner_pane())
         .iter()
         .find(|item| item.path == state.preview.file_path);
     let path = display_safe_text(&state.preview.file_path);
+    let name = std::path::Path::new(&state.preview.file_path)
+        .file_name()
+        .map(|name| display_safe_text(&name.to_string_lossy()))
+        .unwrap_or_else(|| path.clone());
     let size = item
         .map(|item| format_bytes(item.size))
         .unwrap_or_else(|| "Unavailable".to_owned());
     let modified = item
-        .map(|item| super::format_epoch_millis(item.modified))
+        .map(|item| crate::shell::format_local_detailed_date(item.modified))
         .unwrap_or_else(|| "Unavailable".to_owned());
     let file_type = item
         .map(|item| {
@@ -211,6 +215,11 @@ fn file_info(state: &BrowserState, theme: &Theme) -> El {
         .label("Archive file details")
         .w_full()
         .gap(2.0)
+        .child(metadata_line(
+            "archive-preview-file-name",
+            &format!("Name: {name}"),
+            theme,
+        ))
         .child(metadata_line(
             "archive-preview-file-type",
             &format!("Type: {file_type}"),

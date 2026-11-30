@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "move", "key": "entry-hover-card-stale-source.png" },
+    { "t": 1.82, "type": "move", "key": "entry-hover-card-stale-target.txt" },
+    { "t": 4.3, "type": "mark", "name": "done" }
+  ]
+}

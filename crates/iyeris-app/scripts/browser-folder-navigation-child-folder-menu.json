@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "breadcrumb-subfolders-Documents" },
+    { "t": 2.0, "type": "tap", "key": "breadcrumb-child-folder-Project" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 0.5, "type": "tap", "key": "settings-open" },
+    { "t": 0.88, "type": "tap", "key": "settings-category-advanced" },
     { "t": 1.0, "type": "tap", "key": "settings-checksum-algo-blake3" },
     { "t": 1.4, "type": "tap", "key": "settings-close" },
     { "t": 1.8, "type": "tap", "key": "entry-readme.txt" },

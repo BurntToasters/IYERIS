@@ -1,0 +1,11 @@
+{
+  "events": [
+    { "t": 1.1, "menu": "desktop-file-new-folder" },
+    { "t": 1.5, "type": "tap", "key": "file-action-name" },
+    { "t": 1.7, "type": "type", "text": "Menu Folder", "every": 0.02 },
+    { "t": 2.3, "type": "tap", "key": "file-action-submit" },
+    { "t": 3.2, "type": "tap", "key": "entry-Menu Folder" },
+    { "t": 4.0, "name": "menu-folder-selected", "type": "mark" },
+    { "t": 4.3, "name": "done", "type": "mark" }
+  ]
+}

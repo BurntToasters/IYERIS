@@ -306,10 +306,11 @@ fn operation_identity(action: &FileAction) -> Option<(&'static str, String)> {
     };
 
     match action {
-        FileAction::Open { path }
+        FileAction::Open { path, .. }
         | FileAction::OpenAppBundle { path, .. }
         | FileAction::OpenTerminal { path, .. }
         | FileAction::Share { path, .. } => Some(("open", basename(path))),
+        FileAction::OpenTrash { .. } => Some(("open", "Trash".into())),
         FileAction::CreateFolder { name, .. } => Some(("create", name.clone())),
         FileAction::CreateFile { name, .. } => Some(("create", name.clone())),
         FileAction::Rename { new_name, .. } => Some(("rename", new_name.clone())),

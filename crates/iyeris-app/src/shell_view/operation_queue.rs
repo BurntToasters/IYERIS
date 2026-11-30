@@ -34,7 +34,7 @@ pub(super) fn panel(state: &BrowserState, theme: &Theme) -> Option<El> {
         .role("region")
         .label("Operation queue")
         .w_full()
-        .max_h(296.0)
+        .max_h(360.0)
         .px(12.0)
         .py(8.0)
         .gap(6.0)
@@ -83,7 +83,7 @@ pub(super) fn panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                 .role("list")
                 .label("File operation rows")
                 .w_full()
-                .max_h(224.0)
+                .max_h(270.0)
                 .min_h(0.0)
                 .gap(6.0)
                 .scroll(ScrollSpec {

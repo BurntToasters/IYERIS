@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "dual-pane-right-entry-download.txt" },
+    { "t": 1.4, "type": "tap", "key": "context-preview" },
+    { "t": 2.5, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 3.1, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 4.8, "type": "mark", "name": "done" }
+  ]
+}

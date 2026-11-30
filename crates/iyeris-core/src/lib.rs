@@ -25,6 +25,9 @@ pub mod fs_utils;
 pub mod indexer;
 pub mod launch;
 pub mod lifecycle;
+// Locale-specific date patterns use small OS-facing FFI wrappers.
+#[allow(unsafe_code)]
+pub mod localized_date;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod native_macos;
@@ -32,6 +35,7 @@ pub mod native_macos;
 #[allow(unsafe_code)]
 pub mod native_windows;
 pub mod paths;
+pub mod pdf_preview;
 pub mod platform;
 pub mod recovery;
 pub mod seams;

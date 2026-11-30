@@ -90,6 +90,8 @@ jobs:
             libxkbcommon-dev \
             libwayland-dev \
             libxkbcommon-x11-0 \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
             mesa-vulkan-drivers
 
       - name: Install dependencies

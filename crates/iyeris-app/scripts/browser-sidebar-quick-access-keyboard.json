@@ -1,0 +1,88 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.1,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.4,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 1.7,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.0,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.3,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.5999999999999996,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 2.9000000000000004,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.2,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.5,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 3.8,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.1,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.3999999999999995,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 4.7,
+      "type": "key",
+      "name": "Tab"
+    },
+    {
+      "t": 5.0,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 9.0,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-z-early.txt" },
+    { "t": 1.2, "type": "key", "name": " " },
+    { "t": 3.5, "type": "mark", "name": "done" }
+  ]
+}

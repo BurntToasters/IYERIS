@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.8, "type": "down", "key": "sidebar-resize-grip" },
+    { "t": 1.0, "type": "move", "x": 320, "y": 400 },
+    { "t": 1.2, "type": "key", "name": "Escape" },
+    { "t": 1.4, "type": "up", "x": 320, "y": 400 },
+    { "t": 1.8, "type": "mark", "name": "done" }
+  ]
+}

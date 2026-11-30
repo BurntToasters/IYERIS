@@ -13,7 +13,14 @@ const whatsNewPath = /(?:^|[-_.])what(?:s|['’]s)?[-_.]+new(?:[-_.]|$)/iu;
 const forbiddenHeading =
   /^\s{0,3}#{1,6}\s+.*(?:\b(?:release\s+notes?|changelog|release\s+plan|beta\s+soak|promotion)\b|\bwhat(?:'|’)?s\s+new(?:\s+in)?\s+v?\d+\.\d+|\bv?\d+\.\d+(?:\.\d+)?(?:[-._][0-9a-z]+)*\b.*\b(?:improvement|improvements|changes|notes)\b)/imu;
 const versionOnlyStem = /^v?\d+\.\d+\.\d+(?:[-_.][0-9a-z]+)*$/iu;
-const durableDocsAllowlist = new Set(['DEPENDENCY_UPDATES.md']);
+const durableDocsAllowlist = new Set([
+  'DEPENDENCY_UPDATES.md',
+  'V3-PARITY.md',
+  'V3-PARITY-LEDGER.json',
+  'V3-TAB-SCROLL-FAILURE-INVENTORY.md',
+  'browser-file-preferences-failure-inventory.md',
+  'folder-icon-picker-failure-inventory.md',
+]);
 
 function listFiles(directory, relative = '') {
   if (!fs.existsSync(directory)) return [];

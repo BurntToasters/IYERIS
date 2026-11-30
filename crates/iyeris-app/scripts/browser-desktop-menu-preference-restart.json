@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "settings-open" },
+    { "t": 1.4, "type": "tap", "key": "settings-category-advanced" },
+    { "t": 2.0, "name": "menu-disabled-after-restart", "type": "mark" },
+    { "t": 2.3, "name": "done", "type": "mark" }
+  ]
+}

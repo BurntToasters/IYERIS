@@ -76,6 +76,8 @@ pub struct FileItem {
     pub size: u64,
     pub modified: f64,
     pub created: f64,
+    #[serde(skip)]
+    pub accessed: Option<f64>,
     pub extension: String,
     #[cfg(unix)]
     pub permissions: u32,
@@ -267,18 +269,13 @@ fn metadata_to_file_item(path: &std::path::Path, meta: &fs::Metadata) -> FileIte
         .extension()
         .map(|e| e.to_string_lossy().to_string())
         .unwrap_or_default();
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs_f64() * 1000.0)
-        .unwrap_or(0.0);
-    let created = meta
-        .created()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_secs_f64() * 1000.0)
-        .unwrap_or(0.0);
+    let epoch_millis = |result: std::io::Result<std::time::SystemTime>| {
+        result
+            .ok()?
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|duration| duration.as_secs_f64() * 1000.0)
+    };
 
     #[cfg(unix)]
     let permissions = {
@@ -311,8 +308,9 @@ fn metadata_to_file_item(path: &std::path::Path, meta: &fs::Metadata) -> FileIte
         symlink_target,
         is_hidden: is_hidden(&name, path),
         size: meta.len(),
-        modified,
-        created,
+        modified: epoch_millis(meta.modified()).unwrap_or_default(),
+        created: epoch_millis(meta.created()).unwrap_or_default(),
+        accessed: epoch_millis(meta.accessed()),
         extension,
         permissions,
         readonly: meta.permissions().readonly(),

@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "home-customize-open" },
+    { "t": 1.3, "type": "tap", "key": "home-customize-reset" },
+    { "t": 1.8, "type": "tap", "key": "home-customize-save" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

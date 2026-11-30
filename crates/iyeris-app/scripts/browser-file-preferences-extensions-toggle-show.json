@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.18, "type": "tap", "key": "settings-category-view" },
+    { "t": 1.3, "type": "tap", "key": "settings-show-file-extensions-toggle" },
+    { "t": 1.8, "type": "tap", "key": "settings-close" },
+    { "t": 3.0, "type": "mark", "name": "done" }
+  ]
+}

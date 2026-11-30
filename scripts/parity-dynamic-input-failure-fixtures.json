@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Failure-first source-drift fixtures for dynamic input classification. A recognized source mapping remains inventory evidence only and never proves runtime behavior.",
+  "cases": [
+    {
+      "id": "baseline-finite-classifications",
+      "mutations": [],
+      "expectedStatus": "classified",
+      "expectedClassifications": [
+        "home.customization-checkbox-action",
+        "sidebar.quick-access-action",
+        "tauri.file-operation-command"
+      ],
+      "expectedBehaviorVerified": false
+    },
+    {
+      "id": "home-action-added",
+      "mutations": [
+        {
+          "path": "src/home.ts",
+          "find": "  { action: 'trash', label: 'Trash', icon: 'trash-2' },",
+          "replace": "  { action: 'trash', label: 'Trash', icon: 'trash-2' },\n  { action: 'unreviewed-action', label: 'Unreviewed', icon: 'folder' },"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "home.customization-checkbox-action"
+    },
+    {
+      "id": "home-action-removed",
+      "mutations": [
+        {
+          "path": "src/home.ts",
+          "find": "  { action: 'videos', label: 'Videos', icon: 'video' },",
+          "replace": ""
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "home.customization-checkbox-action"
+    },
+    {
+      "id": "home-runtime-spread-expands-catalog",
+      "mutations": [
+        {
+          "path": "src/home.ts",
+          "find": "  { action: 'userhome', label: 'Home Folder', icon: 'home' },",
+          "replace": "  ...runtimeItems,\n  { action: 'userhome', label: 'Home Folder', icon: 'home' },"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "home.customization-checkbox-action"
+    },
+    {
+      "id": "home-renderer-iterates-unfiltered-items",
+      "mutations": [
+        {
+          "path": "src/home.ts",
+          "find": "for (const item of orderedItems) {",
+          "replace": "for (const item of runtimeItems) {"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "home.customization-checkbox-action"
+    },
+    {
+      "id": "home-renderer-drops-catalog-filter",
+      "mutations": [
+        {
+          "path": "src/home.ts",
+          "find": ".filter((item): item is NonNullable<typeof item> => !!item);",
+          "replace": ";"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "home.customization-checkbox-action"
+    },
+    {
+      "id": "home-markup-expression-changed",
+      "mutations": [
+        {
+          "path": "src/home.ts",
+          "find": "data-action=\"${item.action}\"",
+          "replace": "data-action=\"${item.id}\""
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "home.customization-checkbox-action"
+    },
+    {
+      "id": "sidebar-action-expression-changed",
+      "mutations": [
+        {
+          "path": "src/rendererSidebar.ts",
+          "find": "div.dataset.action = item.action;",
+          "replace": "div.dataset.action = itemData.action;"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "sidebar.quick-access-action"
+    },
+    {
+      "id": "sidebar-extra-dynamic-action",
+      "mutations": [
+        {
+          "path": "src/rendererSidebar.ts",
+          "find": "      div.dataset.action = item.action;",
+          "replace": "      div.dataset.action = item.action;\n      div.dataset.action = item.unreviewedAction;"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "sidebar.quick-access-action"
+    },
+    {
+      "id": "sidebar-missing-finite-item-guard",
+      "mutations": [
+        {
+          "path": "src/rendererSidebar.ts",
+          "find": "      if (!itemData) return;\n",
+          "replace": ""
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "sidebar.quick-access-action"
+    },
+    {
+      "id": "renderer-command-added-to-union",
+      "mutations": [
+        {
+          "path": "src/tauri-api.ts",
+          "find": "command: 'copy_items' | 'move_items' | 'elevated_copy_batch' | 'elevated_move_batch',",
+          "replace": "command: 'copy_items' | 'move_items' | 'elevated_copy_batch' | 'elevated_move_batch' | 'elevated_delete_batch',"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "tauri.file-operation-command"
+    },
+    {
+      "id": "renderer-command-widened-to-string",
+      "mutations": [
+        {
+          "path": "src/tauri-api.ts",
+          "find": "command: 'copy_items' | 'move_items' | 'elevated_copy_batch' | 'elevated_move_batch',",
+          "replace": "command: string,"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "tauri.file-operation-command"
+    },
+    {
+      "id": "renderer-command-call-outside-typed-function",
+      "mutations": [
+        {
+          "path": "src/tauri-api.ts",
+          "find": "await invoke(command, {",
+          "replace": "await invoke('copy_items', {"
+        },
+        {
+          "path": "src/tauri-api.ts",
+          "find": "const tauriAPI: TauriAPI = {",
+          "replace": "async function unreviewedDynamicOperation(\n  command: string,\n  sourcePaths: string[],\n  destPath: string,\n  behavior: FileConflictBehavior\n) {\n  await invoke(command, { sourcePaths, destPath, conflictBehavior: behavior });\n}\n\nconst tauriAPI: TauriAPI = {"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "tauri.file-operation-command"
+    },
+    {
+      "id": "extra-dynamic-renderer-invocation",
+      "mutations": [
+        {
+          "path": "src/rendererSidebar.ts",
+          "find": "export function createSidebarController(deps: SidebarDeps) {",
+          "replace": "export function createSidebarController(deps: SidebarDeps) {\n  invoke(dynamicCommand);"
+        }
+      ],
+      "expectedStatus": "open",
+      "expectedOpenClassification": "tauri.file-operation-command"
+    }
+  ]
+}

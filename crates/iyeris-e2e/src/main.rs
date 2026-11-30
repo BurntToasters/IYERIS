@@ -7,6 +7,7 @@ mod artifact;
 mod extended;
 mod fixture;
 mod instance;
+mod launch;
 mod lifecycle;
 mod steps;
 
@@ -41,6 +42,11 @@ async fn run(steps: &mut Vec<Step>) -> Vec<fixture::Entry> {
     let ctx = Ctx::new(root);
     let instance_result = instance::instance_lock_step(&ctx);
     steps.push(Step::new("v4-instance-lock", instance_result, &ctx.root));
+    steps.push(Step::new(
+        "launch-local-file-uri",
+        launch::resolve_targets(&ctx.root),
+        &ctx.root,
+    ));
     lifecycle::run(&ctx, steps);
     steps::run_all(&ctx, steps).await;
     match steps::tree(&ctx) {

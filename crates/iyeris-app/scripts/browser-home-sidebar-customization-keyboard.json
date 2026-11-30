@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "home-customize-open" },
+    { "t": 1.3, "type": "tap", "key": "home-section-order-quick-access" },
+    { "t": 1.7, "type": "key", "name": "ArrowDown" },
+    { "t": 2.2, "type": "scroll", "key": "home-customize-sections", "dy": -300, "dur": 0.25 },
+    { "t": 2.8, "type": "tap", "key": "sidebar-setting-item-row-documents" },
+    { "t": 3.2, "type": "key", "name": "ArrowUp" },
+    { "t": 3.8, "type": "tap", "key": "home-customize-save" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -290,6 +290,8 @@ pub struct Settings {
     pub sidebar_width: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_panel_width: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inspector_width: Option<f64>,
     pub show_utility_dashboard: bool,
     pub dual_pane_enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -381,6 +383,7 @@ impl Default for Settings {
             list_column_widths: None,
             sidebar_width: None,
             preview_panel_width: None,
+            inspector_width: None,
             show_utility_dashboard: false,
             dual_pane_enabled: false,
             dual_pane_path: None,
@@ -772,10 +775,13 @@ pub(crate) fn sanitize_settings(raw: &Value) -> Settings {
         &mut settings.max_preview_size_mb,
     );
     if let Some(value) = positive_float(map, "sidebarWidth") {
-        settings.sidebar_width = Some(value);
+        settings.sidebar_width = Some(value.clamp(140.0, 360.0));
     }
     if let Some(value) = positive_float(map, "previewPanelWidth") {
-        settings.preview_panel_width = Some(value);
+        settings.preview_panel_width = Some(value.clamp(180.0, 520.0));
+    }
+    if let Some(value) = positive_float(map, "inspectorWidth") {
+        settings.inspector_width = Some(value.clamp(220.0, 440.0));
     }
 
     apply_int_setting(

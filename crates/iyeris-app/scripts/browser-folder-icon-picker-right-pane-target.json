@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 1.8, "type": "secondary-click", "key": "dual-pane-right-entry-Right Folder" },
+    { "t": 2.8, "type": "tap", "key": "context-change-folder-icon" },
+    { "t": 3.8, "type": "tap", "key": "folder-icon-picker-option-star" },
+    { "t": 5.0, "type": "mark", "name": "done" }
+  ]
+}

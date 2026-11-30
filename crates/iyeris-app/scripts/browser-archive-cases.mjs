@@ -11,12 +11,26 @@
 // 9. Fixture setup or an archive action can escape the private root or touch user data.
 // 10. 7z level zero can fail to select Copy mode or change file bytes during its round trip.
 
+import path from 'node:path';
+
 const zipPassword = 'FixtureArchive-Zip-47$Cedar';
 const sevenZipPassword = 'FixtureArchive-7z-83!Quartz';
 const wrongPassword = 'FixtureArchive-Wrong-19%Maple';
+const conflictMemberSuffix = path.join('Conflict', 'z-collision.txt');
+const fixtureRoot = '<fixture-root>';
 const documents = 'isolated-home/Documents';
+const downloads = 'isolated-home/Downloads';
 const readmeBytes = 'visible fixture file\n';
 const nestedBytes = 'nested fixture file\n';
+
+function dualPaneArchiveSettings(rightPath) {
+  return {
+    dualPaneEnabled: true,
+    activePane: 'left',
+    startupPath: `${fixtureRoot}/${documents}`,
+    dualPanePath: `${fixtureRoot}/${rightPath}`,
+  };
+}
 
 function passwordScenario(destinationName, wrong = false) {
   return {
@@ -77,6 +91,17 @@ export const archiveFailureModes = [
   'Archive cancellation is unavailable during a supported operation, targets another job, reports a false success, or leaves a published partial archive.',
   'Archive fixture setup or UI actions read or mutate outside the isolated fixture root.',
   '7z compression level zero does not select Copy mode or fails to preserve the source bytes on extraction.',
+  'Extraction ignores or corrupts the typed/browsed parent, or Cancel changes the active draft path.',
+  'A POSIX archive filename with punctuation produces an unsafe, unsanitized, or stale default child name.',
+  'An existing destination is reused without explicit selection, or a real selected folder cannot accept disjoint entries.',
+  'A late member collision overwrites existing bytes or rollback removes the folder sentinel or leaves new partial output.',
+  'The default safe extraction follows or replaces a symlink destination.',
+  'Archive progress is guessed from status prose, loses the active member/count, or leaks progress into another queue job.',
+  'A supported ZIP/7z password cannot be revealed and remasked accessibly, or its value leaks into accessibility output.',
+  'A success that beats a queued cancel is recorded Cancelled, or a failure that beats it is recorded Cancelled/Done.',
+  'Hiding the archive panel cancels the job or loses its queue completion and storage refresh.',
+  'A new destination folder fails to refresh the visible pane listing its parent, or explicit reuse fails to refresh that existing destination.',
+  'Refreshing an extraction destination changes either pane path/selection, or switching focus during extraction loses the eventual destination refresh.',
 ];
 
 export default [
@@ -284,6 +309,513 @@ export default [
       { path: `${documents}/archive-cancel.bin`, minimumBytes: 64 * 1024 * 1024 },
     ],
     filesystemAbsent: [`${documents}/Cancelled.zip`],
+  },
+  {
+    name: 'browser-archive-extract-parent-typed-cross-platform',
+    fixtureName: 'archive-extract-parent-typed',
+    script: 'fixture:browser-archive-extract-parent-typed-cross-platform.json',
+    requiredKeys: [
+      'archive-panel',
+      'archive-extract-parent',
+      'archive-extract-parent-browse',
+      'archive-destination',
+      'archive-destination-preview',
+      'archive-reuse-existing',
+      'archive-extract-submit',
+      'archive-status',
+    ],
+    labelsInclude: [
+      { key: 'archive-destination-preview', includes: ['Typed Parent/Typed'] },
+      { key: 'archive-status', includes: ['Extraction completed'] },
+    ],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    filesystem: [
+      {
+        path: `${documents}/Typed Parent/Typed/image.txt`,
+        contents: 'cross-platform typed parent member\n',
+      },
+      {
+        path: `${documents}/Typed Parent/Typed/notes/readme.txt`,
+        contents: 'nested cross-platform typed parent member\n',
+      },
+      { path: `${documents}/Typed.zip`, minimumBytes: 1 },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-parent-punctuation-sanitized',
+    fixtureName: 'archive-extract-parent-punctuation',
+    platform: 'posix',
+    script: 'fixture:browser-archive-extract-parent-typed-sanitized.json',
+    requiredKeys: [
+      'archive-panel',
+      'archive-extract-parent',
+      'archive-extract-parent-browse',
+      'archive-destination',
+      'archive-destination-preview',
+      'archive-reuse-existing',
+      'archive-extract-submit',
+      'archive-status',
+    ],
+    labelsInclude: [
+      { key: 'archive-destination-preview', includes: ['Q1_photos_'] },
+      { key: 'archive-status', includes: ['Extraction completed'] },
+    ],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    filesystem: [
+      {
+        path: `${documents}/Typed Parent/Q1_photos_/image.txt`,
+        contents: 'punctuation archive image member\n',
+      },
+      {
+        path: `${documents}/Typed Parent/Q1_photos_/notes/readme.txt`,
+        contents: 'nested punctuation archive member\n',
+      },
+      { path: `${documents}/Q1:photos?.zip`, minimumBytes: 1 },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-parent-picker-custom-child',
+    fixtureName: 'archive-extract-parent-picker',
+    script: 'browser-archive-extract-parent-picker-custom-child.json',
+    requiredKeys: [
+      'archive-panel',
+      'archive-extract-parent',
+      'archive-extract-parent-browse',
+      'archive-destination',
+      'archive-destination-preview',
+      'archive-status',
+    ],
+    labelsInclude: [
+      { key: 'archive-destination-preview', includes: ['Picker Parent/Chosen Child'] },
+      { key: 'archive-status', includes: ['Extraction completed'] },
+    ],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    filesystem: [
+      {
+        path: `${documents}/Picker Parent/Chosen Child/image.txt`,
+        contents: 'picker-selected archive member\n',
+      },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-parent-picker-cancel-preserves-draft',
+    fixtureName: 'archive-extract-parent-cancel',
+    script: 'fixture:browser-archive-extract-parent-picker-cancel-preserves-draft.json',
+    requiredKeys: [
+      'archive-panel',
+      'archive-extract-parent',
+      'archive-extract-parent-browse',
+      'archive-destination-preview',
+      'archive-status',
+    ],
+    labelsInclude: [
+      { key: 'archive-destination-preview', includes: ['Cancel Parent/Cancel'] },
+      { key: 'archive-status', includes: ['Extraction completed'] },
+    ],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    filesystem: [
+      {
+        path: `${documents}/Cancel Parent/Cancel/image.txt`,
+        contents: 'cancel-preserved archive member\n',
+      },
+    ],
+    filesystemAbsent: [`${documents}/Project/Cancel/image.txt`],
+  },
+  {
+    name: 'browser-archive-extract-reuse-real-folder',
+    fixtureName: 'archive-extract-reuse',
+    script: 'browser-archive-extract-reuse-real-folder.json',
+    requiredKeys: [
+      'archive-panel',
+      'archive-reuse-existing',
+      'archive-extract-submit',
+      'archive-status',
+    ],
+    checkedKeys: ['archive-reuse-existing'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    filesystem: [
+      { path: `${documents}/Reuse/sentinel.txt`, contents: 'preserve reuse sentinel\n' },
+      { path: `${documents}/Reuse/new-one.txt`, contents: 'new first member\n' },
+      { path: `${documents}/Reuse/Nested/new-two.txt`, contents: 'new nested member\n' },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-new-folder-refreshes-opposite-pane-after-focus-switch',
+    fixtureName: 'archive-extract-refresh-new-folder',
+    script: 'fixture:browser-archive-extract-refresh-new-folder.json',
+    fixtureArchiveCompletionDelayMs: 1500,
+    timeoutMs: 30_000,
+    settingsBeforeRun: dualPaneArchiveSettings(downloads),
+    requiredKeys: [
+      'dual-pane-left',
+      'dual-pane-right',
+      'dual-pane-right-entry-Refresh',
+      'dual-pane-right-path-input',
+    ],
+    absentKeys: ['archive-panel'],
+    selectedKeysExactly: ['entry-Refresh.zip'],
+    valuesEqual: [{ key: 'dual-pane-right-path-input', equals: `${fixtureRoot}/${downloads}` }],
+    addressValueEquals: `${fixtureRoot}/${documents}`,
+    settingsValues: {
+      activePane: 'right',
+      startupPath: `${fixtureRoot}/${documents}`,
+      dualPanePath: `${fixtureRoot}/${downloads}`,
+    },
+    filesystem: [
+      { path: `${downloads}/Refresh/visible.txt`, contents: 'new-folder refresh member\n' },
+      { path: `${downloads}/Refresh/large-payload.bin`, minimumBytes: 64 * 1024 * 1024 },
+      { path: `${documents}/Refresh.zip`, minimumBytes: 64 * 1024 * 1024 },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-reuse-refreshes-opposite-pane-and-preserves-selections',
+    fixtureName: 'archive-extract-refresh-reuse-folder',
+    script: 'fixture:browser-archive-extract-refresh-reuse-folder.json',
+    fixtureArchiveCompletionDelayMs: 1500,
+    settingsBeforeRun: dualPaneArchiveSettings(`${downloads}/Reuse`),
+    requiredKeys: [
+      'dual-pane-left',
+      'dual-pane-right',
+      'dual-pane-right-entry-new-one.txt',
+      'dual-pane-right-entry-Nested',
+      'dual-pane-right-entry-sentinel.txt',
+      'dual-pane-right-path-input',
+    ],
+    absentKeys: ['archive-panel'],
+    selectedKeysExactly: ['dual-pane-right-entry-sentinel.txt', 'entry-Reuse.zip'],
+    valuesEqual: [{ key: 'dual-pane-right-path-input', equals: `${fixtureRoot}/${downloads}/Reuse` }],
+    addressValueEquals: `${fixtureRoot}/${documents}`,
+    settingsValues: {
+      activePane: 'right',
+      startupPath: `${fixtureRoot}/${documents}`,
+      dualPanePath: `${fixtureRoot}/${downloads}/Reuse`,
+    },
+    filesystem: [
+      { path: `${downloads}/Reuse/sentinel.txt`, contents: 'preserve opposite-pane sentinel\n' },
+      { path: `${downloads}/Reuse/new-one.txt`, contents: 'opposite pane new member one\n' },
+      { path: `${downloads}/Reuse/Nested/new-two.txt`, contents: 'opposite pane new member two\n' },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-reuse-late-collision-rolls-back',
+    fixtureName: 'archive-extract-reuse-collision',
+    script: 'browser-archive-extract-reuse-late-collision-rolls-back.json',
+    requiredKeys: [
+      'archive-panel',
+      'archive-reuse-existing',
+      'archive-extract-submit',
+      'archive-status',
+    ],
+    checkedKeys: ['archive-reuse-existing'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Refusing to overwrite existing extraction path',
+    labelsInclude: [
+      { key: 'archive-status', includes: [conflictMemberSuffix] },
+    ],
+    operationQueueContract: {
+      visible: true,
+      exactRows: false,
+      rows: [
+        {
+          nameIncludes: ['Extract Conflict'],
+          status: 'Failed',
+          errorIncludes: 'Refusing to overwrite existing extraction path',
+        },
+      ],
+    },
+    filesystem: [
+      { path: `${documents}/Conflict/sentinel.txt`, contents: 'preserve conflict sentinel\n' },
+      { path: `${documents}/Conflict/z-collision.txt`, contents: 'preserve collision bytes\n' },
+    ],
+    filesystemAbsent: [`${documents}/Conflict/a-new.txt`],
+  },
+  {
+    name: 'browser-archive-extract-symlink-destination-rejected',
+    fixtureName: 'archive-extract-symlink',
+    script: 'browser-archive-extract-symlink-destination-rejected.json',
+    requiresFixtureSymlink: true,
+    fixtureSymlinkCapability: 'archiveExtractSymlink',
+    requiredKeys: [
+      'archive-panel',
+      'archive-reuse-existing',
+      'archive-extract-submit',
+      'archive-status',
+    ],
+    statusKey: 'archive-status',
+    statusIncludes: 'already exists',
+    filesystem: [
+      {
+        path: `${documents}/Symlink Target/sentinel.txt`,
+        contents: 'preserve symlink target bytes\n',
+      },
+    ],
+    filesystemAbsent: [`${documents}/Symlink Target/new-file.txt`],
+    filesystemSymlinks: [
+      {
+        path: `${documents}/Link`,
+        target: '<fixture-root>/isolated-home/Documents/Symlink Target',
+      },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-explicit-reuse-rejects-leaf-symlink',
+    fixtureName: 'archive-extract-symlink',
+    script: 'browser-archive-extract-explicit-reuse-rejects-leaf-symlink.json',
+    requiresFixtureSymlink: true,
+    fixtureSymlinkCapability: 'archiveExtractSymlink',
+    requiredKeys: [
+      'archive-panel',
+      'archive-reuse-existing',
+      'archive-extract-submit',
+      'archive-status',
+    ],
+    checkedKeys: ['archive-reuse-existing'],
+    statusKey: 'archive-status',
+    statusIncludes: 'symbolic-link destination',
+    filesystem: [
+      {
+        path: `${documents}/Symlink Target/sentinel.txt`,
+        contents: 'preserve symlink target bytes\n',
+      },
+    ],
+    filesystemAbsent: [`${documents}/Symlink Target/new-file.txt`],
+    filesystemSymlinks: [
+      {
+        path: `${documents}/Link`,
+        target: '<fixture-root>/isolated-home/Documents/Symlink Target',
+      },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-parent-directory-symlink-accepted',
+    fixtureName: 'archive-extract-parent-symlink',
+    script: 'fixture:browser-archive-extract-parent-symlink-canonicalized.json',
+    platform: 'posix',
+    requiresFixtureSymlink: true,
+    fixtureSymlinkCapability: 'archiveExtractParentSymlink',
+    requiredKeys: ['archive-panel', 'archive-extract-parent', 'archive-status'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    filesystem: [
+      {
+        path: `${documents}/Alias Target/Alias/image.txt`,
+        contents: 'parent symlink canonicalization succeeds\n',
+      },
+    ],
+    filesystemSymlinks: [
+      {
+        path: `${documents}/Alias`,
+        target: '<fixture-root>/isolated-home/Documents/Alias Target',
+      },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-password-reveal',
+    fixtureName: 'archive-extract-password-reveal',
+    script: 'browser-archive-extract-password-reveal.json',
+    sensitiveValuesAbsent: ['ArchiveReveal-23$Pine'],
+    requiredKeys: [
+      'archive-panel',
+      'archive-extract-password',
+      'archive-extract-password-toggle',
+      'archive-list-password-submit',
+    ],
+    checkedKeys: ['archive-extract-password-toggle'],
+    windowSize: '1120x760',
+    boundsWithinViewport: [
+      'archive-extract-password-controls',
+      'archive-extract-password',
+      'archive-extract-password-toggle',
+    ],
+    boundsWithin: [
+      {
+        key: 'archive-extract-password',
+        container: 'archive-extract-password-controls',
+        fullyContained: true,
+      },
+      {
+        key: 'archive-extract-password-toggle',
+        container: 'archive-extract-password-controls',
+        fullyContained: true,
+      },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-password-mask',
+    fixtureName: 'archive-extract-password-mask',
+    script: 'browser-archive-extract-password-mask.json',
+    sensitiveValuesAbsent: ['ArchiveReveal-23$Pine'],
+    requiredKeys: [
+      'archive-panel',
+      'archive-extract-password',
+      'archive-extract-password-toggle',
+      'archive-list-password-submit',
+    ],
+    uncheckedKeys: ['archive-extract-password-toggle'],
+  },
+  {
+    name: 'browser-archive-extract-real-progress',
+    fixtureName: 'archive-extract-progress',
+    script: 'browser-archive-extract-real-progress.json',
+    timeoutMs: 60_000,
+    fixtureArchiveProgressBarrier: {
+      current: 500,
+      total: 2000,
+      currentName: 'member-0499.bin',
+      delayMs: 2500,
+      earlyMember: 'member-0000.bin',
+      earlyMemberBytes: 32768,
+      lateMember: 'member-1999.bin',
+    },
+    captureAtMarker: 'progress',
+    requiredKeys: ['archive-panel', 'operation-queue-panel', 'operation-queue-list'],
+    operationQueueContract: {
+      visible: true,
+      exactRows: false,
+      rows: [
+        {
+          nameIncludes: ['Extract Progress'],
+          status: 'In progress',
+          currentFileIncludes: 'member-0499.bin',
+          progressIncludes: '500 of 2000 items',
+          progressbarIncludes: '500 of 2000 items',
+        },
+      ],
+    },
+  },
+  {
+    name: 'browser-archive-extract-queue-cancel-removes-partial-destination',
+    fixtureName: 'archive-extract-progress',
+    script: 'browser-archive-extract-progress-cancel-rolls-back.json',
+    timeoutMs: 60_000,
+    fixtureArchiveProgressBarrier: {
+      current: 500,
+      total: 2000,
+      currentName: 'member-0499.bin',
+      delayMs: 2500,
+      earlyMember: 'member-0000.bin',
+      earlyMemberBytes: 32768,
+      lateMember: 'member-1999.bin',
+    },
+    requiredKeys: ['archive-status', 'operation-queue-panel', 'operation-queue-list'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Archive operation cancelled',
+    operationQueueContract: {
+      visible: true,
+      exactRows: false,
+      rows: [
+        {
+          nameIncludes: ['Extract Progress'],
+          status: 'Cancelled',
+        },
+      ],
+    },
+    filesystem: [
+      {
+        path: `${documents}/Progress.zip`,
+        minimumBytes: 1,
+        sha256: 'd514a0d2fa956c3c44c8682e1bcd2e7ef5d99894c7abba5a935736d3309865c8',
+      },
+    ],
+    filesystemAbsent: [`${documents}/Progress`],
+  },
+  {
+    name: 'browser-archive-extract-late-cancel-success-is-done',
+    fixtureName: 'archive-extract-late-cancel-success',
+    script: 'browser-archive-extract-late-cancel-success-is-done.json',
+    timeoutMs: 30_000,
+    fixtureArchiveCompletionDelayMs: 3000,
+    requiredKeys: ['operation-queue-panel', 'operation-queue-list', 'archive-status'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Extraction completed',
+    operationQueueContract: {
+      visible: true,
+      exactRows: false,
+      rows: [
+        { nameIncludes: ['Extract Race'], status: 'Done' },
+      ],
+    },
+    filesystem: [
+      { path: `${documents}/Race/race.txt`, contents: 'late cancel race success\n' },
+    ],
+  },
+  {
+    name: 'browser-archive-extract-late-cancel-success-request-is-visible',
+    fixtureName: 'archive-extract-late-cancel-success',
+    script: 'browser-archive-extract-late-cancel-success-is-done.json',
+    timeoutMs: 30_000,
+    fixtureArchiveCompletionDelayMs: 3000,
+    captureAtMarker: 'cancel-requested',
+    requiredKeys: ['operation-queue-panel', 'operation-queue-list', 'archive-status'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Cancellation requested',
+  },
+  {
+    name: 'browser-archive-extract-late-cancel-failure-stays-failed',
+    fixtureName: 'archive-extract-reuse-collision',
+    script: 'browser-archive-extract-late-cancel-failure-stays-failed.json',
+    timeoutMs: 30_000,
+    fixtureArchiveCompletionDelayMs: 3000,
+    requiredKeys: ['operation-queue-panel', 'operation-queue-list', 'archive-status'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Refusing to overwrite existing extraction path',
+    labelsInclude: [{ key: 'archive-status', includes: [conflictMemberSuffix] }],
+    operationQueueContract: {
+      visible: true,
+      exactRows: false,
+      rows: [
+        {
+          nameIncludes: ['Extract Conflict'],
+          status: 'Failed',
+          errorIncludes: 'Refusing to overwrite existing extraction path',
+        },
+      ],
+    },
+    filesystem: [
+      { path: `${documents}/Conflict/sentinel.txt`, contents: 'preserve conflict sentinel\n' },
+      { path: `${documents}/Conflict/z-collision.txt`, contents: 'preserve collision bytes\n' },
+    ],
+    filesystemAbsent: [`${documents}/Conflict/a-new.txt`],
+  },
+  {
+    name: 'browser-archive-extract-late-cancel-failure-request-is-visible',
+    fixtureName: 'archive-extract-reuse-collision',
+    script: 'browser-archive-extract-late-cancel-failure-stays-failed.json',
+    timeoutMs: 30_000,
+    fixtureArchiveCompletionDelayMs: 3000,
+    captureAtMarker: 'cancel-requested',
+    requiredKeys: ['operation-queue-panel', 'operation-queue-list', 'archive-status'],
+    statusKey: 'archive-status',
+    statusIncludes: 'Cancellation requested',
+  },
+  {
+    name: 'browser-archive-extract-hide-panel-keeps-queue-owner',
+    fixtureName: 'archive-extract-hide-panel',
+    script: 'browser-archive-extract-hide-panel-keeps-queue-owner.json',
+    timeoutMs: 30_000,
+    fixtureArchiveCompletionDelayMs: 1500,
+    requiredKeys: ['operation-queue-panel', 'operation-queue-list'],
+    absentKeys: ['archive-panel'],
+    operationQueueContract: {
+      visible: true,
+      exactRows: false,
+      rows: [{ nameIncludes: ['Extract Hidden'], status: 'Done' }],
+    },
+    filesystem: [
+      {
+        path: `${documents}/Hidden/member-000.bin`,
+        contents: 'hidden panel fixture bytes\n'.repeat(2048),
+      },
+      {
+        path: `${documents}/Hidden/member-063.bin`,
+        contents: 'hidden panel fixture bytes\n'.repeat(2048),
+      },
+    ],
   },
 ];
 

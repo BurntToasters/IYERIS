@@ -184,6 +184,11 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
   Windows snap still need interactive verification.
 - [x] Eight built-in palettes from `src/css/variables.css` and `src/css/themes.css`, with an
       appearance picker and system light/dark. Headless tests cover change and persistence.
+- [~] The isolated native custom-theme candidate adds an editor reachable from Settings and the
+  Theme palette. Six presets, eight editable colors with hex and swatches, live preview,
+  discard, save/restart and v3 custom-theme migration pass 16 focused macOS fixture cases.
+  Exact-checkout integration, theme reset behavior, and Windows/Linux and assistive-technology
+  verification remain open.
 - [x] Address bar and navigation history
 - [x] Sidebar locations and lazy folder tree. Fixtures cover collapse, expansion, and child navigation.
 - [x] Grid and list views show real directories and the synthetic benchmark, with Rune vector
@@ -209,13 +214,17 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
 ## Phase 3: file-management parity
 
 - [~] Active copy and move show per-item progress and can be cancelled. Fixture checks verify
-  rollback and preserve source and destination bytes. A multi-operation queue remains open.
+  rollback and preserve source and destination bytes. The native queue runs captured copy, move and duplicate requests in order, with per-operation cancellation, failure details and retry. The panel also tracks delete, archive and checksum jobs. Live desktop and cross-platform verification remain open.
 - [~] In-app cut, copy, paste, and conflict choices. Paste also accepts files from the system clipboard when enabled and the local clipboard is empty. Fixtures verify file bytes for copy, cut, conflicts and stale navigation. Live clipboard interoperability remains open.
 - [~] File drops move by default and copy with a modifier. Folders spring open on hover. macOS headless fixtures verify folder and pane destinations, conflicts, undo, multi-selection and outbound offers. Live Finder, Windows and Linux checks remain open. Rune lacks Linux outbound drags and Wayland file intake.
 - [x] Undo and redo for connected file actions, verified with fixture bytes in the headless app
 - [x] Basic New File creates a named empty file and reports existing destinations without
       replacing them.
-- [ ] Elevated operations
+- [~] Delete can ask for confirmation after a permission failure and call the elevated delete
+  backend. Clipboard Copy/Move still need the v3 permission-denied confirmation and elevated
+  batch retry. Duplicate Finder also needs to retry only the files whose deletion failed for
+  lack of permission. Verify decline, partial success, unchanged destination bytes on conflict,
+  and the original queue row in isolated fixtures. OS authorization remains a native platform check.
 - [~] Create ZIP, 7z and tar.gz from selected files or folders. Options include compression level,
   ZIP method, 7z dictionary and password protection for ZIP and 7z. Fixtures check extracted bytes,
   encrypted filenames, wrong passwords, output collisions and the 7z Store method. A headless UI
@@ -239,7 +248,17 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
   Dual pane supports independent selection and navigation, saved right-pane location, and cross-pane copy/move. Native host verification remains open.
 - [~] The native Home dashboard has a separate Home Folder destination, quick access,
   recents, bookmarks and drive usage. The isolated Home scenarios exercise customization,
-  restart, navigation history and stale load results. The working shell is at visual review.
+  restart, navigation history and stale load results. Quick Access cards have standard, wide,
+  narrow large-text and compact layouts. Focused macOS cases pass; the full exact-candidate
+  rerun remains pending. Sidebar Quick Access now has independent visibility/order, a fixed
+  first Home entry, v3 migration, keyboard navigation, Browse and fixture-only Trash actions.
+  Five Sidebar cases plus initial listing passed in the integrated macOS run; artifact:
+  `target/e2e/app-browser-sidebar-quick-access--artifact.json`. Windows/Linux and real host
+  folder/volume checks remain open. v3 Home pointer drag-to-reorder and draft Save/Cancel/Reset
+  customization remain open; this slice verifies button-based ordering and persistence.
+- [~] The toolbar uses Rune vector icons for navigation, search, view modes, sidebar, inspector,
+  address editing and overflow. Focused compact Home and address-submit cases cover state, bounds
+  and raster legibility. Focused macOS cases pass; the full exact-candidate rerun remains pending.
 - [~] Command palette supports keyword search, keyboard activation, rename, refresh, list/grid
   and duplicate scanning. The palette also opens the shortcuts editor and Column View.
   Delete is wired to Trash. Toggle Sidebar is available from the palette and its remappable shortcut.
@@ -247,10 +266,17 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
 - [~] Settings panel persists sort field and order, hidden entries, recent-file visibility, and
   list/grid mode. Fixtures verify unrelated settings and v3 files stay intact. Other preference
   sections remain open.
+- [~] Browser file preferences cover locally formatted Modified dates, extension visibility in List/Grid/Columns/right pane, original-name rename behavior and checkbox selection persistence. The integrated macOS build passed all 23 scenarios plus the initial listing with zero skips. The run used binary SHA-256 `9fd15019935e61473109eccae9879efe3708f30cbe3f7893812683984938dd26`. The artifact at `target/e2e/app-browser-file-preferences--artifact.json` has SHA-256 `2f99e8a97f1c84cf24ae067034899fd19c51a08c2a94044333f97b4d4a717755`. Windows and Linux verification remains open.
 - [~] The shortcuts editor saves bindings, handles conflicts, and restores defaults.
-  The theme editor remains open.
-- [ ] Folder icons
-- [ ] Tour
+- [~] The native folder-icon picker supports keyboard selection, reset, restart persistence,
+  and independent right-pane targets. The sidebar tree and breadcrumb menus show saved icons.
+  The shared macOS build passed all 16 picker and 18 navigation cases plus initial listing.
+  The narrow high-contrast macOS rerun verified a visible keyboard focus ring on both
+  selected and unselected tiles. Windows/Linux verification remains open.
+- [~] The isolated native tour passed all 15 focused macOS checks including initial listing.
+  Coverage includes completion across 12 steps and restart, keyboard skip and replay, the full
+  address-bar highlight, narrow layout, missing-target fallback and invalid-profile preservation.
+  Integrated and cross-platform verification remain open.
 - [~] Native whole-window zoom supports 50–200%, reset and remapped shortcuts. The macOS fixture covers scaling, scrolling and focus. Windows and Linux remain open.
 - [~] Trash/Recycle Bin and permanent deletion support confirmation and partial failures.
   Isolated fixtures verify file outcomes. System Trash and elevation still need native checks.
@@ -264,14 +290,17 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
 
 - [~] Native image previews display decoded pixels and natural dimensions; HEIC, AVIF, JXL, TIFF and other codecs remain open.
 - [~] Bounded read-only text and code preview, with truncation and unsupported-file states.
-  Syntax highlighting remains open.
+  Focused macOS syntax cases pass; the full exact-candidate rerun remains pending.
 - [~] Native formatted Markdown and source views support 100 KiB documents, explicit safe link activation, and watcher refresh. Raw HTML parity and uncommon URL normalization remain open.
-- [ ] PDF viewer with text layer
-- [ ] Video and audio playback on Windows, macOS and Linux
-- [ ] Quick Look
-- [ ] Hover card
+- [~] Native PDF Preview and Quick Look render bounded pages with extracted text, keyboard page/zoom controls, fit/scroll behavior, and stale-work cancellation. All 36 PDF cases plus the initial listing passed on the integrated macOS build, including horizontal scrolling on a rotated, zoomed page in the right Preview pane. The artifact is `target/e2e/app-browser-pdf--artifact.json`. Windows/Linux, the full application suite, and copying selected text into an editable field/system clipboard remain open.
+- [~] Native Preview video and Quick Look audio/video playback use opt-in autoplay, local playback controls and player teardown on target changes. The integrated main macOS E2E passed all 28 registered media cases plus initial listing, including eight decoded-frame pixel checks (artifact: `target/e2e/app-browser-media-artifact.json`; binary SHA-256 `d93cd2a098ce957d7a35265896bdb2d76485accd2c2df30e54b326a2c7f04211`). Windows/Linux native runs, physical audio output and codec/plugin coverage remain open. See the parity ledger for the scenario IDs.
+- [~] Preview and Quick Look use bounded Rune syntax spans for mapped source formats when enabled; unknown formats stay plain text and INI uses the bundled TOML lexer fallback. Focused macOS syntax cases pass; the full exact-candidate rerun remains pending. Raw HTML parity and uncommon URL normalization remain open.
+- [~] Quick Look opens from Space or the file context menu in either pane. The modal supports text, Markdown, syntax highlighting, decoded image zoom, metadata, explicit Open and keyboard dismissal with focus restoration. Focused macOS cases pass; the full exact-candidate rerun remains pending. PDF, media and live desktop handoff remain open.
+- [~] File and folder hover cards show cached listing metadata after one second of pointer hover or keyboard focus. Supported local images use a bounded asynchronous decode under the thumbnail-size preference, reuse exact-path Preview pixels, and fall back to file/folder icons. Four focused macOS thumbnail cases pass; the full exact-candidate rerun remains pending.
 - [~] Read-only archive Preview shows item counts, uncompressed size and up to 100 member paths. macOS fixtures verify contents, keyboard scrolling, refresh and preservation of source and destination bytes. Windows and Linux remain open.
-- [ ] Thumbnails generated in Rust (OS thumbnail providers where available)
+- [~] Native hover-card image thumbnails use the bounded Rune image decoder; general thumbnail
+  generation and OS thumbnail providers remain open. Four focused macOS cases pass; the full
+  exact-candidate rerun remains pending.
 
 ## Phase 5: platform and distribution
 

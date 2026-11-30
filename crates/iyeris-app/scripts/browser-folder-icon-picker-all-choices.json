@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-Project" },
+    { "t": 1.8, "type": "tap", "key": "context-change-folder-icon" },
+    { "t": 3.6, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 0.95, "type": "tap", "key": "settings-category-indexing" },
     { "t": 1.2, "type": "scroll", "key": "settings-panel-scroll", "dy": -1600, "dur": 0.4 },
     { "t": 2.0, "type": "tap", "key": "settings-indexer-enable" },
     { "t": 3.8, "type": "mark", "name": "done" }

@@ -1,6 +1,6 @@
 {
   "events": [
-    { "t": 0.8, "type": "tap", "key": "location-downloads" },
+    { "t": 0.8, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 1.8, "type": "tap", "key": "command-palette-open" },
     { "t": 2.2, "type": "type", "text": "rescan", "every": 0.03 },
     { "t": 3.0, "type": "key", "name": "Enter" },

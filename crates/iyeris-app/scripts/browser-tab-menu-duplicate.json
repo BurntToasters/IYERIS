@@ -1,10 +1,10 @@
 {
   "events": [
     { "t": 0.7, "type": "tap", "key": "tab-new" },
-    { "t": 1.1, "type": "tap", "key": "location-downloads" },
+    { "t": 1.1, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 1.8, "type": "tap", "key": "entry-download.txt" },
     { "t": 2.3, "type": "tap", "key": "tab-new" },
-    { "t": 2.7, "type": "tap", "key": "location-desktop" },
+    { "t": 2.7, "type": "tap", "key": "sidebar-quick-access-desktop" },
     { "t": 3.7, "type": "secondary-click", "key": "tab-3" },
     { "t": 4.0, "type": "tap", "key": "tab-menu-duplicate" },
     { "t": 4.7, "type": "mark", "name": "done" }

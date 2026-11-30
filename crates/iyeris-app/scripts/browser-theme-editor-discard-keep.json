@@ -1,0 +1,39 @@
+{
+  "events": [
+    {
+      "t": 0.45,
+      "type": "tap",
+      "key": "file-more-actions"
+    },
+    {
+      "t": 0.75,
+      "type": "tap",
+      "key": "theme-picker"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "theme-editor-open"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "theme-editor-preset-sunset"
+    },
+    {
+      "t": 2.2,
+      "type": "tap",
+      "key": "theme-editor-cancel"
+    },
+    {
+      "t": 2.8,
+      "type": "tap",
+      "key": "theme-editor-keep-editing"
+    },
+    {
+      "t": 4,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "scroll",
+      "key": "file-list-viewport",
+      "dy": -5000,
+      "dur": 0.4
+    },
+    {
+      "t": 1.8,
+      "type": "move",
+      "key": "entry-z-hover-card-edge.txt"
+    },
+    {
+      "t": 3.1,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

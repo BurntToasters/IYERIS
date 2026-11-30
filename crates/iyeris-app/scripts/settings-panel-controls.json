@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 1.0, "type": "tap", "key": "settings-open" },
+    { "t": 1.38, "type": "tap", "key": "settings-category-view" },
     { "t": 1.5, "type": "tap", "key": "settings-sort-size" },
     { "t": 1.9, "type": "tap", "key": "settings-order-desc" },
     { "t": 2.3, "type": "tap", "key": "settings-hidden-toggle" },

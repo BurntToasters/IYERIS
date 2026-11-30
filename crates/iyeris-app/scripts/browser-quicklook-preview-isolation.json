@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "t": 0.8,
+      "type": "secondary-click",
+      "key": "entry-readme.txt"
+    },
+    {
+      "t": 1.2,
+      "type": "tap",
+      "key": "context-preview"
+    },
+    {
+      "t": 3.5,
+      "type": "key",
+      "name": " "
+    },
+    {
+      "t": 4.2,
+      "type": "key",
+      "name": " "
+    },
+    {
+      "t": 6.0,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

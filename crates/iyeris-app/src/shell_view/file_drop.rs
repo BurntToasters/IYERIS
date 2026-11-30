@@ -20,16 +20,27 @@ use rune::{El, Tx};
 use crate::shell::BrowserState;
 use crate::shell_file_drop::FileDropTarget;
 
-pub(crate) fn drag_source(element: El, pane: ActivePane, item_path: String) -> El {
+pub(crate) fn drag_source(
+    element: El,
+    pane: ActivePane,
+    item_path: String,
+    hover_anchor_key: String,
+) -> El {
     let offer_path = item_path.clone();
+    let drag_path = item_path.clone();
+    let drag_anchor_key = hover_anchor_key.clone();
     element
         .drag_out(move |state: &BrowserState| state.file_drop_drag_item(pane, &item_path))
         .on_drag_start(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.hover_card_drag_started(pane, &drag_path, &drag_anchor_key);
             if tx.tracing() && state.file_drop_fixture_trace_enabled() {
                 let paths = state.file_drop_drag_paths(pane, &offer_path);
                 let paths = serde_json::to_string(&paths).unwrap_or_else(|_| "[]".to_owned());
                 tx.trace_event(format!("iyeris-drag-offer:{paths}"));
             }
+        })
+        .on_drag_end(|state: &mut BrowserState, _, _tx: &mut Tx| {
+            state.hover_card_drag_ended();
         })
 }
 

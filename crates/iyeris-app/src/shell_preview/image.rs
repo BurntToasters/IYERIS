@@ -78,9 +78,12 @@ impl ImagePreview {
     }
 }
 
-pub(crate) async fn read_image_bytes(file_path: String) -> Result<Vec<u8>, CoreError> {
-    let data_url =
-        file_operations::get_file_data_url(file_path, Some(MAX_IMAGE_PREVIEW_BYTES)).await?;
+pub(crate) async fn read_image_bytes(
+    file_path: String,
+    max_preview_bytes: u64,
+) -> Result<Vec<u8>, CoreError> {
+    let max_preview_bytes = max_preview_bytes.min(MAX_IMAGE_PREVIEW_BYTES);
+    let data_url = file_operations::get_file_data_url(file_path, Some(max_preview_bytes)).await?;
     let (header, encoded) = data_url
         .split_once(',')
         .ok_or_else(|| CoreError::Message("Image data URL is malformed".into()))?;
@@ -92,10 +95,11 @@ pub(crate) async fn read_image_bytes(file_path: String) -> Result<Vec<u8>, CoreE
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(encoded)
         .map_err(|error| CoreError::Message(format!("Image data could not be decoded: {error}")))?;
-    if bytes.len() as u64 > MAX_IMAGE_PREVIEW_BYTES {
-        return Err(CoreError::Message(
-            "Image file exceeds the 50 MiB preview limit".into(),
-        ));
+    if bytes.len() as u64 > max_preview_bytes {
+        return Err(CoreError::Message(format!(
+            "Image file exceeds the {} MiB preview limit",
+            max_preview_bytes / (1024 * 1024)
+        )));
     }
     preflight_image(&bytes).map_err(CoreError::Message)?;
     Ok(bytes)

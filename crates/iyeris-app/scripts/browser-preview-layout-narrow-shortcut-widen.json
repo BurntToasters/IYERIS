@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 2.4, "type": "resize", "dw": 480, "dh": 300, "dur": 0.4 },
+    { "t": 3.2, "type": "tap", "key": "file-more-actions" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

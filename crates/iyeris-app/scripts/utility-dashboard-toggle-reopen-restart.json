@@ -1,6 +1,7 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.68, "type": "tap", "key": "settings-category-view" },
     { "t": 1.8, "type": "tap", "key": "settings-utility-dashboard-toggle" },
     { "t": 2.8, "type": "tap", "key": "settings-close" },
     { "t": 3.8, "type": "tap", "key": "utility-dashboard-toggle" },

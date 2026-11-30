@@ -23,6 +23,7 @@
 //!   cleanup until blocking work finishes.
 
 mod file_scroll;
+mod localization;
 
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -38,8 +39,8 @@ use iyeris_core::file_operations;
 use iyeris_core::recovery::RecoveryRecord;
 use iyeris_core::seams::{EventSink, FixedPathProvider, NullSink, PathProvider, StdPathProvider};
 use iyeris_core::settings_v4::{
-    self, ActivePane, HomeSettings, ListColumnWidths, SavedSearch, Settings, SortBy, SortOrder,
-    Tab, TabState, Theme, UiDensity, ViewMode,
+    self, ActivePane, FileConflictBehavior, HomeSettings, ListColumnWidths, SavedSearch, Settings,
+    SortBy, SortOrder, Tab, TabState, Theme, UiDensity, ViewMode,
 };
 use iyeris_core::undo::UndoRedoState;
 use iyeris_core::watcher::WatcherState;
@@ -50,16 +51,19 @@ use rune::{
 };
 
 use crate::shell_actions::{CopyTextStatusContext, FileAction, TextCopyKind};
-use crate::shell_archive::ArchiveUiState;
+use crate::shell_archive::{ArchiveJobKind, ArchiveUiState};
 use crate::shell_batch_rename::{BatchRenameState, MAX_BATCH_RENAME_ITEMS};
 use crate::shell_columns::{self, RightAction};
 use crate::shell_command_palette;
 use crate::shell_delete::{self, DeleteBackend, DeleteState, FixtureDeleteConfig};
+use crate::shell_desktop;
 use crate::shell_dual_pane::{self, DualPaneState};
 use crate::shell_duplicates::{DuplicateFinderState, DuplicateTrashBackend};
 use crate::shell_file_drop::{self, FileDropMode, FileDropRequest, FileDropState, FileDropTarget};
 use crate::shell_git_status::{GitStatusSettings, GitStatusState};
 use crate::shell_home;
+use crate::shell_hover_card::HoverCardState;
+pub(crate) use crate::shell_hover_card::{HoverCardImageRequest, HoverCardScope, HoverCardTarget};
 use crate::shell_inbound_clipboard;
 use crate::shell_indexer;
 use crate::shell_inspector_checksum::{InspectorChecksumScope, InspectorChecksumState};
@@ -74,14 +78,21 @@ use crate::shell_permissions::{
 };
 use crate::shell_preview::{self, PreviewState};
 use crate::shell_properties::{PropertiesOwner, PropertiesState};
+use crate::shell_quicklook::{
+    QuickLookContext, QuickLookFileMetadata, QuickLookOrigin, QuickLookState,
+};
 use crate::shell_recovery::{self, RecoveryCommand, RecoveryResponse};
 use crate::shell_search::{self, SearchContext, SearchState};
+use crate::shell_settings;
 use crate::shell_shortcuts;
+use crate::shell_tour;
 use crate::shell_transfer::destination::{DestinationPicker, TransferMode};
 use crate::shell_transfer::{TransferProgress, TransferProgressGate, TransferProgressSink};
 use crate::shell_utility::{self, UtilityDashboardState};
 use crate::shell_view;
-use crate::shell_watch::{WatchEvent, WatchEventKind, WatchKey, WindowEventSink};
+use crate::shell_watch::{
+    PreviewFileEventSink, WatchEvent, WatchEventKind, WatchKey, WindowEventSink,
+};
 use crate::shell_windows::{self, NativeWindowFixture, ProfileWrites};
 use crate::shell_zoom;
 
@@ -97,6 +108,32 @@ pub(crate) const MAX_RECENT_FILES: usize = 200;
 const WATCH_REFRESH_SETTLE: Duration = Duration::from_millis(180);
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 const TITLEBAR_HEIGHT: f32 = 34.0;
+
+pub(crate) fn display_file_name(name: &str, is_directory: bool, show_extensions: bool) -> String {
+    if show_extensions || is_directory {
+        return name.to_owned();
+    }
+    match name.rfind('.') {
+        Some(index) if index > 0 => name[..index].to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+pub(crate) fn format_local_short_date(milliseconds: f64) -> String {
+    localization::format_short_date(milliseconds)
+}
+
+pub(crate) fn format_local_detailed_date(milliseconds: f64) -> String {
+    localization::format_default_datetime(milliseconds)
+}
+
+pub(crate) fn format_local_properties_date(milliseconds: f64) -> String {
+    localization::format_properties_datetime(milliseconds)
+}
+
+pub(crate) fn format_local_date_only(milliseconds: f64) -> String {
+    localization::format_date_only(milliseconds)
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ListColumn {
@@ -188,10 +225,12 @@ pub struct ShellConfig {
     fixture_clipboard_only: bool,
     fixture_inbound_clipboard: Result<Option<ClipboardContent>, String>,
     fixture_inbound_clipboard_delay_ms: u64,
+    tour_prompt_eligible: Arc<AtomicBool>,
     fixture_copy_delay: bool,
     fixture_git_delay_ms: u64,
     fixture_git_root: Option<PathBuf>,
     fixture_native_action_error: Option<String>,
+    tour_fixture: bool,
     fixture_home_drives: bool,
     fixture_home_delay: bool,
     fixture_dual_delay: bool,
@@ -250,7 +289,6 @@ struct ListingCompletion {
     generation: u64,
     tab_id: String,
     path: String,
-    watcher_refresh: bool,
     result: Result<Vec<FileItem>, CoreError>,
 }
 
@@ -268,11 +306,40 @@ struct HomeDashboardCompletion {
     result: shell_home::HomeDashboard,
 }
 
+struct SidebarDrivesCompletion {
+    generation: u64,
+    result: Result<Vec<shell_home::HomeDriveItem>, String>,
+}
+
 struct SidebarListingCompletion {
     request_id: u64,
     node_key: String,
     path: String,
     result: Result<Vec<FileItem>, CoreError>,
+}
+
+struct BreadcrumbListingCompletion {
+    request_id: u64,
+    path: String,
+    result: Result<Vec<FileItem>, CoreError>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BreadcrumbMenuKind {
+    Ancestors,
+    Children,
+}
+
+#[derive(Default)]
+pub(crate) struct BreadcrumbMenuState {
+    pub(crate) kind: Option<BreadcrumbMenuKind>,
+    pub(crate) anchor_path: Option<String>,
+    pub(crate) anchor_key: Option<String>,
+    pub(crate) items: Vec<FileItem>,
+    pub(crate) loading: bool,
+    pub(crate) error: Option<String>,
+    request_id: u64,
+    operation_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -281,6 +348,8 @@ pub(crate) struct SidebarTreeNode {
     pub(crate) path: String,
     pub(crate) label: String,
     pub(crate) depth: usize,
+    pub(crate) is_broken_symlink: bool,
+    pub(crate) is_app_bundle: bool,
     pub(crate) expanded: bool,
     pub(crate) loading: bool,
     pub(crate) loaded: bool,
@@ -334,6 +403,56 @@ pub(crate) enum NameAction {
     CreateFolder { parent: String },
     CreateFile { parent: String },
     Rename { path: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DefaultCreateKind {
+    File,
+    Folder,
+}
+
+#[derive(Clone, Debug)]
+struct PendingDefaultCreate {
+    parent: String,
+    pane: ActivePane,
+    tab_id: String,
+    kind: DefaultCreateKind,
+    candidate: u32,
+}
+
+impl PendingDefaultCreate {
+    fn name(&self) -> String {
+        match (self.kind, self.candidate) {
+            (DefaultCreateKind::File, 1) => "File.txt".into(),
+            (DefaultCreateKind::File, candidate) => format!("File ({candidate}).txt"),
+            (DefaultCreateKind::Folder, 1) => "New Folder".into(),
+            (DefaultCreateKind::Folder, candidate) => format!("New Folder ({candidate})"),
+        }
+    }
+
+    fn action(&self) -> FileAction {
+        let name = self.name();
+        match self.kind {
+            DefaultCreateKind::File => FileAction::CreateFile {
+                parent: self.parent.clone(),
+                name,
+            },
+            DefaultCreateKind::Folder => FileAction::CreateFolder {
+                parent: self.parent.clone(),
+                name,
+            },
+        }
+    }
+
+    fn matches_action(&self, action: &FileAction) -> bool {
+        match (self.kind, action) {
+            (DefaultCreateKind::File, FileAction::CreateFile { parent, name })
+            | (DefaultCreateKind::Folder, FileAction::CreateFolder { parent, name }) => {
+                parent == &self.parent && name == &self.name()
+            }
+            _ => false,
+        }
+    }
 }
 
 pub(crate) struct CommandPaletteState {
@@ -553,13 +672,21 @@ pub struct BrowserState {
     window_focused: bool,
     pub(crate) settings_baseline: Settings,
     pub(crate) home_settings_baseline: HomeSettings,
+    pub(crate) native_menu_enabled_at_start: bool,
+    pub(crate) desktop_menu_open: Option<crate::shell_desktop::DesktopMenu>,
+    pub(crate) desktop_menu_text_focus: Option<String>,
     pub(crate) profile_writes: Arc<ProfileWrites>,
     column_root: Option<String>,
     pub(crate) settings: Settings,
     pub(crate) home_settings: HomeSettings,
+    pub(crate) settings_ui: shell_settings::SettingsUiState,
     pub(crate) zoom: shell_zoom::ZoomState,
     pub(crate) home_dashboard: shell_home::HomeDashboard,
+    pub(crate) tour: shell_tour::TourState,
+    pub(crate) home_settings_draft: HomeSettings,
     pub(crate) home_customize_open: bool,
+    pub(crate) home_customize_discard_open: bool,
+    pub(crate) home_customize_error: Option<String>,
     home_folder: String,
     home_locations: Vec<SidebarLocation>,
     pub(crate) fixture_clipboard_only: bool,
@@ -576,11 +703,17 @@ pub struct BrowserState {
     pub(crate) delete_backend: DeleteBackend,
     fixture_delete_root: Option<PathBuf>,
     pub(crate) theme_picker_open: bool,
+    pub(crate) theme_editor: crate::shell_theme_editor::ThemeEditorState,
+    pub(crate) folder_icon_picker: crate::shell_folder_icon_picker::FolderIconPickerState,
+    pub(crate) breadcrumb_menu: BreadcrumbMenuState,
     pub(crate) action_overflow_open: bool,
     pub(crate) settings_panel_open: bool,
     pub(crate) shortcuts_editor: shell_shortcuts::editor::EditorState,
     pub(crate) sidebar_collapsed: bool,
     pub(crate) inspector_open: bool,
+    pub(crate) sidebar_width_draft: Option<f32>,
+    pub(crate) preview_panel_width_draft: Option<f32>,
+    pub(crate) inspector_width_draft: Option<f32>,
     pub(crate) command_palette: CommandPaletteState,
     pub(crate) search: SearchState,
     pub(crate) indexer: shell_indexer::IndexerState,
@@ -593,14 +726,27 @@ pub struct BrowserState {
     pub(crate) permission_editor: PermissionEditorState,
     pub(crate) properties: PropertiesState,
     pub(crate) preview: PreviewState,
+    pub(crate) quicklook: QuickLookState,
+    pub(crate) hover_card: HoverCardState,
     file_drop: FileDropState,
     pub(crate) address: TextEdit,
     pub current_path: String,
     pub(crate) sidebar_roots: Vec<String>,
     pub(crate) sidebar_tree: HashMap<String, SidebarTreeNode>,
+    sidebar_collapsed_sections: HashSet<String>,
+    pub(crate) sidebar_drives: Vec<shell_home::HomeDriveItem>,
+    pub(crate) sidebar_drives_error: Option<String>,
+    sidebar_drives_loaded: bool,
+    pub(crate) sidebar_drives_loading: bool,
+    sidebar_drives_generation: u64,
+    sidebar_drives_sender: mpsc::Sender<SidebarDrivesCompletion>,
+    sidebar_drives_receiver: mpsc::Receiver<SidebarDrivesCompletion>,
     sidebar_generation: u64,
     sidebar_sender: mpsc::Sender<SidebarListingCompletion>,
     sidebar_receiver: mpsc::Receiver<SidebarListingCompletion>,
+    breadcrumb_generation: u64,
+    breadcrumb_sender: mpsc::Sender<BreadcrumbListingCompletion>,
+    breadcrumb_receiver: mpsc::Receiver<BreadcrumbListingCompletion>,
     pub items: Vec<FileItem>,
     pub loading: bool,
     pub listing_error: Option<String>,
@@ -627,6 +773,7 @@ pub struct BrowserState {
     home_sender: mpsc::Sender<HomeDashboardCompletion>,
     home_receiver: mpsc::Receiver<HomeDashboardCompletion>,
     pub(crate) waker: Option<Waker>,
+    pub(crate) skip_link_keyboard_focused: bool,
     pub(crate) list_version: u64,
     list_column_preview: Option<(ListColumn, f32)>,
     pub(crate) grid_columns: Cell<usize>,
@@ -636,6 +783,7 @@ pub struct BrowserState {
     column_operations: HashSet<String>,
     pub(crate) name_input: TextEdit,
     pub(crate) name_action: Option<NameAction>,
+    pending_default_create: Option<PendingDefaultCreate>,
     pub(crate) batch_rename: Option<BatchRenameState>,
     pub(crate) clipboard: Option<ClipboardContent>,
     inbound_clipboard_sender: mpsc::Sender<InboundClipboardCompletion>,
@@ -646,6 +794,8 @@ pub struct BrowserState {
     pub(crate) action_status: Option<String>,
     pub(crate) operation_queue: OperationQueueState,
     archive_queue_id: Option<String>,
+    archive_queue_operation_id: Option<String>,
+    duplicate_trash_queue_id: Option<String>,
     properties_checksum_queue_id: Option<String>,
     properties_checksum_operation_id: Option<String>,
     inspector_checksum_queue_id: Option<String>,
@@ -693,6 +843,17 @@ pub struct BrowserState {
     watch_registered: bool,
     watch_refresh_due: Option<Instant>,
     watch_error: Option<String>,
+    right_preview_watch_sender: mpsc::Sender<WatchEvent>,
+    right_preview_watch_receiver: mpsc::Receiver<WatchEvent>,
+    right_preview_watch_key: Option<WatchKey>,
+    right_preview_watch_target: Option<String>,
+    right_preview_watch_generation: u64,
+    right_preview_watcher_registered: bool,
+    right_preview_refresh_due: Option<Instant>,
+    #[cfg(target_os = "macos")]
+    right_preview_watch_path: Option<String>,
+    #[cfg(target_os = "macos")]
+    right_preview_watch_needs_rearm: bool,
     #[cfg(target_os = "macos")]
     preview_watch_path: Option<String>,
     #[cfg(target_os = "macos")]
@@ -730,10 +891,15 @@ impl BrowserState {
         let native_window_fixture = config.native_window_fixture.clone();
         let settings_baseline = config.settings.clone();
         let home_settings_baseline = config.home_settings.clone();
+        let home_settings_draft = config.home_settings.clone();
         let profile_writes = config.profile_writes.clone();
         let fixture_clipboard_only = config.fixture_clipboard_only;
         let fixture_inbound_clipboard = config.fixture_inbound_clipboard.clone();
         let fixture_inbound_clipboard_delay_ms = config.fixture_inbound_clipboard_delay_ms;
+        let tour_prompt_eligible = config
+            .tour_prompt_eligible
+            .swap(false, AtomicOrdering::AcqRel)
+            && config.tour_fixture;
         let fixture_copy_delay = config.fixture_copy_delay;
         let fixture_git_delay_ms = config.fixture_git_delay_ms;
         let fixture_git_root = config.fixture_git_root.clone();
@@ -747,23 +913,45 @@ impl BrowserState {
         let open_with = OpenWithState::new(config.open_with_backend.clone());
         let home_locations = config.locations.clone();
         let mut settings = config.settings.clone();
+        let native_menu_enabled_at_start = settings.native_menu_enabled;
         let default_checksum_algorithm = settings.default_checksum_algorithm;
         let fallback_path = if settings.startup_path.trim().is_empty() {
             config.startup_path
         } else {
             settings.startup_path.clone()
         };
-        let (tabs, active_tab_id, next_tab_id) = initial_tabs(&settings, fallback_path);
+        let tabs_enabled = settings.enable_tabs;
+        let (tabs, active_tab_id, next_tab_id) = initial_tabs(&settings, fallback_path.clone());
         let active = tabs
             .iter()
             .find(|tab| tab.id == active_tab_id)
             .expect("initial tab state always includes an active tab");
-        let startup_path = active.path.clone();
-        let history = active.history.clone();
-        let history_index = active.history_index;
-        let initial_tab_scroll_reveal = active_tab_id.clone();
-        let selected_paths = active.selected_paths.clone();
-        let selected_path = active.selected_path.clone();
+        let startup_path = if tabs_enabled {
+            active.path.clone()
+        } else {
+            fallback_path
+        };
+        let history = if tabs_enabled {
+            active.history.clone()
+        } else {
+            vec![startup_path.clone()]
+        };
+        let history_index = if tabs_enabled {
+            active.history_index
+        } else {
+            0
+        };
+        let initial_tab_scroll_reveal = tabs_enabled.then(|| active_tab_id.clone());
+        let selected_paths = if tabs_enabled {
+            active.selected_paths.clone()
+        } else {
+            Vec::new()
+        };
+        let selected_path = if tabs_enabled {
+            active.selected_path.clone()
+        } else {
+            None
+        };
         let selection_anchor = selected_path.clone();
         let selection_focus_path = selected_path.clone();
         let dual_pane_fallback = if shell_home::is_home_path(&startup_path) {
@@ -784,13 +972,16 @@ impl BrowserState {
         let dual_pane = DualPaneState::new(dual_pane_path, active_tab_id.clone());
         let (sender, receiver) = mpsc::channel();
         let (home_sender, home_receiver) = mpsc::channel();
+        let (sidebar_drives_sender, sidebar_drives_receiver) = mpsc::channel();
         let (sidebar_sender, sidebar_receiver) = mpsc::channel();
+        let (breadcrumb_sender, breadcrumb_receiver) = mpsc::channel();
         let (action_sender, action_receiver) = mpsc::channel();
         let (inbound_clipboard_sender, inbound_clipboard_receiver) = mpsc::channel();
         let (recovery_sender, recovery_receiver) = mpsc::channel();
         let (transfer_progress_sender, transfer_progress_receiver) = mpsc::channel();
         let (column_sender, column_receiver) = mpsc::channel();
         let (watch_sender, watch_receiver) = mpsc::channel();
+        let (right_preview_watch_sender, right_preview_watch_receiver) = mpsc::channel();
         let mut sidebar_roots = Vec::with_capacity(config.locations.len());
         let mut sidebar_tree = HashMap::with_capacity(config.locations.len());
         for location in &config.locations {
@@ -802,6 +993,8 @@ impl BrowserState {
                     path: location.path.clone(),
                     label: location.label.clone(),
                     depth: 0,
+                    is_broken_symlink: false,
+                    is_app_bundle: false,
                     expanded: false,
                     loading: false,
                     loaded: shell_home::is_home_path(&location.path),
@@ -821,13 +1014,21 @@ impl BrowserState {
             window_focused: false,
             settings_baseline,
             home_settings_baseline,
+            native_menu_enabled_at_start,
+            desktop_menu_open: None,
+            desktop_menu_text_focus: None,
             profile_writes,
             column_root: config.column_root,
             settings,
             home_settings: config.home_settings,
+            settings_ui: shell_settings::SettingsUiState::default(),
             zoom: shell_zoom::ZoomState::default(),
             home_dashboard: shell_home::HomeDashboard::default(),
+            tour: shell_tour::TourState::new(tour_prompt_eligible),
+            home_settings_draft,
             home_customize_open: false,
+            home_customize_discard_open: false,
+            home_customize_error: None,
             home_folder: config.home_folder,
             home_locations,
             fixture_clipboard_only,
@@ -844,11 +1045,17 @@ impl BrowserState {
             delete_backend,
             fixture_delete_root,
             theme_picker_open: false,
+            theme_editor: crate::shell_theme_editor::ThemeEditorState::new(),
+            folder_icon_picker: crate::shell_folder_icon_picker::FolderIconPickerState::default(),
+            breadcrumb_menu: BreadcrumbMenuState::default(),
             action_overflow_open: false,
             settings_panel_open: false,
             shortcuts_editor: shell_shortcuts::editor::EditorState::default(),
             sidebar_collapsed: false,
             inspector_open: false,
+            sidebar_width_draft: None,
+            preview_panel_width_draft: None,
+            inspector_width_draft: None,
             command_palette: CommandPaletteState::new(),
             search: SearchState::new(),
             indexer: shell_indexer::IndexerState::new(),
@@ -864,14 +1071,27 @@ impl BrowserState {
             permission_editor: PermissionEditorState::default(),
             properties: PropertiesState::new(fixture_clipboard_only),
             preview: PreviewState::new(),
+            quicklook: QuickLookState::new(),
+            hover_card: HoverCardState::default(),
             file_drop: FileDropState::new(),
             address: TextEdit::new(startup_path.clone()),
             current_path: startup_path,
             sidebar_roots,
             sidebar_tree,
+            sidebar_collapsed_sections: HashSet::from(["recents".to_owned(), "drives".to_owned()]),
+            sidebar_drives: Vec::new(),
+            sidebar_drives_error: None,
+            sidebar_drives_loaded: false,
+            sidebar_drives_loading: false,
+            sidebar_drives_generation: 0,
+            sidebar_drives_sender,
+            sidebar_drives_receiver,
             sidebar_generation: 0,
             sidebar_sender,
             sidebar_receiver,
+            breadcrumb_generation: 0,
+            breadcrumb_sender,
+            breadcrumb_receiver,
             items: Vec::new(),
             loading: false,
             listing_error: None,
@@ -898,6 +1118,7 @@ impl BrowserState {
             home_sender,
             home_receiver,
             waker: None,
+            skip_link_keyboard_focused: false,
             list_version: 0,
             list_column_preview: None,
             grid_columns: Cell::new(0),
@@ -907,6 +1128,7 @@ impl BrowserState {
             column_operations: HashSet::new(),
             name_input: TextEdit::new(""),
             name_action: None,
+            pending_default_create: None,
             batch_rename: None,
             clipboard: None,
             inbound_clipboard_sender,
@@ -917,6 +1139,8 @@ impl BrowserState {
             action_status: None,
             operation_queue: OperationQueueState::default(),
             archive_queue_id: None,
+            archive_queue_operation_id: None,
+            duplicate_trash_queue_id: None,
             properties_checksum_queue_id: None,
             properties_checksum_operation_id: None,
             inspector_checksum_queue_id: None,
@@ -948,6 +1172,17 @@ impl BrowserState {
             watch_registered: false,
             watch_refresh_due: None,
             watch_error: None,
+            right_preview_watch_sender,
+            right_preview_watch_receiver,
+            right_preview_watch_key: None,
+            right_preview_watch_target: None,
+            right_preview_watch_generation: 0,
+            right_preview_watcher_registered: false,
+            right_preview_refresh_due: None,
+            #[cfg(target_os = "macos")]
+            right_preview_watch_path: None,
+            #[cfg(target_os = "macos")]
+            right_preview_watch_needs_rearm: false,
             #[cfg(target_os = "macos")]
             preview_watch_path: None,
             #[cfg(target_os = "macos")]
@@ -961,7 +1196,7 @@ impl BrowserState {
             recovery_sender,
             recovery_receiver,
             reveal: None,
-            tab_scroll_reveal: Some(initial_tab_scroll_reveal),
+            tab_scroll_reveal: initial_tab_scroll_reveal,
             selection_anchor,
             selection_focus_path,
             selection_persist_at: None,
@@ -994,6 +1229,9 @@ impl BrowserState {
     }
 
     fn active_tab_scroll_position(&self) -> f64 {
+        if !self.settings.enable_tabs {
+            return 0.0;
+        }
         self.tabs
             .iter()
             .find(|tab| tab.id == self.active_tab_id)
@@ -1001,6 +1239,9 @@ impl BrowserState {
     }
 
     fn set_active_tab_scroll_position(&mut self, position: f64) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         let position = valid_scroll_position(position);
         if let Some(tab) = self
             .tabs
@@ -1148,7 +1389,9 @@ impl BrowserState {
 
     fn poll_file_scroll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = false;
-        if let Some(observation) = self.file_scroll.latest()
+        let editing_home_customization = self.home_customize_open && self.is_home();
+        if !editing_home_customization
+            && let Some(observation) = self.file_scroll.latest()
             && self.scroll_observation_is_current(observation)
         {
             let pending_for_active_tab =
@@ -1166,7 +1409,7 @@ impl BrowserState {
                     self.pending_scroll_restore = None;
                     changed = true;
                 }
-            } else {
+            } else if observation.hand_scrolled {
                 let position = valid_scroll_position(f64::from(observation.position.offset[1]));
                 let old_position = self.active_tab_scroll_position();
                 if (position - old_position).abs() > 0.5 {
@@ -1179,7 +1422,9 @@ impl BrowserState {
         if let Some(due) = self.scroll_save_due {
             if now >= due {
                 self.scroll_save_due = None;
-                self.persist_settings();
+                if !editing_home_customization {
+                    self.persist_settings();
+                }
                 changed = true;
             } else {
                 tx.wake_at(due);
@@ -1191,6 +1436,7 @@ impl BrowserState {
 
     fn sync_directory_watcher(&mut self) {
         if self.is_home() {
+            self.release_right_preview_watcher();
             if self.watch_key.is_some() || self.watch_registered {
                 self.watch_generation = self.watch_generation.wrapping_add(1);
                 if self.watch_registered
@@ -1268,13 +1514,246 @@ impl BrowserState {
         }
     }
 
+    fn right_preview_watcher_registry_key(&self) -> String {
+        format!("{}::right-preview", self.window_key)
+    }
+
+    fn right_preview_watch_target(&self) -> Option<(WatchKey, String)> {
+        let right_selection = self.pane_selection(ActivePane::Right);
+        if !self.preview.open
+            || self.preview.empty_selection
+            || self.preview.kind.is_none()
+            || !self.settings.dual_pane_enabled
+            || self.settings.active_pane != ActivePane::Right
+            || self.preview.owner_pane() != ActivePane::Right
+            || self.preview.owner_path() == self.current_path
+            || self.preview.owner_path() != self.dual_pane.path
+            || self.preview.file_path.is_empty()
+            || right_selection.len() != 1
+            || right_selection.first().map(String::as_str) != Some(self.preview.file_path.as_str())
+            || Path::new(&self.preview.file_path).parent()
+                != Some(Path::new(self.preview.owner_path()))
+        {
+            return None;
+        }
+        Some((
+            WatchKey {
+                path: self.preview.owner_path().to_owned(),
+                tab_id: self.active_tab_id.clone(),
+            },
+            self.preview.file_path.clone(),
+        ))
+    }
+
+    fn sync_right_preview_watcher(&mut self) -> bool {
+        let desired = self.right_preview_watch_target();
+        let desired_key = desired.as_ref().map(|(key, _)| key.clone());
+        let desired_target = desired.as_ref().map(|(_, path)| path.clone());
+        if desired_key != self.right_preview_watch_key
+            || desired_target != self.right_preview_watch_target
+        {
+            self.release_right_preview_watcher();
+            let Some((key, target_path)) = desired else {
+                return true;
+            };
+            self.right_preview_watch_generation =
+                self.right_preview_watch_generation.wrapping_add(1);
+            self.right_preview_watch_key = Some(key.clone());
+            self.right_preview_watch_target = Some(target_path.clone());
+            let Some(lifecycle) = self.lifecycle.clone() else {
+                return true;
+            };
+            let sink: Arc<dyn EventSink> = Arc::new(PreviewFileEventSink::new(
+                key.clone(),
+                target_path,
+                self.right_preview_watch_generation,
+                self.right_preview_watch_sender.clone(),
+                self.waker.clone(),
+            ));
+            match iyeris_core::watcher::watch_directory(
+                key.path.clone(),
+                self.right_preview_watcher_registry_key(),
+                &lifecycle.watchers,
+                sink,
+            ) {
+                Ok(()) => self.right_preview_watcher_registered = true,
+                Err(error) => {
+                    let _ = iyeris_core::watcher::unwatch_directory(
+                        self.right_preview_watcher_registry_key(),
+                        &lifecycle.watchers,
+                    );
+                    eprintln!("[Watcher] right-pane Preview watch unavailable: {error}");
+                    return true;
+                }
+            }
+            #[cfg(target_os = "macos")]
+            {
+                self.right_preview_watch_path = None;
+                self.right_preview_watch_needs_rearm = false;
+                if self.preview.file_watch_ready() {
+                    let target_path = self.preview.file_path.clone();
+                    self.attach_right_preview_file_watch(&key, &target_path);
+                }
+            }
+            return true;
+        }
+
+        if !self.right_preview_watcher_registered {
+            return false;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let Some(key) = self.right_preview_watch_key.clone() else {
+                return false;
+            };
+            let target_path = self.preview.file_path.clone();
+            if self.preview.file_watch_ready()
+                && (self.right_preview_watch_needs_rearm
+                    || self.right_preview_watch_path.as_deref() != Some(target_path.as_str()))
+            {
+                self.attach_right_preview_file_watch(&key, &target_path);
+                self.right_preview_watch_needs_rearm = false;
+                return true;
+            }
+        }
+        false
+    }
+
+    #[cfg(target_os = "macos")]
+    fn attach_right_preview_file_watch(&mut self, key: &WatchKey, target_path: &str) {
+        let Some(lifecycle) = self.lifecycle.clone() else {
+            return;
+        };
+        if let Err(error) = iyeris_core::watcher::watch_preview_file(
+            key.path.clone(),
+            target_path.to_owned(),
+            self.right_preview_watcher_registry_key(),
+            &lifecycle.watchers,
+        ) {
+            eprintln!("[Watcher] right-pane Preview file watch unavailable: {error}");
+        }
+        self.right_preview_watch_path = Some(target_path.to_owned());
+    }
+
+    fn release_right_preview_watcher(&mut self) -> bool {
+        let had_state = self.right_preview_watch_key.is_some()
+            || self.right_preview_watch_target.is_some()
+            || self.right_preview_watcher_registered
+            || self.right_preview_refresh_due.is_some();
+        self.right_preview_watch_generation = self.right_preview_watch_generation.wrapping_add(1);
+        self.right_preview_refresh_due = None;
+        if let Some(lifecycle) = self.lifecycle.clone() {
+            #[cfg(target_os = "macos")]
+            if self.right_preview_watcher_registered
+                && let Err(error) = iyeris_core::watcher::unwatch_preview_file(
+                    self.right_preview_watcher_registry_key(),
+                    &lifecycle.watchers,
+                )
+            {
+                eprintln!("[Watcher] right-pane Preview file watch cleanup failed: {error}");
+            }
+            if self.right_preview_watcher_registered {
+                let _ = iyeris_core::watcher::unwatch_directory(
+                    self.right_preview_watcher_registry_key(),
+                    &lifecycle.watchers,
+                );
+            }
+        }
+        self.right_preview_watch_key = None;
+        self.right_preview_watch_target = None;
+        self.right_preview_watcher_registered = false;
+        #[cfg(target_os = "macos")]
+        {
+            self.right_preview_watch_path = None;
+            self.right_preview_watch_needs_rearm = false;
+        }
+        had_state
+    }
+
+    fn poll_right_preview_watcher(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        while let Ok(event) = self.right_preview_watch_receiver.try_recv() {
+            let current_target = self.right_preview_watch_target.as_deref();
+            let current = self.right_preview_watch_key.as_ref() == Some(&event.key)
+                && self.right_preview_watch_generation == event.generation
+                && self.active_tab_id == event.key.tab_id
+                && self.right_preview_watcher_registered
+                && self.preview.open
+                && !self.preview.empty_selection
+                && self.preview.kind.is_some()
+                && self.settings.dual_pane_enabled
+                && self.settings.active_pane == ActivePane::Right
+                && self.preview.owner_pane() == ActivePane::Right
+                && self.preview.owner_path() == event.key.path
+                && self.pane_selection(ActivePane::Right).len() == 1
+                && self
+                    .pane_selection(ActivePane::Right)
+                    .first()
+                    .map(String::as_str)
+                    == Some(self.preview.file_path.as_str())
+                && self.preview.file_path == current_target.unwrap_or_default();
+            if !current {
+                continue;
+            }
+            match event.kind {
+                WatchEventKind::Changed => {
+                    if event
+                        .paths
+                        .iter()
+                        .any(|path| Some(path.as_str()) == current_target)
+                    {
+                        self.right_preview_refresh_due =
+                            Some(Instant::now() + WATCH_REFRESH_SETTLE);
+                    }
+                }
+                WatchEventKind::Removed => {
+                    self.right_preview_watcher_registered = false;
+                    self.right_preview_refresh_due = None;
+                    #[cfg(target_os = "macos")]
+                    {
+                        self.right_preview_watch_path = None;
+                        self.right_preview_watch_needs_rearm = false;
+                    }
+                }
+            }
+        }
+
+        if let Some(due) = self.right_preview_refresh_due {
+            if due <= Instant::now() {
+                self.right_preview_refresh_due = None;
+                let still_current = self
+                    .right_preview_watch_target()
+                    .is_some_and(|(key, path)| {
+                        self.right_preview_watch_key.as_ref() == Some(&key)
+                            && self.right_preview_watch_target.as_deref() == Some(path.as_str())
+                            && self.right_preview_watcher_registered
+                    });
+                if still_current && let Some(kind) = self.preview.kind {
+                    self.preview.refresh(kind, self.waker.clone());
+                    #[cfg(target_os = "macos")]
+                    if self.right_preview_watch_path.as_deref()
+                        == Some(self.preview.file_path.as_str())
+                    {
+                        self.right_preview_watch_needs_rearm = true;
+                    }
+                    changed = true;
+                }
+            } else {
+                tx.wake_after(Duration::from_millis(50));
+            }
+        }
+        changed
+    }
+
     #[cfg(target_os = "macos")]
     fn sync_preview_file_watcher(&mut self) -> bool {
         let desired_path = self
             .preview
             .open
             .then(|| self.preview.file_path.clone())
-            .filter(|_| self.preview.kind.is_some());
+            .filter(|_| {
+                self.preview.kind.is_some() && self.preview.owner_path() == self.current_path
+            });
         // Initial registration waits for off-thread preview validation. Keep an existing watch
         // during refreshes; core pins regular descriptors to close the registration race.
         let desired_path = desired_path.filter(|path| {
@@ -1294,7 +1773,7 @@ impl BrowserState {
         if desired_path != self.preview_watch_path {
             if let Some(path) = desired_path {
                 match iyeris_core::watcher::watch_preview_file(
-                    self.current_path.clone(),
+                    self.preview.owner_path().to_owned(),
                     path.clone(),
                     self.window_key.clone(),
                     &lifecycle.watchers,
@@ -1317,7 +1796,7 @@ impl BrowserState {
             && let Some(path) = desired_path
         {
             if let Err(error) = iyeris_core::watcher::watch_preview_file(
-                self.current_path.clone(),
+                self.preview.owner_path().to_owned(),
                 path,
                 self.window_key.clone(),
                 &lifecycle.watchers,
@@ -1450,12 +1929,238 @@ impl BrowserState {
         });
     }
 
+    pub(crate) fn open_breadcrumb_ancestor_menu(&mut self, tx: &mut Tx) {
+        let entries = crate::shell_chrome::collapsed_ancestor_entries(self);
+        let Some((_, first_path)) = entries.first() else {
+            return;
+        };
+        let first_name = Path::new(first_path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.cancel_breadcrumb_listing();
+        self.breadcrumb_generation = self.breadcrumb_generation.wrapping_add(1);
+        self.breadcrumb_menu = BreadcrumbMenuState {
+            kind: Some(BreadcrumbMenuKind::Ancestors),
+            anchor_path: Some(self.current_path.clone()),
+            anchor_key: Some("breadcrumb-collapsed-menu-button".to_owned()),
+            items: Vec::new(),
+            loading: false,
+            error: None,
+            request_id: self.breadcrumb_generation,
+            operation_id: None,
+        };
+        tx.focus_when_shown(
+            crate::shell_chrome::breadcrumb_ancestor_item_key(0, &first_name),
+            true,
+        );
+    }
+
+    pub(crate) fn skip_to_active_listing(&self, tx: &mut Tx) {
+        let (reveal_target, focus_target) = if self.search.open {
+            if self.search.results.is_empty() {
+                let target = "search-results-panel".to_owned();
+                (target.clone(), target)
+            } else {
+                let target = "search-results".to_owned();
+                (target.clone(), target)
+            }
+        } else if self.settings.dual_pane_enabled && self.settings.active_pane == ActivePane::Right
+        {
+            let target = self
+                .dual_pane
+                .selected_path
+                .as_deref()
+                .and_then(|path| self.dual_pane.items.iter().find(|item| item.path == path))
+                .or_else(|| self.dual_pane.items.first())
+                .map(|item| format!("dual-pane-right-{}", item_key(item)))
+                .unwrap_or_else(|| "dual-pane-right-list".to_owned());
+            (target.clone(), target)
+        } else if self.is_home() {
+            let target = "home-dashboard".to_owned();
+            (target.clone(), target)
+        } else if self.view_mode() == ViewMode::Column {
+            let pane_index = self.column_view.active_pane_index();
+            let target = self
+                .column_view
+                .panes
+                .get(pane_index)
+                .and_then(|pane| {
+                    pane.selected_path
+                        .as_deref()
+                        .and_then(|path| pane.entries.iter().position(|entry| entry.path == path))
+                        .or_else(|| (!pane.entries.is_empty()).then_some(0))
+                })
+                .map(|entry_index| self.column_view.entry_key(pane_index, entry_index))
+                .unwrap_or_else(|| "column-view".to_owned());
+            (target.clone(), target)
+        } else {
+            let index = self
+                .selected_path
+                .as_deref()
+                .and_then(|path| self.items.iter().position(|item| item.path == path))
+                .or_else(|| (!self.items.is_empty()).then_some(0));
+            if let Some(index) = index {
+                let focus_target = item_key(&self.items[index]);
+                let reveal_target = primary_listing_reveal_key(self, index).unwrap_or_else(|| {
+                    match self.view_mode() {
+                        ViewMode::Grid => "file-grid-viewport".to_owned(),
+                        ViewMode::List => "file-list-viewport".to_owned(),
+                        ViewMode::Column => focus_target.clone(),
+                    }
+                });
+                (reveal_target, focus_target)
+            } else {
+                let target = match self.view_mode() {
+                    ViewMode::Grid => "file-grid-viewport".to_owned(),
+                    ViewMode::List => "file-list-viewport".to_owned(),
+                    ViewMode::Column => unreachable!(),
+                };
+                (target.clone(), target)
+            }
+        };
+        tx.scroll_into_view(reveal_target);
+        tx.focus_when_shown(focus_target, true);
+    }
+
+    pub(crate) fn toggle_breadcrumb_child_menu(
+        &mut self,
+        path: String,
+        anchor_key: String,
+        tx: &mut Tx,
+    ) {
+        if self.breadcrumb_menu.kind == Some(BreadcrumbMenuKind::Children)
+            && self.breadcrumb_menu.anchor_path.as_deref() == Some(path.as_str())
+        {
+            self.close_breadcrumb_menu(tx);
+            return;
+        }
+        self.cancel_breadcrumb_listing();
+        self.breadcrumb_generation = self.breadcrumb_generation.wrapping_add(1);
+        let request_id = self.breadcrumb_generation;
+        let operation_id = shell_windows::next_operation_id("breadcrumb");
+        let include_hidden = self.settings.show_hidden_files;
+        let sender = self.breadcrumb_sender.clone();
+        let wake = self.waker.clone();
+        self.breadcrumb_menu = BreadcrumbMenuState {
+            kind: Some(BreadcrumbMenuKind::Children),
+            anchor_path: Some(path.clone()),
+            anchor_key: Some(anchor_key),
+            items: Vec::new(),
+            loading: true,
+            error: None,
+            request_id,
+            operation_id: Some(operation_id.clone()),
+        };
+        tokio::spawn(async move {
+            let result = directory::get_directory_contents(
+                path.clone(),
+                Some(operation_id),
+                Some(include_hidden),
+                Some(false),
+                Arc::new(NullSink),
+            )
+            .await;
+            if let (Ok(()), Some(wake)) = (
+                sender.send(BreadcrumbListingCompletion {
+                    request_id,
+                    path,
+                    result,
+                }),
+                wake,
+            ) {
+                wake();
+            }
+        });
+    }
+
+    pub(crate) fn close_breadcrumb_menu(&mut self, tx: &mut Tx) {
+        let anchor_key = self.breadcrumb_menu.anchor_key.clone();
+        self.cancel_breadcrumb_listing();
+        self.breadcrumb_generation = self.breadcrumb_generation.wrapping_add(1);
+        self.breadcrumb_menu = BreadcrumbMenuState::default();
+        if let Some(anchor_key) = anchor_key {
+            tx.return_focus(anchor_key, true);
+        }
+    }
+
+    fn cancel_breadcrumb_listing(&mut self) {
+        if let Some(operation_id) = self.breadcrumb_menu.operation_id.take() {
+            tokio::spawn(async move {
+                let _ = directory::cancel_directory_contents(operation_id).await;
+            });
+        }
+    }
+
+    fn poll_breadcrumb_menu(&mut self, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        while let Ok(completion) = self.breadcrumb_receiver.try_recv() {
+            let current = self.breadcrumb_menu.kind == Some(BreadcrumbMenuKind::Children)
+                && self.breadcrumb_menu.request_id == completion.request_id
+                && self.breadcrumb_menu.anchor_path.as_deref() == Some(completion.path.as_str())
+                && Path::new(&self.current_path).starts_with(Path::new(&completion.path));
+            if !current {
+                continue;
+            }
+            self.breadcrumb_menu.loading = false;
+            self.breadcrumb_menu.operation_id = None;
+            match completion.result {
+                Ok(mut items) => {
+                    items.retain(|item| item.is_directory && !item.is_broken_symlink);
+                    items.sort_by(|left, right| {
+                        left.name.to_lowercase().cmp(&right.name.to_lowercase())
+                    });
+                    self.breadcrumb_menu.items = items;
+                    self.breadcrumb_menu.error = None;
+                    if let Some(first) = self.breadcrumb_menu.items.first() {
+                        tx.focus_when_shown(
+                            crate::shell_chrome::breadcrumb_child_item_key(&first.name),
+                            true,
+                        );
+                    }
+                }
+                Err(error) => {
+                    self.breadcrumb_menu.items.clear();
+                    self.breadcrumb_menu.error = Some(error.to_string());
+                }
+            }
+            changed = true;
+        }
+
+        let stale = match self.breadcrumb_menu.kind {
+            Some(BreadcrumbMenuKind::Ancestors) => {
+                self.breadcrumb_menu.anchor_path.as_deref() != Some(self.current_path.as_str())
+            }
+            Some(BreadcrumbMenuKind::Children) => self
+                .breadcrumb_menu
+                .anchor_path
+                .as_deref()
+                .is_none_or(|path| !Path::new(&self.current_path).starts_with(Path::new(path))),
+            None => false,
+        };
+        if stale {
+            let anchor_key = self.breadcrumb_menu.anchor_key.clone();
+            self.cancel_breadcrumb_listing();
+            self.breadcrumb_generation = self.breadcrumb_generation.wrapping_add(1);
+            self.breadcrumb_menu = BreadcrumbMenuState::default();
+            if let Some(anchor_key) = anchor_key {
+                tx.return_focus(anchor_key, true);
+            }
+            changed = true;
+        }
+        changed
+    }
+
     pub(crate) fn show_context_menu_for_item(&mut self, path: String) {
         self.show_context_menu_for_item_in_pane(path, ActivePane::Left);
     }
 
     pub(crate) fn show_context_menu_for_item_in_pane(&mut self, path: String, pane: ActivePane) {
-        if self.action_busy() || self.name_action.is_some() || self.conflict_prompt.is_some() {
+        let transfer_only = self.action_busy() && self.can_enqueue_transfer();
+        if (self.action_busy() && !transfer_only)
+            || self.name_action.is_some()
+            || self.conflict_prompt.is_some()
+        {
             return;
         }
         if self.pane_items(pane).iter().any(|item| item.path == path)
@@ -1473,6 +2178,25 @@ impl BrowserState {
             }
             self.context_menu_path = Some(path);
             self.context_menu_pane = Some(pane);
+        }
+    }
+
+    pub(crate) fn open_context_item_in_new_tab(&mut self) {
+        if !self.settings.enable_tabs {
+            return;
+        }
+        let Some(path) = self.context_menu_path.clone() else {
+            return;
+        };
+        let pane = self.context_menu_pane.unwrap_or(ActivePane::Left);
+        let can_open = self
+            .pane_items(pane)
+            .iter()
+            .find(|item| item.path == path)
+            .is_some_and(|item| item.is_directory && !item.is_app_bundle);
+        if can_open {
+            self.dismiss_context_menu();
+            self.new_tab_at(path);
         }
     }
 
@@ -1719,9 +2443,19 @@ impl BrowserState {
     }
 
     pub(crate) fn cancel_destination_picker(&mut self, tx: &mut Tx) {
+        let browse_only = self.destination_picker.browse_only;
+        let archive_parent = self.destination_picker.archive_parent;
         let pane = self.destination_picker.source_pane;
         let source = self.destination_picker.sources.first().cloned();
         self.destination_picker.close();
+        if archive_parent {
+            tx.focus("archive-extract-parent", true);
+            return;
+        }
+        if browse_only {
+            tx.focus("sidebar-quick-access-browse", true);
+            return;
+        }
         if let Some(source) = source
             && let Some(item) = self
                 .pane_items(pane)
@@ -1736,8 +2470,29 @@ impl BrowserState {
         }
     }
 
-    pub(crate) fn confirm_destination_picker(&mut self) {
+    pub(crate) fn confirm_destination_picker(&mut self, tx: &mut Tx) {
         if !self.destination_picker.can_confirm() {
+            return;
+        }
+        if self.destination_picker.archive_parent {
+            let Some(path) = self.destination_picker.destination.clone() else {
+                return;
+            };
+            self.destination_picker.close();
+            self.archive.set_destination_parent(path);
+            tx.focus("archive-extract-parent", true);
+            return;
+        }
+        if self.destination_picker.browse_only {
+            let Some(path) = self.destination_picker.destination.clone() else {
+                return;
+            };
+            self.destination_picker.close();
+            if Path::new(&path).is_dir() {
+                self.navigate(path);
+            } else {
+                self.action_status = Some("The selected folder is no longer available".into());
+            }
             return;
         }
         let mode = self.destination_picker.mode;
@@ -1799,12 +2554,14 @@ impl BrowserState {
             TransferMode::Move => FileAction::Move {
                 sources,
                 destination,
+                conflict_behavior: self.settings.file_conflict_behavior,
                 resolutions,
                 operation_id: String::new(),
             },
             TransferMode::Copy => FileAction::Copy {
                 sources,
                 destination,
+                conflict_behavior: self.settings.file_conflict_behavior,
                 resolutions,
                 operation_id: String::new(),
             },
@@ -1903,6 +2660,7 @@ impl BrowserState {
     }
 
     fn select_dual_context_item(&mut self, path: String) {
+        self.clear_hover_card();
         self.set_active_pane(ActivePane::Right);
         if !self.dual_pane.selected_paths.contains(&path) {
             self.dual_pane.selected_paths.clear();
@@ -1930,24 +2688,36 @@ impl BrowserState {
     }
 
     pub(crate) fn new_tab(&mut self) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         if self.tabs.len() >= 100 {
             self.action_status = Some("The tab limit is 100".into());
             return;
         }
+        self.new_tab_at(self.current_path.clone());
+    }
+
+    fn new_tab_at(&mut self, path: String) {
+        if !self.settings.enable_tabs || self.tabs.len() >= 100 {
+            return;
+        }
         self.store_active_tab();
         let id = self.allocate_tab_id();
-        self.tabs
-            .push(BrowserTab::new(id.clone(), self.current_path.clone()));
+        self.tabs.push(BrowserTab::new(id.clone(), path));
         self.activate_tab(&id);
         self.action_status = Some("Opened a new tab".into());
     }
 
     pub(crate) fn select_tab(&mut self, id: &str) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         self.activate_tab(id);
     }
 
     pub(crate) fn close_tab(&mut self, id: &str) {
-        if self.tabs.len() <= 1 {
+        if !self.settings.enable_tabs || self.tabs.len() <= 1 {
             self.action_status = Some("Keep at least one tab open".into());
             return;
         }
@@ -1970,16 +2740,10 @@ impl BrowserState {
     }
 
     fn activate_tab(&mut self, id: &str) {
-        if self.active_tab_id == id {
+        if !self.settings.enable_tabs || self.active_tab_id == id {
             return;
         }
-        self.command_palette.close();
-        self.close_search();
-        self.archive.close();
-        self.close_duplicate_finder();
-        self.close_preview_panel();
-        self.properties.close();
-        self.batch_rename = None;
+        self.clear_tab_switch_surfaces();
         self.store_active_tab();
         self.file_scroll.invalidate();
         self.pending_scroll_restore = None;
@@ -2022,7 +2786,23 @@ impl BrowserState {
         self.persist_settings();
     }
 
+    fn clear_tab_switch_surfaces(&mut self) {
+        self.clear_hover_card();
+        self.hover_card.clear_pointer_suppression();
+        self.command_palette.close();
+        self.close_search();
+        self.archive.close();
+        self.close_duplicate_finder();
+        self.close_preview_panel();
+        self.quicklook.close();
+        self.close_properties();
+        self.batch_rename = None;
+    }
+
     fn store_active_tab(&mut self) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         self.capture_active_scroll_position();
         let scroll_position = self.active_tab_scroll_position();
         if let Some(tab) = self
@@ -2057,7 +2837,10 @@ impl BrowserState {
     }
 
     pub(crate) fn close_other_tabs(&mut self, id: &str) {
-        if self.tabs.len() <= 1 || !self.tabs.iter().any(|tab| tab.id == id) {
+        if !self.settings.enable_tabs
+            || self.tabs.len() <= 1
+            || !self.tabs.iter().any(|tab| tab.id == id)
+        {
             return;
         }
         self.store_active_tab();
@@ -2080,6 +2863,9 @@ impl BrowserState {
     }
 
     pub(crate) fn close_tabs_to_right(&mut self, id: &str) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
@@ -2104,6 +2890,9 @@ impl BrowserState {
     }
 
     pub(crate) fn duplicate_tab(&mut self, id: &str) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         if self.tabs.len() >= 100 {
             self.action_status = Some("The tab limit is 100".into());
             return;
@@ -2124,7 +2913,7 @@ impl BrowserState {
     }
 
     pub(crate) fn show_tab_context_menu(&mut self, id: String, point: PointerPress, tx: &mut Tx) {
-        if !self.tabs.iter().any(|tab| tab.id == id) {
+        if !self.settings.enable_tabs || !self.tabs.iter().any(|tab| tab.id == id) {
             return;
         }
         self.context_menu_path = None;
@@ -2154,6 +2943,9 @@ impl BrowserState {
     }
 
     pub(crate) fn run_tab_context_action(&mut self, action: TabContextAction, tx: &mut Tx) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         let Some(target) = self.take_tab_context_menu_target() else {
             return;
         };
@@ -2172,6 +2964,9 @@ impl BrowserState {
     }
 
     pub(crate) fn restore_closed_tab(&mut self) {
+        if !self.settings.enable_tabs {
+            return;
+        }
         if self.tabs.len() >= 100 {
             self.action_status = Some("The tab limit is 100".into());
             return;
@@ -2192,7 +2987,7 @@ impl BrowserState {
     }
 
     pub(crate) fn switch_tab_by(&mut self, offset: isize) {
-        if self.tabs.len() < 2 {
+        if !self.settings.enable_tabs || self.tabs.len() < 2 {
             return;
         }
         let Some(index) = self
@@ -2211,6 +3006,8 @@ impl BrowserState {
         if self.settings.view_mode == mode {
             return;
         }
+        self.clear_hover_card();
+        self.hover_card.clear_pointer_suppression();
         self.capture_active_scroll_position();
         self.settings.view_mode = mode;
         self.file_scroll.invalidate();
@@ -2317,6 +3114,7 @@ impl BrowserState {
         if self.view_mode() != ViewMode::Column {
             return;
         }
+        self.clear_hover_card();
         if is_directory {
             if path == self.current_path && self.column_view.contains_path(&path) {
                 self.column_view.activate_path(&path);
@@ -2604,6 +3402,37 @@ impl BrowserState {
         self.navigate(shell_home::HOME_URI.to_owned());
     }
 
+    pub(crate) fn activate_sidebar_quick_access(&mut self, id: &str) {
+        if id != "home" && !shell_home::SIDEBAR_QUICK_ACCESS_SETTING_IDS.contains(&id) {
+            return;
+        }
+        match id {
+            "home" => self.navigate_home(),
+            "browse" => {
+                if self.destination_picker.open {
+                    return;
+                }
+                self.cancel_home_customize();
+                self.destination_picker
+                    .open_for_browse(self.home_folder.clone(), self.waker.clone());
+            }
+            "trash" => self.submit_action(FileAction::OpenTrash {
+                fixture_only: self.fixture_clipboard_only,
+                fixture_failure: self.fixture_native_failure("trash-open"),
+            }),
+            _ => {
+                if let Some(path) = self
+                    .sidebar_tree
+                    .get(&format!("location-{id}"))
+                    .map(|location| location.path.clone())
+                    .filter(|path| Path::new(path).is_absolute())
+                {
+                    self.navigate(path);
+                }
+            }
+        }
+    }
+
     pub(crate) fn toggle_sidebar(&mut self) {
         self.sidebar_collapsed = !self.sidebar_collapsed;
     }
@@ -2735,115 +3564,395 @@ impl BrowserState {
         changed
     }
 
-    pub(crate) fn set_sidebar_width(&mut self, width: f32) {
-        let width = f64::from(width.clamp(180.0, 360.0));
-        if self.settings.sidebar_width == Some(width) {
-            return;
+    fn poll_sidebar_drives(&mut self) -> bool {
+        let mut changed = false;
+        if !self.sidebar_drives_loaded {
+            if !self.home_dashboard.drives.is_empty()
+                || self.is_home() && !self.home_dashboard.loading && self.home_generation > 0
+            {
+                self.sidebar_drives = self.home_dashboard.drives.clone();
+                self.sidebar_drives_error = self.home_dashboard.error.clone();
+                self.sidebar_drives_loaded = true;
+                changed = true;
+            } else if !self.sidebar_drives_loading
+                && !(self.is_home() && (self.home_dashboard.loading || self.home_generation == 0))
+            {
+                self.sidebar_drives_loading = true;
+                self.sidebar_drives_generation = self.sidebar_drives_generation.wrapping_add(1);
+                let generation = self.sidebar_drives_generation;
+                let fixture_drives = self.fixture_home_drives;
+                let fixture_mount_point = self.home_folder.clone();
+                let sender = self.sidebar_drives_sender.clone();
+                let wake = self.waker.clone();
+                tokio::spawn(async move {
+                    let result =
+                        shell_home::load_sidebar_drives(fixture_drives, fixture_mount_point).await;
+                    if let (Ok(()), Some(wake)) = (
+                        sender.send(SidebarDrivesCompletion { generation, result }),
+                        wake,
+                    ) {
+                        wake();
+                    }
+                });
+                changed = true;
+            }
         }
+        while let Ok(completion) = self.sidebar_drives_receiver.try_recv() {
+            if completion.generation != self.sidebar_drives_generation {
+                continue;
+            }
+            self.sidebar_drives_loading = false;
+            self.sidebar_drives_loaded = true;
+            match completion.result {
+                Ok(drives) => {
+                    self.sidebar_drives = drives;
+                    self.sidebar_drives_error = None;
+                }
+                Err(error) => {
+                    self.sidebar_drives.clear();
+                    self.sidebar_drives_error = Some(error);
+                }
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    pub(crate) fn set_sidebar_width(&mut self, width: f32) {
+        let width = f64::from(width.clamp(140.0, 360.0));
         self.settings.sidebar_width = Some(width);
         self.persist_settings();
     }
 
     pub(crate) fn set_inspector_width(&mut self, width: f32) {
         let width = f64::from(width.clamp(220.0, 440.0));
-        if self.settings.preview_panel_width == Some(width) {
-            return;
-        }
+        self.settings.inspector_width = Some(width);
+        self.persist_settings();
+    }
+
+    pub(crate) fn set_preview_panel_width(&mut self, width: f32) {
+        let width = f64::from(width.clamp(180.0, 520.0));
         self.settings.preview_panel_width = Some(width);
         self.persist_settings();
     }
 
-    pub(crate) fn toggle_home_customize(&mut self) {
-        self.home_customize_open = !self.home_customize_open;
+    pub(crate) fn toggle_home_customize(&mut self, tx: &mut Tx) {
+        if self.home_customize_open {
+            self.request_home_customize_close(tx);
+        } else {
+            self.begin_home_customize_scroll_context();
+            self.home_settings_draft = self.home_settings.clone();
+            self.home_customize_open = true;
+            self.home_customize_discard_open = false;
+            self.home_customize_error = None;
+            tx.focus("home-customize-reset", true);
+        }
+    }
+
+    fn begin_home_customize_scroll_context(&mut self) {
+        if !self.is_home() {
+            return;
+        }
+
+        let previous_position = self.active_tab_scroll_position();
+        let pending_position = self.pending_scroll_restore.as_ref().and_then(|pending| {
+            (pending.context == self.file_scroll.context()
+                && pending.tab_id == self.active_tab_id
+                && pending.path == self.current_path)
+                .then_some(pending.target)
+        });
+        if let Some(position) = pending_position {
+            self.set_active_tab_scroll_position(position);
+        } else {
+            self.capture_active_scroll_position();
+        }
+
+        let position_changed = (self.active_tab_scroll_position() - previous_position).abs() > 0.5;
+        let pending_save = self.scroll_save_due.take().is_some();
+        self.pending_scroll_restore = None;
+        self.file_scroll.invalidate();
+        if pending_save || position_changed {
+            self.persist_settings();
+        }
+    }
+
+    fn end_home_customize_scroll_context(&mut self) {
+        if !self.is_home() {
+            return;
+        }
+
+        self.file_scroll.invalidate();
+        self.pending_scroll_restore = None;
+        self.scroll_save_due = None;
+        self.queue_active_scroll_restore();
+    }
+
+    pub(crate) fn request_home_customize_close(&mut self, tx: &mut Tx) {
+        if !self.home_customize_open {
+            return;
+        }
+        if self.home_settings_draft != self.home_settings {
+            self.home_customize_discard_open = true;
+            tx.focus("home-customize-discard-keep", true);
+        } else {
+            self.cancel_home_customize();
+            tx.focus("home-customize-open", true);
+        }
+    }
+
+    pub(crate) fn keep_home_customize_editing(&mut self, tx: &mut Tx) {
+        self.home_customize_discard_open = false;
+        tx.focus("home-customize-save", true);
+    }
+
+    pub(crate) fn discard_home_customize_changes(&mut self, tx: &mut Tx) {
+        self.cancel_home_customize();
+        tx.focus("home-customize-open", true);
+    }
+
+    pub(crate) fn cancel_home_customize(&mut self) {
+        if self.home_customize_open {
+            self.end_home_customize_scroll_context();
+        }
+        self.home_settings_draft = self.home_settings.clone();
+        self.home_customize_open = false;
+        self.home_customize_discard_open = false;
+        self.home_customize_error = None;
+    }
+
+    pub(crate) fn reset_home_customize_draft(&mut self) {
+        if self.home_customize_open {
+            self.home_settings_draft = shell_home::customization_defaults();
+            self.home_customize_error = None;
+        }
+    }
+
+    pub(crate) fn save_home_customize(&mut self) {
+        if !self.home_customize_open {
+            return;
+        }
+        let draft = self.home_settings_draft.clone();
+        if draft == self.home_settings {
+            self.end_home_customize_scroll_context();
+            self.home_customize_open = false;
+            self.home_customize_discard_open = false;
+            self.home_customize_error = None;
+            return;
+        }
+        match self
+            .profile_writes
+            .persist_home_settings(&self.home_settings_baseline, &draft)
+        {
+            Ok(settings) => {
+                self.home_settings = settings.clone();
+                self.home_settings_baseline = settings.clone();
+                self.home_settings_draft = settings;
+                self.home_customize_discard_open = false;
+                self.home_customize_error = None;
+                self.settings_error = None;
+                self.sync_home_dashboard_settings();
+                self.end_home_customize_scroll_context();
+                self.home_customize_open = false;
+            }
+            Err(error) => {
+                self.home_customize_error =
+                    Some(format!("Could not save Home customization: {error}"));
+            }
+        }
+    }
+
+    fn edit_home_settings(&mut self) -> &mut HomeSettings {
+        if self.home_customize_open {
+            &mut self.home_settings_draft
+        } else {
+            &mut self.home_settings
+        }
+    }
+
+    fn finish_home_settings_edit(&mut self) {
+        if self.home_customize_open {
+            self.home_customize_error = None;
+        } else {
+            self.persist_home_settings();
+            self.sync_home_dashboard_settings();
+        }
+    }
+
+    fn sync_home_dashboard_settings(&mut self) {
+        let hidden = self
+            .home_settings
+            .hidden_quick_access_items
+            .iter()
+            .map(String::as_str)
+            .collect::<HashSet<_>>();
+        for item in &mut self.home_dashboard.quick_access {
+            item.visible = !hidden.contains(item.id.as_str());
+        }
+        let order = self.home_settings.quick_access_order.clone();
+        self.home_dashboard.quick_access.sort_by_key(|item| {
+            order
+                .iter()
+                .position(|id| id == &item.id)
+                .unwrap_or(usize::MAX)
+        });
+
+        let pinned = self
+            .home_settings
+            .pinned_recents
+            .iter()
+            .map(String::as_str)
+            .collect::<HashSet<_>>();
+        for item in &mut self.home_dashboard.recent_items {
+            item.is_pinned = pinned.contains(item.path.as_str());
+        }
+        let pinned_order = self.home_settings.pinned_recents.clone();
+        self.home_dashboard.recent_items.sort_by_key(|item| {
+            pinned_order
+                .iter()
+                .position(|path| path == &item.path)
+                .map(|index| (0usize, index))
+                .unwrap_or_else(|| {
+                    (
+                        1,
+                        self.settings
+                            .recent_files
+                            .iter()
+                            .position(|path| path == &item.path)
+                            .unwrap_or(usize::MAX),
+                    )
+                })
+        });
     }
 
     pub(crate) fn set_home_section_visible(&mut self, section: &str, visible: bool) {
+        let settings = self.edit_home_settings();
         let field = match section {
-            "quick-access" => &mut self.home_settings.show_quick_access,
-            "recents" => &mut self.home_settings.show_recents,
-            "bookmarks" => &mut self.home_settings.show_bookmarks,
-            "drives" => &mut self.home_settings.show_drives,
+            "quick-access" => &mut settings.show_quick_access,
+            "recents" => &mut settings.show_recents,
+            "bookmarks" => &mut settings.show_bookmarks,
+            "drives" => &mut settings.show_drives,
             _ => return,
         };
         if *field == visible {
             return;
         }
         *field = visible;
-        self.persist_home_settings();
+        self.finish_home_settings_edit();
     }
 
     pub(crate) fn set_home_disk_usage_visible(&mut self, visible: bool) {
-        if self.home_settings.show_disk_usage == visible {
+        let settings = self.edit_home_settings();
+        if settings.show_disk_usage == visible {
             return;
         }
-        self.home_settings.show_disk_usage = visible;
-        self.persist_home_settings();
+        settings.show_disk_usage = visible;
+        self.finish_home_settings_edit();
     }
 
     pub(crate) fn set_home_compact_cards(&mut self, compact: bool) {
-        if self.home_settings.compact_cards == compact {
+        let settings = self.edit_home_settings();
+        if settings.compact_cards == compact {
             return;
         }
-        self.home_settings.compact_cards = compact;
-        self.persist_home_settings();
+        settings.compact_cards = compact;
+        self.finish_home_settings_edit();
     }
 
     pub(crate) fn set_home_quick_access_visible(&mut self, id: &str, visible: bool) {
         if !shell_home::QUICK_ACCESS_SETTING_IDS.contains(&id) {
             return;
         }
+        let settings = self.edit_home_settings();
         if visible {
-            self.home_settings
+            settings
                 .hidden_quick_access_items
                 .retain(|hidden| hidden != id);
-        } else if !self
-            .home_settings
+        } else if !settings
             .hidden_quick_access_items
             .iter()
             .any(|hidden| hidden == id)
         {
-            self.home_settings
-                .hidden_quick_access_items
-                .push(id.to_owned());
+            settings.hidden_quick_access_items.push(id.to_owned());
         }
-        self.persist_home_settings();
-        if let Some(item) = self
-            .home_dashboard
-            .quick_access
-            .iter_mut()
-            .find(|item| item.id == id)
-        {
-            item.visible = visible;
-        }
+        self.finish_home_settings_edit();
     }
 
     pub(crate) fn move_home_quick_access(&mut self, id: &str, delta: isize) {
-        if shell_home::move_value(
-            &mut self.home_settings.quick_access_order,
+        let moved = shell_home::move_value(
+            &mut self.edit_home_settings().quick_access_order,
             shell_home::QUICK_ACCESS_SETTING_IDS,
             id,
             delta,
-        ) {
-            self.persist_home_settings();
-            let order = self.home_settings.quick_access_order.clone();
-            self.home_dashboard.quick_access.sort_by_key(|item| {
-                order
-                    .iter()
-                    .position(|id| id == &item.id)
-                    .unwrap_or(usize::MAX)
-            });
+        );
+        if moved {
+            self.finish_home_settings_edit();
+        }
+    }
+
+    pub(crate) fn set_sidebar_quick_access_visible(&mut self, id: &str, visible: bool) {
+        if !shell_home::SIDEBAR_QUICK_ACCESS_SETTING_IDS.contains(&id) {
+            return;
+        }
+        let settings = self.edit_home_settings();
+        if visible {
+            settings
+                .hidden_sidebar_quick_access_items
+                .retain(|hidden| hidden != id);
+        } else if !settings
+            .hidden_sidebar_quick_access_items
+            .iter()
+            .any(|hidden| hidden == id)
+        {
+            settings
+                .hidden_sidebar_quick_access_items
+                .push(id.to_owned());
+        }
+        self.finish_home_settings_edit();
+    }
+
+    pub(crate) fn move_sidebar_quick_access(&mut self, id: &str, delta: isize) {
+        let moved = shell_home::move_value(
+            &mut self.edit_home_settings().sidebar_quick_access_order,
+            shell_home::SIDEBAR_QUICK_ACCESS_SETTING_IDS,
+            id,
+            delta,
+        );
+        if moved {
+            self.finish_home_settings_edit();
         }
     }
 
     pub(crate) fn move_home_section(&mut self, id: &str, delta: isize) {
-        if shell_home::move_value(
-            &mut self.home_settings.section_order,
+        let moved = shell_home::move_value(
+            &mut self.edit_home_settings().section_order,
             &["quick-access", "recents", "bookmarks", "drives"],
             id,
             delta,
-        ) {
-            self.persist_home_settings();
+        );
+        if moved {
+            self.finish_home_settings_edit();
         }
+    }
+
+    pub(crate) fn toggle_sidebar_section(&mut self, section: &str) {
+        if !["bookmarks", "recents", "folder-tree", "drives"].contains(&section) {
+            return;
+        }
+        if !self.sidebar_collapsed_sections.remove(section) {
+            self.sidebar_collapsed_sections.insert(section.to_owned());
+        }
+    }
+
+    pub(crate) fn sidebar_section_collapsed(&self, section: &str) -> bool {
+        self.sidebar_collapsed_sections.contains(section)
+    }
+
+    pub(crate) fn set_folder_tree_visible(&mut self, visible: bool) {
+        if self.settings.show_folder_tree == visible {
+            return;
+        }
+        self.settings.show_folder_tree = visible;
+        self.persist_settings();
     }
 
     pub(crate) fn toggle_home_recent_pin(&mut self, path: &str) {
@@ -2869,30 +3978,10 @@ impl BrowserState {
             self.home_settings.pinned_recents.truncate(200);
         }
         self.persist_home_settings();
-        for item in &mut self.home_dashboard.recent_items {
-            item.is_pinned = self
-                .home_settings
-                .pinned_recents
-                .iter()
-                .any(|pinned| pinned == &item.path);
+        if self.home_customize_open {
+            self.home_settings_draft.pinned_recents = self.home_settings.pinned_recents.clone();
         }
-        let pinned_order = self.home_settings.pinned_recents.clone();
-        self.home_dashboard.recent_items.sort_by_key(|item| {
-            pinned_order
-                .iter()
-                .position(|path| path == &item.path)
-                .map(|index| (0usize, index))
-                .unwrap_or_else(|| {
-                    (
-                        1,
-                        self.settings
-                            .recent_files
-                            .iter()
-                            .position(|path| path == &item.path)
-                            .unwrap_or(usize::MAX),
-                    )
-                })
-        });
+        self.sync_home_dashboard_settings();
     }
 
     fn persist_home_settings(&mut self) {
@@ -2921,6 +4010,10 @@ impl BrowserState {
 
     pub(crate) fn close_settings_panel(&mut self) {
         self.settings_panel_open = false;
+    }
+
+    pub(crate) fn window_is_focused(&self) -> bool {
+        self.window_focused
     }
 
     pub(crate) fn toggle_theme_picker(&mut self) {
@@ -2973,6 +4066,280 @@ impl BrowserState {
         }
     }
 
+    pub(crate) fn hover_card_enter(&mut self, target: HoverCardTarget) {
+        if self.hover_card.is_drag_active() {
+            return;
+        }
+        if self.hover_card.suppresses_pointer_target(&target) {
+            return;
+        }
+        if !self.settings.show_file_hover_card
+            || !self.window_focused
+            || self.hover_card_blocked()
+            || !self.hover_card_target_is_current(&target)
+        {
+            self.hover_card.clear();
+            return;
+        }
+        self.hover_card.enter(target);
+    }
+
+    pub(crate) fn hover_card_leave(&mut self, target: &HoverCardTarget) {
+        self.hover_card.leave(target);
+    }
+
+    pub(crate) fn hover_card_card_hovered(&mut self, inside: bool) {
+        self.hover_card.card_hovered(inside);
+    }
+
+    pub(crate) fn hover_card_pointer_move(&mut self, x: f32, y: f32) {
+        self.hover_card.pointer_move(x, y);
+    }
+
+    pub(crate) fn hover_card_pointer_anchor(&self) -> Option<(f32, f32)> {
+        self.hover_card.pointer_anchor()
+    }
+
+    pub(crate) fn hover_card_drag_started(
+        &mut self,
+        pane: ActivePane,
+        path: &str,
+        anchor_key: &str,
+    ) {
+        self.hover_card.drag_started(
+            pane,
+            path,
+            anchor_key,
+            &self.window_key,
+            &self.active_tab_id,
+        );
+    }
+
+    pub(crate) fn hover_card_drag_ended(&mut self) {
+        self.hover_card.drag_ended();
+    }
+
+    pub(crate) fn clear_hover_card(&mut self) {
+        self.hover_card.clear();
+    }
+
+    pub(crate) fn hover_card_scroll_handler(&self) -> impl Fn(rune::ScrollPos) + 'static {
+        let track_scroll = self.hover_card.scroll_handler();
+        let waker = self.waker.clone();
+        move |position| {
+            let scrolled = rune::scroll_watch_state().0;
+            track_scroll(position);
+            if scrolled && let Some(waker) = &waker {
+                waker();
+            }
+        }
+    }
+
+    fn hover_card_blocked(&self) -> bool {
+        self.file_drop_blocked()
+            || self.home_customize_open
+            || self.shortcuts_editor.open
+            || self.quicklook.preview.open
+            || self.properties.open
+            || self.permission_editor.surface.is_some()
+            || self.duplicates.trash_confirmation_open
+            || self.tab_context_menu_target.is_some()
+    }
+
+    fn hover_card_target_is_current(&self, target: &HoverCardTarget) -> bool {
+        let scope = &target.scope;
+        if scope.window_key != self.window_key || scope.tab_id != self.active_tab_id {
+            return false;
+        }
+
+        let matches = |item: &FileItem| {
+            item.path == target.path
+                && item.name == target.name
+                && item.size == target.size
+                && item.modified == target.modified
+                && item.is_directory == target.is_directory
+                && item_kind(item) == target.kind
+        };
+
+        if scope.pane == ActivePane::Left && self.view_mode() == ViewMode::Column {
+            return self
+                .column_view
+                .panes
+                .iter()
+                .enumerate()
+                .any(|(pane_index, column)| {
+                    column.path == scope.owner_path
+                        && column
+                            .entries
+                            .iter()
+                            .enumerate()
+                            .any(|(entry_index, entry)| {
+                                self.column_view.entry_key(pane_index, entry_index)
+                                    == target.anchor_key
+                                    && entry.path == target.path
+                                    && entry.name == target.name
+                                    && entry.size == target.size
+                                    && entry.modified == target.modified
+                                    && entry.is_directory == target.is_directory
+                                    && entry.kind == target.kind
+                            })
+                });
+        }
+
+        match scope.pane {
+            ActivePane::Left => {
+                self.pane_path(scope.pane) == scope.owner_path
+                    && self.pane_items(scope.pane).iter().any(matches)
+            }
+            ActivePane::Right => {
+                self.settings.dual_pane_enabled
+                    && self.dual_pane.tab_id == scope.tab_id
+                    && self.pane_path(scope.pane) == scope.owner_path
+                    && self.pane_items(scope.pane).iter().any(matches)
+            }
+        }
+    }
+
+    fn hover_card_target_for_focused_key(&self, key: &str) -> Option<HoverCardTarget> {
+        let scope = |pane, owner_path: &str| HoverCardScope {
+            window_key: self.window_key.clone(),
+            tab_id: self.active_tab_id.clone(),
+            pane,
+            owner_path: owner_path.to_owned(),
+        };
+
+        if self.view_mode() == ViewMode::Column && !self.is_home() {
+            for (pane_index, column) in self.column_view.panes.iter().enumerate() {
+                for (entry_index, entry) in column.entries.iter().enumerate() {
+                    if self.column_view.entry_key(pane_index, entry_index) == key {
+                        return Some(HoverCardTarget {
+                            anchor_key: key.to_owned(),
+                            path: entry.path.clone(),
+                            name: entry.name.clone(),
+                            size: entry.size,
+                            modified: entry.modified,
+                            is_directory: entry.is_directory,
+                            kind: entry.kind.clone(),
+                            scope: scope(ActivePane::Left, &column.path),
+                        });
+                    }
+                }
+            }
+            return None;
+        }
+
+        if let Some(row_key) = key.strip_prefix("dual-pane-right-") {
+            if self.settings.dual_pane_enabled {
+                return self
+                    .dual_pane
+                    .items
+                    .iter()
+                    .find(|item| item_key(item) == row_key)
+                    .map(|item| HoverCardTarget {
+                        anchor_key: key.to_owned(),
+                        path: item.path.clone(),
+                        name: item.name.clone(),
+                        size: item.size,
+                        modified: item.modified,
+                        is_directory: item.is_directory,
+                        kind: item_kind(item),
+                        scope: scope(ActivePane::Right, &self.dual_pane.path),
+                    });
+            }
+            return None;
+        }
+
+        self.items
+            .iter()
+            .find(|item| item_key(item) == key)
+            .map(|item| HoverCardTarget {
+                anchor_key: key.to_owned(),
+                path: item.path.clone(),
+                name: item.name.clone(),
+                size: item.size,
+                modified: item.modified,
+                is_directory: item.is_directory,
+                kind: item_kind(item),
+                scope: scope(ActivePane::Left, &self.current_path),
+            })
+    }
+
+    fn poll_hover_card(&mut self, tx: &mut Tx) -> bool {
+        let before = self.hover_card.target.clone();
+        if self.hover_card.is_drag_active() {
+            let image_changed = self.hover_card.poll_image(None, self.waker.clone());
+            return before.is_some() || image_changed;
+        }
+        if !self.settings.show_file_hover_card || !self.window_focused || self.hover_card_blocked()
+        {
+            let cleared = self.hover_card.clear();
+            let image_changed = self.hover_card.poll_image(None, self.waker.clone());
+            return cleared || before.is_some() || image_changed;
+        }
+
+        let scrolled = self.hover_card.poll_scroll();
+        if scrolled {
+            self.hover_card
+                .suppress_focus_until_change(if tx.focus_visible() {
+                    tx.focused()
+                } else {
+                    None
+                });
+        }
+        if self
+            .hover_card
+            .target
+            .as_ref()
+            .is_some_and(|target| !self.hover_card_target_is_current(target))
+        {
+            self.hover_card.clear();
+        }
+
+        let keyboard_target = if tx.focus_visible() {
+            tx.focused()
+                .and_then(|key| self.hover_card_target_for_focused_key(key))
+        } else {
+            None
+        };
+        self.hover_card
+            .observe_focus(keyboard_target, Instant::now());
+        if let Some(delay) = self.hover_card.poll_focus(Instant::now()) {
+            tx.wake_after(delay.max(Duration::from_millis(10)));
+        }
+        if self
+            .hover_card
+            .target
+            .as_ref()
+            .is_some_and(|target| !self.hover_card_target_is_current(target))
+        {
+            self.hover_card.clear();
+        }
+        let image_request = self.hover_card_image_request();
+        let image_changed = self
+            .hover_card
+            .poll_image(image_request, self.waker.clone());
+        scrolled || before != self.hover_card.target || image_changed
+    }
+
+    fn hover_card_image_request(&self) -> Option<HoverCardImageRequest> {
+        let target = self.hover_card.target.as_ref()?;
+        if target.is_directory || !hover_card_supports_image(target) {
+            return None;
+        }
+        if self.preview.open
+            && self.preview.kind == Some(shell_preview::PreviewKind::Image)
+            && self.preview.file_path == target.path
+        {
+            return None;
+        }
+
+        let max_bytes = shell_preview::preview_limit_bytes(self.settings.max_thumbnail_size_mb);
+        if target.size > max_bytes {
+            return None;
+        }
+        self.hover_card.image_request(max_bytes)
+    }
+
     fn file_drop_blocked(&self) -> bool {
         self.is_home()
             || self.action_busy()
@@ -2985,6 +4352,7 @@ impl BrowserState {
             || self.search.open
             || self.command_palette.open
             || self.theme_picker_open
+            || self.theme_editor.open
             || self.settings_panel_open
             || self.action_overflow_open
             || self.recovery_open
@@ -3306,12 +4674,14 @@ impl BrowserState {
                         FileDropMode::Copy => FileAction::Copy {
                             sources: request.sources,
                             destination: request.target.destination,
+                            conflict_behavior: self.settings.file_conflict_behavior,
                             resolutions: HashMap::new(),
                             operation_id: String::new(),
                         },
                         FileDropMode::Move => FileAction::Move {
                             sources: request.sources,
                             destination: request.target.destination,
+                            conflict_behavior: self.settings.file_conflict_behavior,
                             resolutions: HashMap::new(),
                             operation_id: String::new(),
                         },
@@ -3377,6 +4747,73 @@ impl BrowserState {
             self.pane_selection(self.settings.active_pane)
         } else {
             &self.selected_paths
+        }
+    }
+
+    pub(crate) fn active_pane_selected_path(&self) -> Option<&str> {
+        if self.settings.dual_pane_enabled && self.settings.active_pane == ActivePane::Right {
+            self.dual_pane.selected_path.as_deref()
+        } else {
+            self.selected_path.as_deref()
+        }
+    }
+
+    pub(crate) fn desktop_menu_text_edit_mut(&mut self, key: &str) -> Option<&mut TextEdit> {
+        if key.starts_with("theme-editor-") {
+            return crate::shell_theme_editor::desktop_menu_text_edit_mut(self, key);
+        }
+        match key {
+            "browser-address" => Some(&mut self.address),
+            "dual-pane-right-path-input" => Some(&mut self.dual_pane.path_edit),
+            "file-action-name" => Some(&mut self.name_input),
+            "file-search-field" => Some(&mut self.search.input),
+            "saved-search-name" => Some(&mut self.search.save_name),
+            "settings-search-field" => Some(&mut self.settings_ui.query),
+            "command-palette-search" => Some(&mut self.command_palette.query),
+            "batch-rename-find" => self
+                .batch_rename
+                .as_mut()
+                .map(|batch| &mut batch.find_pattern),
+            "batch-rename-replace" => self
+                .batch_rename
+                .as_mut()
+                .map(|batch| &mut batch.replacement),
+            "batch-rename-pattern" => self
+                .batch_rename
+                .as_mut()
+                .map(|batch| &mut batch.sequential_pattern),
+            "batch-rename-start" => self
+                .batch_rename
+                .as_mut()
+                .map(|batch| &mut batch.sequential_start),
+            "batch-rename-extension" => self
+                .batch_rename
+                .as_mut()
+                .map(|batch| &mut batch.new_extension),
+            _ => {
+                if let Some(index) = key
+                    .strip_prefix("batch-rename-name-")
+                    .and_then(|suffix| suffix.parse::<usize>().ok())
+                {
+                    return self
+                        .batch_rename
+                        .as_mut()
+                        .and_then(|batch| batch.entries.get_mut(index))
+                        .map(|entry| &mut entry.new_name);
+                }
+                match key {
+                    "archive-name" => Some(&mut self.archive.name_input),
+                    "archive-extract-parent" => Some(&mut self.archive.destination_parent),
+                    "archive-destination" => Some(&mut self.archive.destination_input),
+                    "archive-password" => Some(&mut self.archive.password),
+                    "archive-password-confirm" => Some(&mut self.archive.password_confirm),
+                    "archive-extract-password" => Some(&mut self.archive.extract_password),
+                    _ if key.ends_with("-perm-octal") => {
+                        Some(&mut self.permission_editor.octal_input)
+                    }
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -3507,6 +4944,11 @@ impl BrowserState {
         if self.settings.dual_pane_enabled == enabled {
             return;
         }
+        if !enabled {
+            self.release_right_preview_watcher();
+        }
+        self.clear_hover_card();
+        self.hover_card.clear_pointer_suppression();
         self.dismiss_background_context_menu();
         if enabled {
             if self.dual_pane.path.trim().is_empty() {
@@ -3536,6 +4978,18 @@ impl BrowserState {
         if self.settings.active_pane == pane {
             return;
         }
+        if pane != ActivePane::Right {
+            self.release_right_preview_watcher();
+        }
+        self.clear_hover_card();
+        self.hover_card.clear_pointer_suppression();
+        if self
+            .quicklook
+            .origin()
+            .is_some_and(|origin| origin.pane != pane)
+        {
+            self.quicklook.close();
+        }
         self.dismiss_background_context_menu();
         self.settings.active_pane = pane;
         self.persist_settings();
@@ -3549,10 +5003,14 @@ impl BrowserState {
         let path = resolve_user_path(&path, &self.home_folder)
             .to_string_lossy()
             .into_owned();
+        self.clear_hover_card();
+        self.hover_card.clear_pointer_suppression();
         if !Path::new(&path).is_absolute() {
             self.action_status = Some("Right pane path must be absolute".into());
             return;
         }
+        self.quicklook.close();
+        self.release_right_preview_watcher();
         self.set_active_pane(ActivePane::Right);
         self.dual_pane.path_edit.focused = false;
         self.dual_pane.set_path(path.clone(), record_history);
@@ -3639,6 +5097,7 @@ impl BrowserState {
         else {
             return;
         };
+        self.clear_hover_card();
         self.set_active_pane(ActivePane::Right);
         self.dual_pane.reveal = Some(index);
         if mods.shift {
@@ -3698,6 +5157,7 @@ impl BrowserState {
         else {
             return;
         };
+        self.clear_hover_card();
         let Some(index) = self
             .dual_pane
             .items
@@ -3745,6 +5205,7 @@ impl BrowserState {
         else {
             return false;
         };
+        self.clear_hover_card();
         self.dismiss_background_context_menu();
         self.set_active_pane(ActivePane::Right);
         if extend {
@@ -3795,6 +5256,7 @@ impl BrowserState {
     }
 
     pub(crate) fn select_all_dual_items(&mut self) {
+        self.clear_hover_card();
         self.set_active_pane(ActivePane::Right);
         self.dual_pane.selected_paths = self
             .dual_pane
@@ -3843,7 +5305,11 @@ impl BrowserState {
         } else if is_symlink {
             self.action_status = Some("Only regular files can be opened from the browser".into());
         } else {
-            self.submit_action(FileAction::Open { path });
+            self.submit_action(FileAction::Open {
+                path,
+                fixture_only: self.fixture_clipboard_only,
+                fixture_failure: self.fixture_native_failure("file-open"),
+            });
         }
     }
 
@@ -3864,7 +5330,6 @@ impl BrowserState {
         let home_route = self.is_home();
         self.batch_rename = None;
         self.close_search();
-        self.close_preview_panel();
         self.settings.show_hidden_files = show;
         self.persist_settings();
         if !home_route {
@@ -3976,15 +5441,20 @@ impl BrowserState {
     }
 
     fn navigate_to_inner(&mut self, path: String, record_history: bool, keep_columns: bool) {
+        self.clear_hover_card();
         self.command_palette.close();
         self.close_search();
         self.archive.close();
         self.close_duplicate_finder();
-        self.close_preview_panel();
+        if shell_home::is_home_path(&path) {
+            self.close_preview_panel();
+        }
+        self.quicklook.close();
         self.properties.close();
-        self.home_customize_open = false;
+        self.cancel_home_customize();
         let path_changed = path != self.current_path;
         if path_changed {
+            self.hover_card.clear_pointer_suppression();
             self.file_scroll.invalidate();
             self.pending_scroll_restore = None;
             self.scroll_save_due = None;
@@ -4101,8 +5571,62 @@ impl BrowserState {
         self.dismiss_context_menu();
     }
 
+    pub(crate) fn toggle_item_checkbox(&mut self, path: String, pane: ActivePane) {
+        self.dismiss_background_context_menu();
+        if pane == ActivePane::Right {
+            if !self.settings.dual_pane_enabled
+                || !self.dual_pane.items.iter().any(|item| item.path == path)
+            {
+                return;
+            }
+            self.set_active_pane(ActivePane::Right);
+            self.clear_hover_card();
+            if self
+                .dual_pane
+                .selected_paths
+                .iter()
+                .any(|selected| selected == &path)
+            {
+                self.dual_pane
+                    .selected_paths
+                    .retain(|selected| selected != &path);
+                if self.dual_pane.selected_paths.is_empty() {
+                    self.dual_pane.selected_path = None;
+                    self.dual_pane.selection_anchor = None;
+                } else {
+                    if self.dual_pane.selected_path.as_deref() == Some(path.as_str()) {
+                        self.dual_pane.selected_path =
+                            self.dual_pane.selected_paths.first().cloned();
+                    }
+                    if self.dual_pane.selection_anchor.as_deref() == Some(path.as_str()) {
+                        self.dual_pane.selection_anchor = self.dual_pane.selected_path.clone();
+                    }
+                }
+            } else {
+                self.dual_pane.selected_paths.push(path.clone());
+                self.dual_pane.selected_paths = self
+                    .dual_pane
+                    .items
+                    .iter()
+                    .filter(|item| self.dual_pane.selected_paths.contains(&item.path))
+                    .map(|item| item.path.clone())
+                    .collect();
+                self.dual_pane.selected_path = Some(path.clone());
+                self.dual_pane.selection_anchor = Some(path);
+            }
+            self.dual_pane.list_version = self.dual_pane.list_version.wrapping_add(1);
+        } else {
+            if !self.items.iter().any(|item| item.path == path) {
+                return;
+            }
+            self.set_active_pane(ActivePane::Left);
+            self.toggle_selection(&path);
+        }
+        self.dismiss_context_menu();
+    }
+
     fn set_single_selection(&mut self, path: String) {
-        self.close_preview_panel();
+        self.clear_hover_card();
         self.selected_paths.clear();
         self.selected_paths.push(path.clone());
         self.selected_path = Some(path.clone());
@@ -4112,12 +5636,112 @@ impl BrowserState {
         self.schedule_selection_persist();
     }
 
+    fn set_single_selection_for_pane(&mut self, pane: ActivePane, path: String) {
+        match pane {
+            ActivePane::Left => self.set_single_selection(path),
+            ActivePane::Right => {
+                self.clear_hover_card();
+                self.dual_pane.selected_paths.clear();
+                self.dual_pane.selected_paths.push(path.clone());
+                self.dual_pane.selected_path = Some(path.clone());
+                self.dual_pane.selection_anchor = Some(path);
+                self.dual_pane.list_version = self.dual_pane.list_version.wrapping_add(1);
+            }
+        }
+    }
+
+    fn finish_default_create(&mut self, pending: &PendingDefaultCreate, tx: &mut Tx) {
+        self.pending_default_create = None;
+        if self.active_tab_id != pending.tab_id || self.pane_path(pending.pane) != pending.parent {
+            return;
+        }
+        let name = pending.name();
+        let path = Path::new(&pending.parent)
+            .join(&name)
+            .to_string_lossy()
+            .into_owned();
+        self.set_single_selection_for_pane(pending.pane, path.clone());
+        let active_pane = if self.settings.dual_pane_enabled {
+            self.settings.active_pane
+        } else {
+            ActivePane::Left
+        };
+        if active_pane != pending.pane || self.name_action.is_some() {
+            return;
+        }
+        self.name_input = TextEdit::new(name.clone());
+        let selection_end = match pending.kind {
+            DefaultCreateKind::File => name.strip_suffix(".txt").map_or(name.len(), str::len),
+            DefaultCreateKind::Folder => name.len(),
+        };
+        self.name_input.set_selection(0, selection_end);
+        self.name_action = Some(NameAction::Rename { path });
+        tx.focus_when_shown("file-action-name", true);
+    }
+
+    fn finish_rename_after_success(&mut self, path: &str, new_name: &str) {
+        if matches!(
+            self.name_action.as_ref(),
+            Some(NameAction::Rename { path: editing }) if editing == path
+        ) {
+            self.name_action = None;
+        }
+        let Some(parent) = Path::new(path).parent() else {
+            return;
+        };
+        let new_path = parent.join(new_name).to_string_lossy().into_owned();
+        if self.selected_path.as_deref() == Some(path) {
+            self.replace_selection_path(ActivePane::Left, path, new_path.clone());
+        }
+        if self.dual_pane.selected_path.as_deref() == Some(path) {
+            self.replace_selection_path(ActivePane::Right, path, new_path);
+        }
+    }
+
+    fn replace_selection_path(&mut self, pane: ActivePane, old_path: &str, new_path: String) {
+        match pane {
+            ActivePane::Left => {
+                if self.selected_path.as_deref() != Some(old_path) {
+                    return;
+                }
+                self.selected_path = Some(new_path.clone());
+                for selected in &mut self.selected_paths {
+                    if selected == old_path {
+                        *selected = new_path.clone();
+                    }
+                }
+                if self.selection_anchor.as_deref() == Some(old_path) {
+                    self.selection_anchor = Some(new_path.clone());
+                }
+                if self.selection_focus_path.as_deref() == Some(old_path) {
+                    self.selection_focus_path = Some(new_path);
+                }
+                self.store_active_selection();
+                self.schedule_selection_persist();
+            }
+            ActivePane::Right => {
+                if self.dual_pane.selected_path.as_deref() != Some(old_path) {
+                    return;
+                }
+                self.dual_pane.selected_path = Some(new_path.clone());
+                for selected in &mut self.dual_pane.selected_paths {
+                    if selected == old_path {
+                        *selected = new_path.clone();
+                    }
+                }
+                if self.dual_pane.selection_anchor.as_deref() == Some(old_path) {
+                    self.dual_pane.selection_anchor = Some(new_path);
+                }
+                self.dual_pane.list_version = self.dual_pane.list_version.wrapping_add(1);
+            }
+        }
+    }
+
     pub(crate) fn select_context_item(&mut self, path: String) {
         if !self.selected_paths.contains(&path) {
             self.set_single_selection(path);
             return;
         }
-        self.close_preview_panel();
         self.selected_path = Some(path.clone());
         self.selection_anchor = Some(path.clone());
         self.selection_focus_path = Some(path);
@@ -4127,7 +5751,7 @@ impl BrowserState {
     }
 
     fn toggle_selection(&mut self, path: &str) {
-        self.close_preview_panel();
+        self.clear_hover_card();
         if self.selected_paths.iter().any(|selected| selected == path) {
             self.selected_paths.retain(|selected| selected != path);
             if self.selected_paths.is_empty() {
@@ -4168,7 +5792,7 @@ impl BrowserState {
         let Some(target_index) = self.items.iter().position(|item| item.path == path) else {
             return;
         };
-        self.close_preview_panel();
+        self.clear_hover_card();
         let anchor_path = self
             .selection_anchor
             .as_deref()
@@ -4200,7 +5824,7 @@ impl BrowserState {
         if self.items.is_empty() {
             return;
         }
-        self.close_preview_panel();
+        self.clear_hover_card();
         let primary = self
             .selected_path
             .as_ref()
@@ -4293,7 +5917,11 @@ impl BrowserState {
         } else if is_symlink {
             self.action_status = Some("Only regular files can be opened from the browser".into());
         } else {
-            self.submit_action(FileAction::Open { path });
+            self.submit_action(FileAction::Open {
+                path,
+                fixture_only: self.fixture_clipboard_only,
+                fixture_failure: self.fixture_native_failure("file-open"),
+            });
         }
     }
 
@@ -4303,7 +5931,7 @@ impl BrowserState {
     }
 
     pub(crate) fn open_search(&mut self) {
-        if self.is_home() {
+        if shell_home::is_home_path(self.active_pane_path()) {
             self.action_status = Some("Open a folder before searching".into());
             return;
         }
@@ -4333,6 +5961,58 @@ impl BrowserState {
     }
 
     pub(crate) fn open_preview_for(&mut self, file_path: String) {
+        if !self.preview.panel_supported_at_current_width() {
+            return;
+        }
+        let pane = self.preview_pane();
+        if shell_home::is_home_path(self.pane_path(pane))
+            || self.action_busy()
+            || self.name_action.is_some()
+            || self.batch_rename.is_some()
+            || self.conflict_prompt.is_some()
+            || self.archive.busy
+            || self.recovery_busy()
+        {
+            return;
+        }
+        let [selected_path] = self.pane_selection(pane) else {
+            return;
+        };
+        if selected_path != &file_path {
+            return;
+        }
+        let Some((owner_path, kind)) = self
+            .pane_items(pane)
+            .iter()
+            .find(|item| item.path == file_path)
+            .filter(|item| !item.is_directory && !item.is_symlink && !item.is_broken_symlink)
+            .map(|item| {
+                (
+                    self.pane_path(pane).to_owned(),
+                    shell_preview::classify_file(&item.name, &item.extension),
+                )
+            })
+        else {
+            return;
+        };
+        self.dismiss_context_menu();
+        self.close_search();
+        self.close_duplicate_finder();
+        self.archive.close();
+        self.properties.close();
+        self.recovery_open = false;
+        self.theme_picker_open = false;
+        self.load_preview_target(file_path, owner_path, pane, kind);
+    }
+
+    pub(crate) fn toggle_preview_panel(&mut self) {
+        if self.preview.open {
+            self.close_preview_panel();
+            return;
+        }
+        if !self.preview.panel_supported_at_current_width() {
+            return;
+        }
         if shell_home::is_home_path(self.active_pane_path())
             || self.action_busy()
             || self.name_action.is_some()
@@ -4343,24 +6023,6 @@ impl BrowserState {
         {
             return;
         }
-        let Some(item) = self
-            .active_pane_items()
-            .iter()
-            .find(|item| item.path == file_path)
-        else {
-            return;
-        };
-        if item.is_directory
-            || item.is_symlink
-            || item.is_broken_symlink
-            || !self
-                .active_pane_selection()
-                .iter()
-                .any(|selected| selected == &file_path)
-        {
-            return;
-        }
-        let kind = shell_preview::classify_file(&item.name, &item.extension);
         self.dismiss_context_menu();
         self.close_search();
         self.close_duplicate_finder();
@@ -4368,19 +6030,106 @@ impl BrowserState {
         self.properties.close();
         self.recovery_open = false;
         self.theme_picker_open = false;
-        self.preview.open(
-            file_path,
-            self.active_pane_path().to_owned(),
+        let pane = self.preview_pane();
+        self.preview.show_empty_selection(
+            self.pane_path(pane).to_owned(),
             self.active_tab_id.clone(),
-            kind,
+            pane,
+        );
+        self.sync_preview_to_selection();
+    }
+
+    fn preview_pane(&self) -> ActivePane {
+        if self.settings.dual_pane_enabled {
+            self.settings.active_pane
+        } else {
+            ActivePane::Left
+        }
+    }
+
+    fn sync_preview_to_selection(&mut self) -> bool {
+        if !self.preview.open {
+            return false;
+        }
+        let pane = self.preview_pane();
+        let owner_path = self.pane_path(pane).to_owned();
+        let tab_id = self.active_tab_id.clone();
+        let [file_path] = self.pane_selection(pane) else {
+            let changed = self.preview.show_empty_selection(owner_path, tab_id, pane);
+            #[cfg(target_os = "macos")]
+            let watcher_changed = self.sync_preview_file_watcher();
+            #[cfg(not(target_os = "macos"))]
+            let watcher_changed = false;
+            return changed || watcher_changed;
+        };
+        let target = self
+            .pane_items(pane)
+            .iter()
+            .find(|item| item.path == *file_path)
+            .filter(|item| !item.is_directory && !item.is_symlink && !item.is_broken_symlink)
+            .map(|item| {
+                (
+                    item.path.clone(),
+                    shell_preview::classify_file(&item.name, &item.extension),
+                )
+            });
+        let Some((file_path, kind)) = target else {
+            let changed = self.preview.show_empty_selection(owner_path, tab_id, pane);
+            #[cfg(target_os = "macos")]
+            let watcher_changed = self.sync_preview_file_watcher();
+            #[cfg(not(target_os = "macos"))]
+            let watcher_changed = false;
+            return changed || watcher_changed;
+        };
+        if self
+            .preview
+            .matches_target(&file_path, &owner_path, &tab_id, kind)
+        {
+            self.preview.set_owner_pane(pane);
+            return false;
+        }
+        self.load_preview_target(file_path, owner_path, pane, kind)
+    }
+
+    fn load_preview_target(
+        &mut self,
+        file_path: String,
+        owner_path: String,
+        pane: ActivePane,
+        kind: Option<shell_preview::PreviewKind>,
+    ) -> bool {
+        let tab_id = self.active_tab_id.clone();
+        if self
+            .preview
+            .matches_target(&file_path, &owner_path, &tab_id, kind)
+        {
+            self.preview.set_owner_pane(pane);
+            return false;
+        }
+        self.preview.open(
+            shell_preview::PreviewRequest {
+                file_path,
+                owner_path,
+                tab_id,
+                owner_pane: pane,
+                kind,
+                text_read_limit_bytes: shell_preview::PREVIEW_TEXT_READ_LIMIT_BYTES,
+                max_image_bytes: shell_preview::preview_limit_bytes(
+                    self.settings.max_preview_size_mb,
+                ),
+                media_autoplay: self.settings.auto_play_videos
+                    && kind == Some(shell_preview::PreviewKind::Video),
+            },
             self.waker.clone(),
         );
         #[cfg(target_os = "macos")]
-        self.sync_preview_file_watcher();
+        let _ = self.sync_preview_file_watcher();
+        true
     }
 
     pub(crate) fn close_preview_panel(&mut self) {
         self.preview.close();
+        self.release_right_preview_watcher();
         #[cfg(target_os = "macos")]
         {
             if let Some(lifecycle) = self.lifecycle.clone() {
@@ -4392,29 +6141,224 @@ impl BrowserState {
         }
     }
 
-    fn refresh_preview_after_watcher_listing(&mut self) {
-        if !self.preview.open {
+    pub(crate) fn toggle_quicklook_for_selected(&mut self, tx: &mut Tx) {
+        if self.quicklook.open {
+            self.close_quicklook(tx);
+            return;
+        }
+        self.open_quicklook_for_selected(tx);
+    }
+
+    pub(crate) fn open_quicklook_for_selected(&mut self, tx: &mut Tx) {
+        let pane = if self.settings.dual_pane_enabled {
+            self.settings.active_pane
+        } else {
+            ActivePane::Left
+        };
+        let [file_path] = self.pane_selection(pane) else {
+            return;
+        };
+        self.open_quicklook_for_path(file_path.clone(), pane, tx);
+    }
+
+    pub(crate) fn open_quicklook_for_context(&mut self, tx: &mut Tx) {
+        let Some(file_path) = self.context_menu_path.clone() else {
+            return;
+        };
+        let pane = self.context_menu_pane.unwrap_or({
+            if self.settings.dual_pane_enabled {
+                self.settings.active_pane
+            } else {
+                ActivePane::Left
+            }
+        });
+        self.open_quicklook_for_path(file_path, pane, tx);
+    }
+
+    fn open_quicklook_for_path(&mut self, file_path: String, pane: ActivePane, tx: &mut Tx) {
+        if (pane == ActivePane::Right && !self.settings.dual_pane_enabled)
+            || shell_home::is_home_path(self.pane_path(pane))
+            || self.action_busy()
+            || self.name_action.is_some()
+            || self.batch_rename.is_some()
+            || self.conflict_prompt.is_some()
+            || self.archive.busy
+            || self.recovery_busy()
+            || self.settings_panel_open
+        {
+            return;
+        }
+        let Some((origin, file)) = self
+            .pane_items(pane)
+            .iter()
+            .find(|item| item.path == file_path)
+            .filter(|item| !item.is_directory && !item.is_symlink && !item.is_broken_symlink)
+            .map(|item| {
+                (
+                    QuickLookOrigin {
+                        pane,
+                        tab_id: self.active_tab_id.clone(),
+                        file_path: item.path.clone(),
+                    },
+                    QuickLookFileMetadata {
+                        name: item.name.clone(),
+                        size: item.size,
+                        modified: item.modified,
+                        kind: shell_preview::classify_file(&item.name, &item.extension),
+                    },
+                )
+            })
+        else {
+            return;
+        };
+        let context = QuickLookContext {
+            origin,
+            owner_path: self.pane_path(pane).to_owned(),
+            selection_snapshot: self.pane_selection(pane).to_vec(),
+        };
+        let media_autoplay = self.settings.auto_play_videos
+            && matches!(
+                file.kind,
+                Some(shell_preview::PreviewKind::Audio | shell_preview::PreviewKind::Video)
+            );
+
+        self.set_active_pane(pane);
+        self.dismiss_context_menu();
+        self.command_palette.close();
+        self.close_search();
+        self.close_duplicate_finder();
+        self.archive.close();
+        self.properties.close();
+        self.recovery_open = false;
+        self.theme_picker_open = false;
+        self.quicklook.open(
+            context,
+            file,
+            shell_preview::preview_limit_bytes(self.settings.max_preview_size_mb),
+            media_autoplay,
+            self.waker.clone(),
+        );
+        tx.focus_when_shown("quicklook-close", true);
+    }
+
+    pub(crate) fn close_quicklook(&mut self, tx: &mut Tx) {
+        let Some(origin) = self.quicklook.close() else {
+            return;
+        };
+        if origin.tab_id != self.active_tab_id
+            || origin.pane
+                != if self.settings.dual_pane_enabled {
+                    self.settings.active_pane
+                } else {
+                    ActivePane::Left
+                }
+        {
+            return;
+        }
+        let key = quicklook_origin_focus_key(self, &origin).unwrap_or_else(|| {
+            if origin.pane == ActivePane::Right {
+                "dual-pane-right-list".into()
+            } else {
+                "file-more-actions".into()
+            }
+        });
+        tx.focus(&key, true);
+    }
+
+    pub(crate) fn open_preview_document(&mut self, displayed_path: &str) {
+        let pane = self.preview.owner_pane();
+        if !self.preview.open
+            || self.preview.file_path != displayed_path
+            || self.preview.owner_path() != self.pane_path(pane)
+            || !self
+                .pane_items(pane)
+                .iter()
+                .any(|item| item.path == displayed_path && !item.is_directory && !item.is_symlink)
+        {
+            return;
+        }
+        self.submit_action(FileAction::Open {
+            path: displayed_path.to_owned(),
+            fixture_only: self.fixture_clipboard_only,
+            fixture_failure: self.fixture_native_failure("file-open"),
+        });
+    }
+
+    pub(crate) fn open_quicklook_file(&mut self, tx: &mut Tx) {
+        let Some(origin) = self.quicklook.origin().cloned() else {
+            return;
+        };
+        let Some(item) = self
+            .pane_items(origin.pane)
+            .iter()
+            .find(|item| item.path == origin.file_path)
+            .filter(|item| !item.is_directory && !item.is_symlink && !item.is_broken_symlink)
+        else {
+            self.close_quicklook(tx);
+            return;
+        };
+        let (path, is_directory, is_symlink) = (
+            item.path.clone(),
+            item.is_directory,
+            item.is_symlink || item.is_broken_symlink,
+        );
+        let pane = origin.pane;
+        self.close_quicklook(tx);
+        match pane {
+            ActivePane::Left => self.open_item(path, is_directory, is_symlink),
+            ActivePane::Right => self.open_dual_item(path, is_directory, is_symlink),
+        }
+    }
+
+    fn refresh_preview_after_listing(&mut self, listing_pane: ActivePane, listing_path: &str) {
+        if !self.preview.open || self.preview.file_path.is_empty() {
+            return;
+        }
+        if self.preview.owner_pane() != listing_pane {
+            return;
+        }
+        let pane = listing_pane;
+        if self.preview.owner_path() != self.pane_path(pane)
+            || self.preview.owner_path() != listing_path
+        {
             return;
         }
         let file_path = self.preview.file_path.clone();
-        if self.selected_path.as_deref() != Some(file_path.as_str()) {
-            self.close_preview_panel();
+        let pane_selection = self.pane_selection(pane);
+        if pane_selection.len() != 1 || pane_selection[0] != file_path {
+            self.sync_preview_to_selection();
             return;
         }
-        let Some(item) = self.items.iter().find(|item| item.path == file_path) else {
-            self.close_preview_panel();
+        let owner_path = self.preview.owner_path().to_owned();
+        let Some((name, extension, is_directory, is_symlink, is_broken_symlink)) = self
+            .pane_items(pane)
+            .iter()
+            .find(|item| item.path == file_path)
+            .map(|item| {
+                (
+                    item.name.clone(),
+                    item.extension.clone(),
+                    item.is_directory,
+                    item.is_symlink,
+                    item.is_broken_symlink,
+                )
+            })
+        else {
+            self.sync_preview_to_selection();
             return;
         };
-        if item.is_directory || item.is_symlink || item.is_broken_symlink {
-            self.close_preview_panel();
+        if is_directory || is_symlink || is_broken_symlink {
+            self.sync_preview_to_selection();
             return;
         }
 
-        match (
-            self.preview.kind,
-            shell_preview::classify_file(&item.name, &item.extension),
-        ) {
-            (Some(_), Some(kind)) => {
+        let kind = shell_preview::classify_file(&name, &extension);
+        match (self.preview.kind, kind) {
+            (Some(previous), Some(kind)) => {
+                if previous != kind {
+                    self.load_preview_target(file_path, owner_path, pane, Some(kind));
+                    return;
+                }
                 #[cfg(target_os = "macos")]
                 if self.preview_watch_path.as_deref() == Some(file_path.as_str()) {
                     self.preview_watch_needs_rearm = true;
@@ -4422,7 +6366,9 @@ impl BrowserState {
                 self.preview.refresh(kind, self.waker.clone());
             }
             (None, None) => self.preview.validate_regular_target(self.waker.clone()),
-            _ => self.close_preview_panel(),
+            (_, kind) => {
+                self.load_preview_target(file_path, owner_path, pane, kind);
+            }
         }
     }
 
@@ -4474,6 +6420,10 @@ impl BrowserState {
 
     pub(crate) fn window_focus_changed(&mut self, focused: bool) {
         self.window_focused = focused;
+        if !focused {
+            self.clear_hover_card();
+            self.hover_card.clear_pointer_suppression();
+        }
         if self.native_window_fixture.is_some() {
             self.fixture_focused = focused;
             self.trace_fixture_state("focus");
@@ -4481,7 +6431,7 @@ impl BrowserState {
         let _ = self.sync_inspector_checksum();
     }
 
-    fn trace_fixture_state(&self, event: &str) {
+    pub(crate) fn trace_fixture_state(&self, event: &str) {
         if let Some(fixture) = &self.native_window_fixture {
             fixture.trace_state(event, self);
         }
@@ -4574,7 +6524,20 @@ impl BrowserState {
     }
 
     pub(crate) fn confirm_trash_selected_duplicates(&mut self) {
+        let was_busy = self.duplicates.trash_busy;
+        let count = self.duplicates.selected_duplicate_file_count();
         self.duplicates.confirm_trash_selected_duplicates();
+        if !was_busy && self.duplicates.trash_busy {
+            self.duplicate_trash_queue_id = Some(self.start_operation_queue_owner(
+                OperationKind::Delete,
+                format!(
+                    "Move {count} duplicate file{} to Trash",
+                    if count == 1 { "" } else { "s" }
+                ),
+                count as u64,
+                false,
+            ));
+        }
     }
 
     pub(crate) fn cancel_trash_selected_duplicates(&mut self) {
@@ -4704,12 +6667,74 @@ impl BrowserState {
                 0,
                 true,
             ));
+            self.archive_queue_operation_id = self.archive.operation_id().map(str::to_owned);
         }
     }
 
     pub(crate) fn submit_archive_extract(&mut self) {
         let was_busy = self.archive.busy;
-        self.archive.submit_extract(self.waker.clone());
+        let mut fixture_timing = crate::shell_archive::ArchiveFixtureTiming::default();
+        if self.fixture_clipboard_only {
+            fixture_timing.completion_delay_ms =
+                std::env::var("IYERIS_FIXTURE_ARCHIVE_COMPLETION_DELAY_MS")
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or_default()
+                    .min(5_000);
+            let current = std::env::var("IYERIS_FIXTURE_ARCHIVE_PROGRESS_BARRIER_CURRENT")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok());
+            let delay_ms = std::env::var("IYERIS_FIXTURE_ARCHIVE_PROGRESS_BARRIER_MS")
+                .ok()
+                .and_then(|value| value.parse::<u64>().ok());
+            let early_member = std::env::var("IYERIS_FIXTURE_ARCHIVE_PROGRESS_EARLY_MEMBER").ok();
+            let late_member = std::env::var("IYERIS_FIXTURE_ARCHIVE_PROGRESS_LATE_MEMBER").ok();
+            let fixture_root = self.fixture_git_root.as_ref();
+            let destination = self.archive.destination_path();
+            if let (
+                Some(current),
+                Some(delay_ms),
+                Some(early_member),
+                Some(late_member),
+                Some(fixture_root),
+                Some(destination),
+            ) = (
+                current,
+                delay_ms,
+                early_member,
+                late_member,
+                fixture_root,
+                destination,
+            ) {
+                let valid_member_name = |name: &str| {
+                    !name.is_empty()
+                        && name.len() <= 255
+                        && !name.contains('/')
+                        && !name.contains('\\')
+                        && Path::new(name)
+                            .file_name()
+                            .is_some_and(|file_name| file_name.to_string_lossy() == name)
+                };
+                if (1..=10_000).contains(&current)
+                    && (1..=5_000).contains(&delay_ms)
+                    && valid_member_name(&early_member)
+                    && valid_member_name(&late_member)
+                {
+                    fixture_timing.progress_barrier =
+                        Some(crate::shell_archive::ArchiveProgressBarrier {
+                            current,
+                            delay_ms,
+                            snapshot: Some(crate::shell_archive::ArchiveProgressBarrierSnapshot {
+                                output_path: fixture_root.join("archive-progress-barrier.json"),
+                                early_member_path: destination.join(early_member),
+                                late_member_path: destination.join(late_member),
+                            }),
+                        });
+                }
+            }
+        }
+        self.archive
+            .submit_extract(self.waker.clone(), fixture_timing);
         if !was_busy && self.archive.busy {
             let name = Path::new(self.archive.destination_input.text.trim())
                 .file_name()
@@ -4721,7 +6746,26 @@ impl BrowserState {
                 0,
                 true,
             ));
+            self.archive_queue_operation_id = self.archive.operation_id().map(str::to_owned);
         }
+    }
+
+    pub(crate) fn open_archive_parent_picker(&mut self) {
+        if !self.archive.open
+            || self.archive.mode != crate::shell_archive::ArchiveMode::Browse
+            || self.archive.busy
+            || self.destination_picker.open
+        {
+            return;
+        }
+        let current_parent = self.archive.destination_parent.text.trim();
+        let initial_path = if Path::new(current_parent).is_absolute() {
+            current_parent.to_owned()
+        } else {
+            self.active_pane_path().to_owned()
+        };
+        self.destination_picker
+            .open_for_archive_parent(initial_path, self.waker.clone());
     }
 
     pub(crate) fn submit_archive_list(&mut self) {
@@ -4824,12 +6868,8 @@ impl BrowserState {
                 &self.properties.item_path,
             );
             self.properties_checksum_operation_id = Some(operation_id);
-            self.properties_checksum_queue_id = Some(self.start_operation_queue_owner(
-                OperationKind::Checksum,
-                name,
-                0,
-                true,
-            ));
+            self.properties_checksum_queue_id =
+                Some(self.start_operation_queue_owner(OperationKind::Checksum, name, 0, true));
         }
     }
 
@@ -4854,15 +6894,13 @@ impl BrowserState {
         {
             let name = checksum_operation_name(
                 &self.inspector_checksum.algorithm,
-                scope.as_ref().map_or("selected file", |scope| &scope.item_path),
+                scope
+                    .as_ref()
+                    .map_or("selected file", |scope| &scope.item_path),
             );
             self.inspector_checksum_operation_id = Some(operation_id);
-            self.inspector_checksum_queue_id = Some(self.start_operation_queue_owner(
-                OperationKind::Checksum,
-                name,
-                0,
-                true,
-            ));
+            self.inspector_checksum_queue_id =
+                Some(self.start_operation_queue_owner(OperationKind::Checksum, name, 0, true));
         }
     }
 
@@ -4937,6 +6975,7 @@ impl BrowserState {
 
     fn stop_directory_watcher(&mut self) {
         self.watch_generation = self.watch_generation.wrapping_add(1);
+        self.release_right_preview_watcher();
         if let Some(lifecycle) = self.lifecycle.clone() {
             #[cfg(target_os = "macos")]
             self.unwatch_preview_file(&lifecycle);
@@ -4989,7 +7028,7 @@ impl BrowserState {
     }
 
     pub(crate) fn set_global_search(&mut self, is_global: bool) {
-        if !is_global && self.is_home() {
+        if !is_global && shell_home::is_home_path(self.active_pane_path()) {
             self.action_status = Some("Open a folder or use global search".into());
             return;
         }
@@ -5035,7 +7074,7 @@ impl BrowserState {
     }
 
     pub(crate) fn submit_search(&mut self) {
-        if self.is_home() && !self.search.is_global {
+        if shell_home::is_home_path(self.active_pane_path()) && !self.search.is_global {
             self.search.invalidate();
             self.action_status = Some("Open a folder or use global search".into());
             return;
@@ -5064,13 +7103,20 @@ impl BrowserState {
             self.persist_settings();
         }
 
-        if !self.search.is_global && self.loading {
+        let local_path = self.active_pane_path().to_owned();
+        let (local_loading, local_error) =
+            if self.settings.dual_pane_enabled && self.settings.active_pane == ActivePane::Right {
+                (self.dual_pane.loading, self.dual_pane.error.as_deref())
+            } else {
+                (self.loading, self.listing_error.as_deref())
+            };
+        if !self.search.is_global && local_loading {
             self.search
-                .defer_until_listing(self.current_path.clone(), self.active_tab_id.clone());
+                .defer_until_listing(local_path.clone(), self.active_tab_id.clone());
             return;
         }
         if !self.search.is_global
-            && let Some(error) = self.listing_error.as_deref()
+            && let Some(error) = local_error
         {
             self.search
                 .set_scope_error(format!("The current search folder is unavailable: {error}"));
@@ -5079,7 +7125,7 @@ impl BrowserState {
         self.search.submit(
             SearchContext {
                 paths: self.paths.clone(),
-                path: self.current_path.clone(),
+                path: local_path,
                 home_path: self.home_folder.clone(),
                 tab_id: self.active_tab_id.clone(),
                 include_hidden: self.settings.show_hidden_files,
@@ -5213,7 +7259,7 @@ impl BrowserState {
                     .and_then(|saved| saved.use_count)
                     .unwrap_or(0),
             ),
-            scope_path: (!self.search.is_global).then(|| self.current_path.clone()),
+            scope_path: (!self.search.is_global).then(|| self.active_pane_path().to_owned()),
             filters: self.search.filters.saved_filters(),
         };
         if let Some(index) = existing_index {
@@ -5410,11 +7456,11 @@ impl BrowserState {
     }
 
     pub(crate) fn begin_create_folder(&mut self) {
-        self.begin_create_folder_in(self.current_path.clone());
+        self.begin_default_create(DefaultCreateKind::Folder);
     }
 
     pub(crate) fn begin_create_folder_in(&mut self, parent: String) {
-        if self.is_home()
+        if shell_home::is_home_path(&parent)
             || self.action_busy()
             || self.batch_rename.is_some()
             || self.conflict_prompt.is_some()
@@ -5427,11 +7473,52 @@ impl BrowserState {
     }
 
     pub(crate) fn begin_create_file(&mut self) {
-        self.begin_create_file_in(self.current_path.clone());
+        self.begin_default_create(DefaultCreateKind::File);
+    }
+
+    fn begin_default_create(&mut self, kind: DefaultCreateKind) {
+        let pane = if self.settings.dual_pane_enabled {
+            self.settings.active_pane
+        } else {
+            ActivePane::Left
+        };
+        let parent = self.pane_path(pane).to_owned();
+        if shell_home::is_home_path(&parent)
+            || self.action_busy()
+            || self.batch_rename.is_some()
+            || self.conflict_prompt.is_some()
+            || self.name_action.is_some()
+            || self.pending_default_create.is_some()
+        {
+            return;
+        }
+        let mut pending = PendingDefaultCreate {
+            parent,
+            pane,
+            tab_id: self.active_tab_id.clone(),
+            kind,
+            candidate: 1,
+        };
+        while pending.candidate < 10_000
+            && std::fs::symlink_metadata(Path::new(&pending.parent).join(pending.name())).is_ok()
+        {
+            pending.candidate += 1;
+        }
+        if pending.candidate == 10_000
+            && std::fs::symlink_metadata(Path::new(&pending.parent).join(pending.name())).is_ok()
+        {
+            self.action_status = Some("No available default name could be created".into());
+            return;
+        }
+        self.dismiss_context_menu();
+        self.name_input = TextEdit::new("");
+        let action = pending.action();
+        self.pending_default_create = Some(pending);
+        self.submit_action(action);
     }
 
     pub(crate) fn begin_create_file_in(&mut self, parent: String) {
-        if self.is_home()
+        if shell_home::is_home_path(&parent)
             || self.action_busy()
             || self.batch_rename.is_some()
             || self.conflict_prompt.is_some()
@@ -5444,36 +7531,40 @@ impl BrowserState {
     }
 
     pub(crate) fn begin_rename(&mut self) {
-        if self.is_home()
+        if shell_home::is_home_path(self.active_pane_path())
             || self.action_busy()
             || self.batch_rename.is_some()
             || self.conflict_prompt.is_some()
-            || self.selected_paths.len() != 1
+            || self.active_pane_selection().len() != 1
         {
             return;
         }
-        let Some(selected) = self.selected_path.as_deref() else {
+        let Some(selected) = self.active_pane_selected_path().map(str::to_owned) else {
             return;
         };
-        let Some(item) = self.items.iter().find(|item| item.path == selected) else {
+        let Some((name, is_directory)) = self
+            .active_pane_items()
+            .iter()
+            .find(|item| item.path == selected)
+            .map(|item| (item.name.clone(), item.is_directory))
+        else {
             return;
         };
-        self.name_input = TextEdit::new(item.name.clone());
-        if item.is_directory {
-            self.name_input.set_selection(0, item.name.len());
-        } else if let Some(extension_start) = item.name.rfind('.').filter(|index| *index > 0) {
+        self.name_input = TextEdit::new(name.clone());
+        if is_directory {
+            self.name_input.set_selection(0, name.len());
+        } else if let Some(extension_start) = name.rfind('.').filter(|index| *index > 0) {
             self.name_input.set_selection(0, extension_start);
         } else {
-            self.name_input.set_selection(0, item.name.len());
+            self.name_input.set_selection(0, name.len());
         }
-        self.name_action = Some(NameAction::Rename {
-            path: item.path.clone(),
-        });
+        self.name_action = Some(NameAction::Rename { path: selected });
         self.dismiss_context_menu();
     }
 
     pub(crate) fn begin_batch_rename(&mut self) {
-        if self.action_busy()
+        if shell_home::is_home_path(self.active_pane_path())
+            || self.action_busy()
             || self.batch_rename.is_some()
             || self.name_action.is_some()
             || self.conflict_prompt.is_some()
@@ -5481,19 +7572,20 @@ impl BrowserState {
         {
             return;
         }
-        if self.selected_paths.len() < 2 {
+        let selected_paths = self.active_pane_selection();
+        if selected_paths.len() < 2 {
             self.action_status = Some("Select at least two sibling items to batch rename".into());
             return;
         }
-        if self.selected_paths.len() > MAX_BATCH_RENAME_ITEMS {
+        if selected_paths.len() > MAX_BATCH_RENAME_ITEMS {
             self.action_status = Some(format!(
                 "Batch rename supports up to {MAX_BATCH_RENAME_ITEMS} items"
             ));
             return;
         }
-        let selected: HashSet<&str> = self.selected_paths.iter().map(String::as_str).collect();
+        let selected: HashSet<&str> = selected_paths.iter().map(String::as_str).collect();
         let mut entries = self
-            .items
+            .active_pane_items()
             .iter()
             .filter(|item| selected.contains(item.path.as_str()))
             .map(|item| (item.path.clone(), item.name.clone()))
@@ -5502,22 +7594,23 @@ impl BrowserState {
             self.action_status = Some("The selection changed; select the items again".into());
             return;
         }
-        if let Some(primary) = self.selected_path.as_deref()
+        if let Some(primary) = self.active_pane_selected_path()
             && let Some(index) = entries.iter().position(|(path, _)| path == primary)
         {
             let primary = entries.remove(index);
             entries.insert(0, primary);
         }
+        let parent_path = self.active_pane_path().to_owned();
         for (path, _) in &entries {
             if Path::new(path)
                 .parent()
-                .is_none_or(|parent| parent != Path::new(&self.current_path))
+                .is_none_or(|parent| parent != Path::new(&parent_path))
             {
                 self.action_status = Some("Batch rename only supports sibling items".into());
                 return;
             }
         }
-        match BatchRenameState::new(self.current_path.clone(), entries, &self.items) {
+        match BatchRenameState::new(parent_path, entries, self.active_pane_items()) {
             Ok(batch) => {
                 self.dismiss_context_menu();
                 self.close_search();
@@ -5561,13 +7654,19 @@ impl BrowserState {
         if self.action_busy() || self.batch_rename.is_some() {
             return;
         }
-        let Some(name_action) = self.name_action.take() else {
+        let Some(name_action) = self.name_action.clone() else {
             return;
         };
         let name = self.name_input.text.trim().to_owned();
         let action = match name_action {
-            NameAction::CreateFolder { parent } => FileAction::CreateFolder { parent, name },
-            NameAction::CreateFile { parent } => FileAction::CreateFile { parent, name },
+            NameAction::CreateFolder { parent } => {
+                self.name_action = None;
+                FileAction::CreateFolder { parent, name }
+            }
+            NameAction::CreateFile { parent } => {
+                self.name_action = None;
+                FileAction::CreateFile { parent, name }
+            }
             NameAction::Rename { path } => FileAction::Rename {
                 path,
                 new_name: name,
@@ -5590,17 +7689,20 @@ impl BrowserState {
         if !self.can_enqueue_transfer() {
             return;
         }
-        let available: HashSet<&str> = self.items.iter().map(|item| item.path.as_str()).collect();
+        let available: HashSet<&str> = self
+            .active_pane_items()
+            .iter()
+            .map(|item| item.path.as_str())
+            .collect();
         let Some(primary) = self
-            .selected_path
-            .as_ref()
-            .filter(|primary| available.contains(primary.as_str()))
-            .cloned()
+            .active_pane_selected_path()
+            .filter(|primary| available.contains(primary))
+            .map(str::to_owned)
         else {
             return;
         };
         let mut paths = self
-            .selected_paths
+            .active_pane_selection()
             .iter()
             .filter(|path| available.contains(path.as_str()))
             .cloned()
@@ -5662,7 +7764,11 @@ impl BrowserState {
         };
         let clear_clipboard_on_success = clipboard.mode == ClipboardMode::Cut;
         self.dismiss_context_menu();
-        let action = Self::clipboard_transfer_action(clipboard, destination);
+        let action = Self::clipboard_transfer_action(
+            clipboard,
+            destination,
+            self.settings.file_conflict_behavior,
+        );
         self.submit_action_with_clipboard_cleanup(action, clear_clipboard_on_success);
     }
 
@@ -5726,8 +7832,11 @@ impl BrowserState {
             }
             match completion.result {
                 Ok(Some(clipboard)) => {
-                    let action =
-                        Self::clipboard_transfer_action(clipboard, completion.scope.destination);
+                    let action = Self::clipboard_transfer_action(
+                        clipboard,
+                        completion.scope.destination,
+                        self.settings.file_conflict_behavior,
+                    );
                     // The external operating system clipboard remains authoritative. In
                     // particular, never let an external Cut clear a newer local clipboard.
                     self.submit_action_with_clipboard_cleanup(action, false);
@@ -5760,18 +7869,24 @@ impl BrowserState {
             && self.conflict_prompt.is_none()
     }
 
-    fn clipboard_transfer_action(clipboard: ClipboardContent, destination: String) -> FileAction {
+    fn clipboard_transfer_action(
+        clipboard: ClipboardContent,
+        destination: String,
+        conflict_behavior: FileConflictBehavior,
+    ) -> FileAction {
         let resolutions = HashMap::new();
         match clipboard.mode {
             ClipboardMode::Copy => FileAction::Copy {
                 sources: clipboard.paths,
                 destination,
+                conflict_behavior,
                 resolutions,
                 operation_id: String::new(),
             },
             ClipboardMode::Cut => FileAction::Move {
                 sources: clipboard.paths,
                 destination,
+                conflict_behavior,
                 resolutions,
                 operation_id: String::new(),
             },
@@ -5822,12 +7937,14 @@ impl BrowserState {
             ClipboardMode::Copy => FileAction::Copy {
                 sources,
                 destination,
+                conflict_behavior: self.settings.file_conflict_behavior,
                 resolutions,
                 operation_id: String::new(),
             },
             ClipboardMode::Cut => FileAction::Move {
                 sources,
                 destination,
+                conflict_behavior: self.settings.file_conflict_behavior,
                 resolutions,
                 operation_id: String::new(),
             },
@@ -6052,7 +8169,7 @@ impl BrowserState {
 
     fn submit_action_with_options(
         &mut self,
-        mut action: FileAction,
+        action: FileAction,
         clear_clipboard_on_success: bool,
         remember_destination_on_success: bool,
     ) {
@@ -6175,14 +8292,8 @@ impl BrowserState {
         self.operation_queue.mark_cancelled(id);
     }
 
-    pub(crate) fn fail_operation_queue_owner(
-        &mut self,
-        id: &str,
-        error: String,
-        retryable: bool,
-    ) {
-        self.operation_queue
-            .mark_owner_failed(id, error, retryable);
+    pub(crate) fn fail_operation_queue_owner(&mut self, id: &str, error: String, retryable: bool) {
+        self.operation_queue.mark_owner_failed(id, error, retryable);
         self.set_operation_panel_collapsed(false);
     }
 
@@ -6193,20 +8304,15 @@ impl BrowserState {
 
     fn reconcile_property_checksum_queue(&mut self) -> bool {
         let loading = self.properties.checksum_loading;
-        let operation_id = self
-            .properties
-            .checksum_operation_id()
-            .map(str::to_owned);
+        let operation_id = self.properties.checksum_operation_id().map(str::to_owned);
         let mut changed = false;
         if let Some(queue_id) = self.properties_checksum_queue_id.clone() {
             if !loading {
-                let status = self.properties.checksum_message.clone();
-                finish_checksum_queue_row(
-                    self,
-                    &queue_id,
-                    &status,
-                    self.properties.checksum_cancel_requested,
-                );
+                let outcome = self.properties.checksum_outcome.take().filter(|outcome| {
+                    Some(outcome.operation_id.as_str())
+                        == self.properties_checksum_operation_id.as_deref()
+                });
+                finish_checksum_queue_row(self, &queue_id, outcome);
                 self.properties_checksum_queue_id = None;
                 self.properties_checksum_operation_id = None;
                 changed = true;
@@ -6221,12 +8327,8 @@ impl BrowserState {
             let path = self.properties.item_path.clone();
             let name = checksum_operation_name(&self.properties.checksum_algorithm, &path);
             self.properties_checksum_operation_id = operation_id;
-            self.properties_checksum_queue_id = Some(self.start_operation_queue_owner(
-                OperationKind::Checksum,
-                name,
-                0,
-                true,
-            ));
+            self.properties_checksum_queue_id =
+                Some(self.start_operation_queue_owner(OperationKind::Checksum, name, 0, true));
             changed = true;
         }
         changed
@@ -6234,20 +8336,15 @@ impl BrowserState {
 
     fn reconcile_inspector_checksum_queue(&mut self) -> bool {
         let loading = self.inspector_checksum.loading;
-        let operation_id = self
-            .inspector_checksum
-            .operation_id()
-            .map(str::to_owned);
+        let operation_id = self.inspector_checksum.operation_id().map(str::to_owned);
         let mut changed = false;
         if let Some(queue_id) = self.inspector_checksum_queue_id.clone() {
             if !loading {
-                let status = self.inspector_checksum.status.clone();
-                finish_checksum_queue_row(
-                    self,
-                    &queue_id,
-                    &status,
-                    self.inspector_checksum.cancel_requested,
-                );
+                let outcome = self.inspector_checksum.outcome.take().filter(|outcome| {
+                    Some(outcome.operation_id.as_str())
+                        == self.inspector_checksum_operation_id.as_deref()
+                });
+                finish_checksum_queue_row(self, &queue_id, outcome);
                 self.inspector_checksum_queue_id = None;
                 self.inspector_checksum_operation_id = None;
                 changed = true;
@@ -6264,12 +8361,8 @@ impl BrowserState {
                 .map_or_else(|| "selected file".to_owned(), |scope| scope.item_path);
             let name = checksum_operation_name(&self.inspector_checksum.algorithm, &path);
             self.inspector_checksum_operation_id = operation_id;
-            self.inspector_checksum_queue_id = Some(self.start_operation_queue_owner(
-                OperationKind::Checksum,
-                name,
-                0,
-                true,
-            ));
+            self.inspector_checksum_queue_id =
+                Some(self.start_operation_queue_owner(OperationKind::Checksum, name, 0, true));
             changed = true;
         }
         changed
@@ -6492,9 +8585,40 @@ impl BrowserState {
         }
     }
 
+    fn retry_default_create_if_collision(&mut self, completion: &ActionCompletion) -> bool {
+        if completion.result.is_ok() {
+            return false;
+        }
+        let Some(mut pending) = self.pending_default_create.clone() else {
+            return false;
+        };
+        if !pending.matches_action(&completion.action)
+            || std::fs::symlink_metadata(Path::new(&pending.parent).join(pending.name())).is_err()
+        {
+            return false;
+        }
+        if pending.candidate >= 9_999 {
+            self.pending_default_create = None;
+            return false;
+        }
+        pending.candidate += 1;
+        let action = pending.action();
+        self.pending_default_create = Some(pending);
+        self.active_action_id = None;
+        self.active_queue_id = None;
+        self.active_action_operation_id = None;
+        self.transfer_progress = None;
+        self.transfer_cancel_requested = false;
+        self.submit_action(action);
+        true
+    }
+
     fn complete_action(&mut self, completion: ActionCompletion, tx: &mut Tx) -> bool {
         if self.active_action_id != Some(completion.id) {
             return false;
+        }
+        if self.retry_default_create_if_collision(&completion) {
+            return true;
         }
         let queue_retry = completion
             .queue_id
@@ -6538,6 +8662,11 @@ impl BrowserState {
             self.can_undo = undo_state.can_undo;
             self.can_redo = undo_state.can_redo;
         }
+        let default_create = self
+            .pending_default_create
+            .as_ref()
+            .filter(|pending| pending.matches_action(&completion.action))
+            .cloned();
         match completion.result {
             Ok(()) => {
                 if let Some(queue_id) = completion.queue_id.as_deref() {
@@ -6575,9 +8704,15 @@ impl BrowserState {
                         }
                     });
                 self.set_completion_status(&completion.action, copy_status_is_current, status);
+                if let Some(pending) = default_create.as_ref() {
+                    self.finish_default_create(pending, tx);
+                }
                 self.conflict_prompt = None;
                 if let FileAction::Open { path, .. } = &completion.action {
                     self.record_recent_file(path);
+                }
+                if let FileAction::Rename { path, new_name } = &completion.action {
+                    self.finish_rename_after_success(path, new_name);
                 }
                 if matches!(&completion.action, FileAction::BatchRename { .. }) {
                     self.batch_rename = None;
@@ -6602,13 +8737,33 @@ impl BrowserState {
                 if completion.action.refresh_after_success() {
                     if completion.refresh_visible_panes {
                         self.refresh_visible_panes_for_paths(&completion.refresh_paths);
-                    } else if completion.refresh_path.as_deref() == Some(self.current_path.as_str())
-                    {
-                        self.start_listing();
+                    } else if let Some(refresh_path) = completion.refresh_path.as_ref() {
+                        self.refresh_visible_panes_for_paths(std::slice::from_ref(refresh_path));
                     }
                 }
             }
             Err(CoreError::DestinationConflict(item_name)) => {
+                if default_create.is_some() {
+                    self.pending_default_create = None;
+                }
+                if let FileAction::Rename { path, .. } = &completion.action
+                    && matches!(
+                        self.name_action.as_ref(),
+                        Some(NameAction::Rename { path: editing }) if editing == path
+                    )
+                {
+                    self.set_completion_status(
+                        &completion.action,
+                        copy_status_is_current,
+                        format!("Rename failed: {item_name} already exists"),
+                    );
+                    tx.focus_when_shown("file-action-name", true);
+                    if let Some(refresh_path) = completion.refresh_path.as_ref() {
+                        self.refresh_visible_panes_for_paths(std::slice::from_ref(refresh_path));
+                    }
+                    self.dispatch_next_transfer();
+                    return true;
+                }
                 if matches!(&completion.action, FileAction::BatchRename { .. }) {
                     self.batch_rename = None;
                     self.set_completion_status(
@@ -6620,6 +8775,7 @@ impl BrowserState {
                         self.start_listing();
                     }
                 } else {
+                    let queue_message = format!("Destination conflict: {item_name}");
                     self.set_completion_status(
                         &completion.action,
                         copy_status_is_current,
@@ -6638,20 +8794,16 @@ impl BrowserState {
                         clipboard_revision: completion.clipboard_revision,
                     });
                     if let Some(queue_id) = completion.queue_id.as_deref() {
-                        self.operation_queue.mark_needs_choice(
-                            queue_id,
-                            format!(
-                                "Destination conflict: {}",
-                                self.conflict_prompt
-                                    .as_ref()
-                                    .map_or("unknown", |prompt| prompt.item_name.as_str())
-                            ),
-                        );
+                        self.operation_queue
+                            .mark_needs_choice(queue_id, queue_message);
                         self.set_operation_panel_collapsed(false);
                     }
                 }
             }
             Err(CoreError::Cancelled) => {
+                if default_create.is_some() {
+                    self.pending_default_create = None;
+                }
                 if let Some(queue_id) = completion.queue_id.as_deref() {
                     self.operation_queue.mark_cancelled(queue_id);
                 }
@@ -6679,6 +8831,9 @@ impl BrowserState {
                 self.conflict_prompt = None;
             }
             Err(error) => {
+                if default_create.is_some() {
+                    self.pending_default_create = None;
+                }
                 if let (Some(queue_id), Some(retry)) = (completion.queue_id.as_deref(), queue_retry)
                 {
                     let message = error.to_string();
@@ -6715,9 +8870,47 @@ impl BrowserState {
     }
 
     pub(crate) fn persist_settings(&mut self) {
-        self.store_active_tab();
+        if self.settings.enable_tabs {
+            self.update_saved_tab_state();
+        }
         self.scroll_save_due = None;
         self.settings.startup_path = self.current_path.clone();
+        if self.settings == self.settings_baseline {
+            return;
+        }
+        match self
+            .profile_writes
+            .persist_settings(&self.settings_baseline, &self.settings)
+        {
+            Ok(settings) => {
+                self.settings = settings;
+                self.settings_baseline = self.settings.clone();
+                self.settings_error = None;
+            }
+            Err(error) => self.settings_error = Some(error.to_string()),
+        }
+    }
+
+    pub(crate) fn set_tabs_enabled(&mut self, enabled: bool) {
+        if self.settings.enable_tabs == enabled {
+            return;
+        }
+        if enabled {
+            let (shared_settings, _) = self.profile_writes.snapshot();
+            self.settings.tab_state = shared_settings
+                .tab_state
+                .or(self.settings.tab_state.clone());
+            self.settings.enable_tabs = true;
+            self.restore_tabs_after_enable();
+        } else {
+            self.update_saved_tab_state();
+            self.settings.enable_tabs = false;
+        }
+        self.persist_settings();
+    }
+
+    fn update_saved_tab_state(&mut self) {
+        self.store_active_tab();
         let mut remaining_selection_units = MAX_SAVED_SELECTION_UTF16_TOTAL;
         let active_tab_index = self
             .tabs
@@ -6739,19 +8932,53 @@ impl BrowserState {
             active_tab_id: self.active_tab_id.clone(),
         });
         self.selection_persist_at = None;
-        if self.settings == self.settings_baseline {
+    }
+
+    fn restore_tabs_after_enable(&mut self) {
+        self.clear_tab_switch_surfaces();
+        let (tabs, active_tab_id, next_tab_id) =
+            initial_tabs(&self.settings, self.current_path.clone());
+        let Some(active) = tabs.iter().find(|tab| tab.id == active_tab_id).cloned() else {
             return;
+        };
+        self.tabs = tabs;
+        self.active_tab_id = active_tab_id;
+        self.next_tab_id = next_tab_id;
+        self.current_path = active.path;
+        self.address.text = self.current_path.clone();
+        self.history = active.history;
+        self.history_index = active.history_index;
+        self.selected_path = active.selected_path;
+        self.selected_paths = active.selected_paths;
+        self.selection_anchor = self.selected_path.clone();
+        self.selection_focus_path = self.selected_path.clone();
+        self.selection_persist_at = None;
+        self.settings.startup_path = self.current_path.clone();
+        self.dual_pane.tab_id = self.active_tab_id.clone();
+        self.tab_scroll_reveal = Some(self.active_tab_id.clone());
+        self.file_scroll.invalidate();
+        self.pending_scroll_restore = None;
+        self.scroll_save_due = None;
+        self.reveal = None;
+        self.items.clear();
+        self.loading = false;
+        self.listing_error = None;
+        self.action_status = None;
+        self.context_menu_path = None;
+        self.context_menu_pane = None;
+        self.background_context_menu = None;
+        self.tab_context_menu_target = None;
+        self.tab_context_menu_point = None;
+        self.sync_directory_watcher();
+        if self.view_mode() == ViewMode::Column {
+            self.rebuild_column_view(false);
+        } else {
+            self.cancel_column_listings();
         }
-        match self
-            .profile_writes
-            .persist_settings(&self.settings_baseline, &self.settings)
-        {
-            Ok(settings) => {
-                self.settings = settings;
-                self.settings_baseline = self.settings.clone();
-                self.settings_error = None;
-            }
-            Err(error) => self.settings_error = Some(error.to_string()),
+        self.start_listing();
+        self.queue_active_scroll_restore();
+        if self.settings.dual_pane_enabled {
+            self.start_dual_listing();
         }
     }
 
@@ -6829,7 +9056,6 @@ impl BrowserState {
             || self.search.open
             || self.duplicates.open
             || self.properties.open
-            || self.preview.open
             || self.recovery_open
             || self.context_menu_path.is_some()
             || self.tab_context_menu_target.is_some()
@@ -6890,9 +9116,6 @@ impl BrowserState {
             return;
         }
         self.capture_active_scroll_position();
-        if !watcher_refresh {
-            self.close_preview_panel();
-        }
         self.watch_refresh_due = None;
         self.home_generation = self.home_generation.wrapping_add(1);
         self.home_dashboard.loading = false;
@@ -6943,7 +9166,6 @@ impl BrowserState {
                     generation,
                     tab_id,
                     path,
-                    watcher_refresh,
                     result,
                 }),
                 wake,
@@ -7069,16 +9291,23 @@ impl BrowserState {
             };
         }
         if self.is_home() {
+            let count_label = |count: usize, singular: &str, plural: &str| {
+                format!("{count} {}", if count == 1 { singular } else { plural })
+            };
             return format!(
-                "Home · {} quick access · {} recent · {} bookmarks · {} drives",
+                "Home · {} quick access · {} · {} · {}",
                 self.home_dashboard
                     .quick_access
                     .iter()
                     .filter(|item| item.visible)
                     .count(),
-                self.home_dashboard.recent_items.len(),
-                self.home_dashboard.bookmarks.len(),
-                self.home_dashboard.drives.len(),
+                count_label(
+                    self.home_dashboard.recent_items.len(),
+                    "recent item",
+                    "recent items",
+                ),
+                count_label(self.home_dashboard.bookmarks.len(), "bookmark", "bookmarks"),
+                count_label(self.home_dashboard.drives.len(), "drive", "drives"),
             );
         }
         let selected = match self.selected_paths.len() {
@@ -7194,7 +9423,6 @@ impl BrowserState {
             || previous_anchor != self.selection_anchor
             || previous_focus != self.selection_focus_path
         {
-            self.close_preview_panel();
             self.store_active_selection();
             self.schedule_selection_persist();
         }
@@ -7301,10 +9529,12 @@ fn state_without_config() -> BrowserState {
         fixture_clipboard_only: false,
         fixture_inbound_clipboard: Ok(None),
         fixture_inbound_clipboard_delay_ms: 0,
+        tour_prompt_eligible: Arc::new(AtomicBool::new(false)),
         fixture_copy_delay: false,
         fixture_git_delay_ms: 0,
         fixture_git_root: None,
         fixture_native_action_error: None,
+        tour_fixture: false,
         fixture_home_drives: false,
         fixture_home_delay: false,
         fixture_dual_delay: false,
@@ -7337,16 +9567,20 @@ fn app_spec() -> AppSpec<BrowserState> {
 
 pub(crate) fn make_app(config: ShellConfig, minimized: bool) -> App<BrowserState> {
     let trace_native_windows = config.trace_native_windows;
+    let native_menu_enabled = config.settings.native_menu_enabled;
     let fixture = config.native_window_fixture.clone();
     let window_key = config.window_key.clone();
     let mut app = App::new(app_spec()).init(move || BrowserState::new(config));
+    app = shell_desktop::add_native_menu(app, native_menu_enabled);
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         app = app.titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     }
     app = app
         .on_close(finish_window_lifecycle)
-        .on_quit(finish_window_lifecycle);
+        .on_quit(finish_window_lifecycle)
+        .on_focus(window_focus_changed);
+    shell_desktop::register_window(&window_key, app.handle());
     if let Some(fixture) = fixture.clone() {
         app = app.on_window(move |window| fixture.native_created(window));
     } else if trace_native_windows {
@@ -7358,12 +9592,22 @@ pub(crate) fn make_app(config: ShellConfig, minimized: bool) -> App<BrowserState
             );
         });
     }
-    if minimized {
+    if shell_desktop::is_initialized() {
         let handle: AppHandle<BrowserState> = app.handle();
         let first_ready = Arc::new(AtomicBool::new(false));
         app = app.on_ready(move |_| {
             if !first_ready.swap(true, AtomicOrdering::AcqRel) {
-                handle.minimize();
+                match shell_desktop::install_tray() {
+                    Ok(()) if minimized => handle.minimize(),
+                    Ok(()) => {}
+                    Err(error) => {
+                        eprintln!("[Desktop] tray setup failed: {error}");
+                        if minimized {
+                            handle.show();
+                            handle.focus();
+                        }
+                    }
+                }
             }
         });
     }
@@ -7374,6 +9618,7 @@ pub(crate) fn make_app(config: ShellConfig, minimized: bool) -> App<BrowserState
 }
 
 fn finish_window_lifecycle(state: &mut BrowserState, _tx: &mut Tx) {
+    shell_desktop::unregister_window(state.window_key());
     state.zoom.clear_popup();
     state.persist_settings();
     if state.fixture_clipboard_only
@@ -7394,6 +9639,11 @@ fn finish_window_lifecycle(state: &mut BrowserState, _tx: &mut Tx) {
             &state.home_settings,
         );
     }
+}
+
+fn window_focus_changed(state: &mut BrowserState, focused: bool, _tx: &mut Tx) {
+    state.window_focus_changed(focused);
+    shell_desktop::focus_changed(state.window_key(), focused);
 }
 
 pub fn system_locations(runtime: &tokio::runtime::Runtime) -> (String, Vec<SidebarLocation>) {
@@ -7504,6 +9754,7 @@ pub struct FixtureOptions {
     delete_permission_path: Option<String>,
     open_with_mode: FixtureOpenWithMode,
     fixture_native_action_error: Option<String>,
+    tour_fixture: bool,
 }
 
 impl FixtureOptions {
@@ -7556,6 +9807,7 @@ impl FixtureOptions {
                     .contains(&action)
                     .then(|| action.to_owned())
             }),
+            tour_fixture: has_flag("--iyeris-fixture-tour"),
         }
     }
 }
@@ -7589,10 +9841,24 @@ pub fn fixture_config(
     if let Err(error) = settings_v4::import_v3(paths.as_ref()) {
         eprintln!("[Shell] Fixture settings import failed; the next run retries: {error}");
     }
-    let settings = settings_v4::load_settings(paths.as_ref()).unwrap_or_else(|error| {
-        eprintln!("[Shell] Fixture settings could not be loaded: {error}");
-        Settings::default()
-    });
+    let (settings, settings_load_failed) = match settings_v4::load_settings(paths.as_ref()) {
+        Ok(settings) => (settings, false),
+        Err(error) => {
+            eprintln!("[Shell] Fixture settings could not be loaded: {error}");
+            (
+                Settings {
+                    enable_indexer: false,
+                    ..Settings::default()
+                },
+                true,
+            )
+        }
+    };
+    let (settings, tour_prompt_eligible) = if options.tour_fixture {
+        record_launch_count(paths.as_ref(), settings, !settings_load_failed)
+    } else {
+        (settings, false)
+    };
     let _ = iyeris_core::indexer::set_default_index_locations_override(Some(vec![PathBuf::from(
         &home,
     )]));
@@ -7607,7 +9873,9 @@ pub fn fixture_config(
         eprintln!("[Shell] Fixture index locations were rejected; using Home only: {error}");
         let _ = iyeris_core::indexer::set_additional_index_locations(Vec::new());
     }
-    if options.native_window_fixture {
+    if settings_load_failed {
+        iyeris_core::indexer::set_enabled(false, None);
+    } else if options.native_window_fixture {
         iyeris_core::indexer::set_enabled(false, Some(paths.as_ref()));
     } else if settings.enable_indexer {
         iyeris_core::indexer::set_enabled(true, None);
@@ -7657,6 +9925,8 @@ pub fn fixture_config(
         fixture_clipboard_only: false,
         fixture_inbound_clipboard,
         fixture_inbound_clipboard_delay_ms: options.fixture_inbound_clipboard_delay_ms,
+        tour_prompt_eligible: Arc::new(AtomicBool::new(tour_prompt_eligible)),
+        tour_fixture: options.tour_fixture,
         fixture_copy_delay: options.copy_delay,
         fixture_git_delay_ms: options.git_delay_ms,
         fixture_git_root: Some(root.clone()),
@@ -7707,7 +9977,10 @@ pub fn native_window_fixture_config(
 pub fn live_config(home: String, locations: Vec<SidebarLocation>) -> ShellConfig {
     let paths: Arc<dyn PathProvider> = Arc::new(StdPathProvider);
     let _ = iyeris_core::indexer::set_default_index_locations_override(None);
-    let (_startup_report, settings) = iyeris_core::lifecycle::startup_with_settings(paths.clone());
+    let (startup_report, settings) = iyeris_core::lifecycle::startup_with_settings(paths.clone());
+    let profile_ready = startup_report.import.is_some() && !startup_report.settings_load_failed;
+    let (settings, tour_prompt_eligible) =
+        record_launch_count(paths.as_ref(), settings, profile_ready);
     let home_settings = settings_v4::load_home_settings(paths.as_ref()).unwrap_or_else(|error| {
         eprintln!("[Shell] Home settings could not be loaded: {error}");
         HomeSettings::default()
@@ -7736,10 +10009,12 @@ pub fn live_config(home: String, locations: Vec<SidebarLocation>) -> ShellConfig
         fixture_clipboard_only: false,
         fixture_inbound_clipboard: Ok(None),
         fixture_inbound_clipboard_delay_ms: 0,
+        tour_prompt_eligible: Arc::new(AtomicBool::new(tour_prompt_eligible)),
         fixture_copy_delay: false,
         fixture_git_delay_ms: 0,
         fixture_git_root: None,
         fixture_native_action_error: None,
+        tour_fixture: true,
         fixture_home_drives: false,
         fixture_home_delay: false,
         fixture_dual_delay: false,
@@ -7748,6 +10023,29 @@ pub fn live_config(home: String, locations: Vec<SidebarLocation>) -> ShellConfig
         fixture_delete_root: None,
         open_with_backend: Arc::new(SystemOpenWithBackend),
     })
+}
+
+fn record_launch_count(
+    paths: &dyn PathProvider,
+    mut settings: Settings,
+    profile_ready: bool,
+) -> (Settings, bool) {
+    if !profile_ready {
+        return (settings, false);
+    }
+    let show_first_launch_prompt =
+        settings.launch_count == 0 && !settings.tour_prompt_dismissed && !settings.tour_completed;
+    let previous = settings.clone();
+    settings.launch_count = settings.launch_count.saturating_add(1);
+    match settings_v4::save_settings(paths, &settings) {
+        Ok(()) => (settings, show_first_launch_prompt),
+        Err(error) => {
+            eprintln!(
+                "[Shell] Could not persist launch count; first-launch Tour suppressed: {error}"
+            );
+            (previous, false)
+        }
+    }
 }
 
 pub fn run_fixture(mut config: ShellConfig) -> Result<(), String> {
@@ -7766,6 +10064,7 @@ pub fn run_fixture(mut config: ShellConfig) -> Result<(), String> {
 
 pub(crate) fn run_live(mut config: ShellConfig, minimized: bool) -> LiveRun {
     config.window_key = "main".into();
+    shell_desktop::initialize();
     let lifecycle = config.lifecycle.clone();
     let result = make_app(config, minimized).try_run();
     if let Some(lifecycle) = &lifecycle {
@@ -7997,20 +10296,14 @@ fn checksum_operation_name(algorithm: &str, path: &str) -> String {
 fn finish_checksum_queue_row(
     state: &mut BrowserState,
     queue_id: &str,
-    status: &str,
-    cancel_requested: bool,
+    outcome: Option<crate::shell_properties::ChecksumOutcome>,
 ) {
-    if cancel_requested
-        || status.is_empty()
-        || status.contains("cancelled")
-        || status.contains("not been calculated")
-        || status.starts_with("Select ")
-    {
-        state.cancel_operation_queue_owner(queue_id);
-    } else if status.contains("calculated") {
-        state.finish_operation_queue_owner(queue_id);
-    } else {
-        state.fail_operation_queue_owner(queue_id, status.to_owned(), false);
+    match outcome.map(|outcome| outcome.result) {
+        Some(Ok(())) => state.finish_operation_queue_owner(queue_id),
+        None | Some(Err(iyeris_core::CoreError::Cancelled)) => {
+            state.cancel_operation_queue_owner(queue_id)
+        }
+        Some(Err(error)) => state.fail_operation_queue_owner(queue_id, error.to_string(), false),
     }
 }
 
@@ -8034,19 +10327,29 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         fixture.poll_commands();
         tx.wake_after(Duration::from_millis(50));
     }
+    let mut changed = shell_tour::poll(state, now, tx);
+    changed |= state.theme_editor.poll_focus(tx.focused());
+    let skip_link_focused = tx.focus_visible() && tx.focused() == Some("skip-to-file-list");
+    if state.skip_link_keyboard_focused != skip_link_focused {
+        state.skip_link_keyboard_focused = skip_link_focused;
+        changed = true;
+    }
+    changed |= state.poll_breadcrumb_menu(tx);
     let git_status_version = state.git_status.version();
     state.git_status.poll_completions();
     state.refresh_git_status(false);
     state.poll_git_status_watcher(tx);
-    let mut changed = state.git_status.version() != git_status_version;
+    changed |= state.git_status.version() != git_status_version;
     changed |= state.operation_queue.poll(Instant::now());
     if let Some(delay) = state.operation_queue.next_wake_delay(Instant::now()) {
         tx.wake_after(delay.max(Duration::from_millis(20)));
     }
     changed |= state.poll_file_drop(tx);
     changed |= state.poll_utility_dashboard();
+    changed |= state.poll_sidebar_drives();
     changed |= state.poll_inbound_clipboard();
     changed |= state.poll_directory_watcher(tx);
+    changed |= state.poll_right_preview_watcher(tx);
     changed |= state.zoom.poll(now, tx);
     let current_open_with_target = state.current_open_with_target();
     let (open_with_changed, open_with_error, open_with_success) =
@@ -8097,11 +10400,45 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    changed |= state.sync_preview_to_selection();
+    let preview_pane = state.preview_pane();
+    let preview_path = state.pane_path(preview_pane).to_owned();
+    let preview_selection = state.pane_selection(preview_pane);
+    let selected_preview_path =
+        (preview_selection.len() == 1).then(|| preview_selection[0].clone());
     changed |= state.preview.poll(
-        &state.current_path,
+        &preview_path,
         &state.active_tab_id,
-        state.selected_path.as_deref(),
+        preview_pane,
+        selected_preview_path.as_deref(),
     );
+    let quicklook_pane = if state.settings.dual_pane_enabled {
+        state.settings.active_pane
+    } else {
+        ActivePane::Left
+    };
+    let quicklook_path = state.active_pane_path().to_owned();
+    let quicklook_selection = state.active_pane_selection().to_vec();
+    changed |= state.quicklook.poll(
+        &quicklook_path,
+        &state.active_tab_id,
+        quicklook_pane,
+        &quicklook_selection,
+    );
+    if state
+        .preview
+        .media_player
+        .as_ref()
+        .is_some_and(shell_preview::media::LocalMediaPlayer::is_active)
+        || state
+            .quicklook
+            .preview
+            .media_player
+            .as_ref()
+            .is_some_and(shell_preview::media::LocalMediaPlayer::is_active)
+    {
+        tx.wake_after(Duration::from_millis(33));
+    }
     let duplicate_trash_was_busy = state.duplicates.trash_busy;
     let duplicate_file_count = state.duplicates.selected_duplicate_file_count();
     let duplicate_status_before = state.duplicates.status.clone();
@@ -8129,6 +10466,17 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
             );
             if success {
                 state.utility_dashboard.invalidate_storage();
+            }
+            if let Some(queue_id) = state.duplicate_trash_queue_id.take() {
+                if success {
+                    state.finish_operation_queue_owner(&queue_id);
+                } else {
+                    state.fail_operation_queue_owner(
+                        &queue_id,
+                        state.duplicates.error.clone().unwrap_or(status),
+                        false,
+                    );
+                }
             }
         }
     }
@@ -8174,58 +10522,52 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         state.settings.show_hidden_files,
     );
     let archive_owner_path = state.active_pane_path().to_owned();
-    let archive_was_busy = state.archive.busy;
-    let archive_action = if state.archive.status.starts_with("Creating ") {
-        Some(("compress", state.archive.name_input.text.clone()))
-    } else if state.archive.status.starts_with("Extracting ") {
-        Some(("extract", state.archive.destination_input.text.clone()))
-    } else {
-        None
-    };
     let archive_changed = state.archive.poll(
         &archive_owner_path,
         &state.active_tab_id,
         state.waker.clone(),
     );
     changed |= archive_changed;
-    if archive_was_busy
-        && archive_changed
-        && state.archive.open
-        && let Some((kind, name)) = archive_action
+    if let Some(progress) = state.archive.take_progress_update()
+        && state.archive.is_current_progress(&progress)
+        && state.archive_queue_operation_id.as_deref() == Some(progress.operation_id.as_str())
+        && let Some(queue_id) = state.archive_queue_id.as_deref()
     {
-        let status = state.archive.status.clone();
-        let completed = state.archive.status_is_error
-            || status.starts_with("Archive created.")
-            || status.starts_with("Extraction completed")
-            || status.starts_with("Archive operation cancelled.");
-        if completed {
-            let success = !state.archive.status_is_error
-                && !status.starts_with("Archive operation cancelled.");
-            state.utility_dashboard.record_summary(
-                &state.window_key,
-                kind,
-                name,
-                success,
-                (!success).then_some(status.as_str()),
-            );
-            if success {
-                state.utility_dashboard.invalidate_storage();
-            }
+        changed |= state.operation_queue.mark_progress(
+            queue_id,
+            progress.current,
+            progress.total,
+            progress.name,
+        );
+    }
+    if let Some(completion) = state.archive.take_job_completion() {
+        if completion.succeeded {
+            state.utility_dashboard.invalidate_storage();
+            state.refresh_visible_panes_for_paths(&completion.refresh_paths);
+        }
+        if state.archive_queue_operation_id.as_deref() == Some(completion.operation_id.as_str()) {
+            state.archive_queue_operation_id = None;
             if let Some(queue_id) = state.archive_queue_id.take() {
-                if success {
+                let kind = match completion.kind {
+                    ArchiveJobKind::Create => "compress",
+                    ArchiveJobKind::Extract => "extract",
+                };
+                state.utility_dashboard.record_summary(
+                    &state.window_key,
+                    kind,
+                    completion.name,
+                    completion.succeeded,
+                    (!completion.succeeded).then_some(completion.status.as_str()),
+                );
+                if completion.succeeded {
                     state.finish_operation_queue_owner(&queue_id);
-                } else if status.starts_with("Archive operation cancelled.") {
+                } else if completion.cancelled {
                     state.cancel_operation_queue_owner(&queue_id);
                 } else {
-                    state.fail_operation_queue_owner(&queue_id, status, false);
+                    state.fail_operation_queue_owner(&queue_id, completion.status, false);
                 }
             }
         }
-    }
-    if !state.archive.busy
-        && let Some(queue_id) = state.archive_queue_id.take()
-    {
-        state.cancel_operation_queue_owner(&queue_id);
         changed = true;
     }
     changed |= state.destination_picker.poll();
@@ -8235,21 +10577,13 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
     if state.destination_picker.loading {
         tx.wake_after(Duration::from_millis(50));
     }
-    if state.archive.take_refresh_listing() {
-        if state.settings.dual_pane_enabled && state.settings.active_pane == ActivePane::Right {
-            state.start_dual_listing();
-        } else {
-            state.start_listing();
-        }
-        changed = true;
-    }
     if state.search.loading {
         tx.wake_after(Duration::from_millis(50));
     }
     if state.duplicates.loading {
         tx.wake_after(Duration::from_millis(50));
     }
-    if state.preview.loading {
+    if state.preview.loading || state.quicklook.loading {
         tx.wake_after(Duration::from_millis(50));
     }
     if state.properties.loading || state.properties.checksum_loading {
@@ -8293,12 +10627,9 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
                     }
                 }
                 state.listing_error = None;
-                if completion.watcher_refresh {
-                    state.refresh_preview_after_watcher_listing();
-                }
+                state.refresh_preview_after_listing(ActivePane::Left, &completion.path);
             }
             Err(error) => {
-                state.close_preview_panel();
                 state.items.clear();
                 state.selected_path = None;
                 state.selected_paths.clear();
@@ -8353,6 +10684,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
                 state.dual_pane.items = items;
                 state.dual_pane.prune_selection();
                 state.dual_pane.error = None;
+                state.refresh_preview_after_listing(ActivePane::Right, &completion.path);
             }
             Err(error) => {
                 state.dual_pane.items.clear();
@@ -8397,6 +10729,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         state.listing_error = None;
         let home_loaded = completion.result.error.is_none();
         state.home_dashboard = completion.result;
+        state.sync_home_dashboard_settings();
         state.list_version = state.list_version.wrapping_add(1);
         if home_loaded {
             state.mark_pending_scroll_listing_ready(ScrollListing::Home(completion.generation));
@@ -8433,6 +10766,8 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
                             path: item.path,
                             label: item.name,
                             depth: state.sidebar_tree[&completion.node_key].depth + 1,
+                            is_broken_symlink: item.is_broken_symlink,
+                            is_app_bundle: item.is_app_bundle,
                             expanded: false,
                             loading: false,
                             loaded: false,
@@ -8474,7 +10809,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         }
         state.action_status = Some(progress.label());
         if let Some(queue_id) = state.active_queue_id.as_deref() {
-            changed |= state.operation_queue.mark_progress(
+            let _ = state.operation_queue.mark_progress(
                 queue_id,
                 progress.current,
                 progress.total,
@@ -8494,6 +10829,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
     {
         changed |= state.sync_preview_file_watcher();
     }
+    changed |= state.sync_right_preview_watcher();
 
     if state
         .typeahead_at
@@ -8504,6 +10840,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
     }
 
     changed |= state.poll_file_scroll(now, tx);
+    changed |= state.poll_hover_card(tx);
 
     if let Some(tab_id) = state.tab_scroll_reveal.take() {
         // Keep the active tab visible without changing keyboard focus.
@@ -8515,16 +10852,8 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         if index >= state.items.len() {
             state.reveal = None;
         } else {
-            let key = match state.view_mode() {
-                ViewMode::List => item_key(&state.items[index]),
-                ViewMode::Grid => {
-                    let columns = state.grid_columns.get();
-                    if columns == 0 {
-                        return changed;
-                    }
-                    grid_row_key(columns, index / columns)
-                }
-                ViewMode::Column => item_key(&state.items[index]),
+            let Some(key) = primary_listing_reveal_key(state, index) else {
+                return changed;
             };
             tx.scroll_into_view(key);
             state.reveal = None;
@@ -8557,7 +10886,60 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
 }
 
 fn on_key(state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx) -> bool {
+    if shell_tour::handle_key(state, event, tx) {
+        return true;
+    }
+    if shell_desktop::handle_key(state, event, tx) {
+        return true;
+    }
+    if shell_settings::handle_key(state, event, tx) {
+        return true;
+    }
+    if state.home_customize_discard_open {
+        let focus_keys = [
+            "home-customize-discard-keep",
+            "home-customize-discard-confirm",
+        ];
+        if event.key == Key::Escape {
+            state.keep_home_customize_editing(tx);
+            return true;
+        }
+        if event.key == Key::Tab {
+            let current = tx
+                .focused()
+                .and_then(|focused| focus_keys.iter().position(|key| *key == focused))
+                .unwrap_or(if event.mods.shift {
+                    0
+                } else {
+                    focus_keys.len() - 1
+                });
+            let next = if event.mods.shift {
+                (current + focus_keys.len() - 1) % focus_keys.len()
+            } else {
+                (current + 1) % focus_keys.len()
+            };
+            tx.focus(focus_keys[next], true);
+            return true;
+        }
+        if event.key == Key::Enter {
+            match tx.focused() {
+                Some("home-customize-discard-keep") => state.keep_home_customize_editing(tx),
+                Some("home-customize-discard-confirm") => state.discard_home_customize_changes(tx),
+                _ => {}
+            }
+            return true;
+        }
+        return true;
+    }
+    if state.folder_icon_picker.is_open()
+        && crate::shell_folder_icon_picker::handle_key(state, event, tx)
+    {
+        return true;
+    }
     if shell_shortcuts::editor::capture_key(state, event, tx) {
+        return true;
+    }
+    if state.theme_editor.open && crate::shell_theme_editor::handle_key(state, event, tx) {
         return true;
     }
     if state.shortcuts_editor.open {
@@ -8600,10 +10982,73 @@ fn on_key(state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if event.key == Key::Enter {
-            state.confirm_destination_picker();
+            state.confirm_destination_picker(tx);
             return true;
         }
         return false;
+    }
+    if state.quicklook.open {
+        if event.key == Key::Escape || is_unmodified_space(event) {
+            state.close_quicklook(tx);
+            return true;
+        }
+        if event.key == Key::Tab {
+            let mut focus_keys = Vec::new();
+            if state.quicklook.kind == Some(shell_preview::PreviewKind::Markdown) {
+                focus_keys.push("quicklook-markdown-source-toggle");
+            } else if state.quicklook.kind == Some(shell_preview::PreviewKind::Pdf) {
+                let pdf = &state.quicklook.preview.pdf_preview;
+                if pdf.pixels.is_some() {
+                    if pdf.page_index > 0 {
+                        focus_keys.push("quicklook-pdf-previous");
+                    }
+                    if pdf.page_index.saturating_add(1) < pdf.page_count {
+                        focus_keys.push("quicklook-pdf-next");
+                    }
+                    if pdf.zoom_percent > 50 {
+                        focus_keys.push("quicklook-pdf-zoom-out");
+                    }
+                    focus_keys.push("quicklook-pdf-fit");
+                    if pdf.zoom_percent < 300 {
+                        focus_keys.push("quicklook-pdf-zoom-in");
+                    }
+                    focus_keys.push("quicklook-pdf-viewport");
+                }
+            }
+            focus_keys.extend(["quicklook-open", "quicklook-close"]);
+            let focused_index = tx
+                .focused()
+                .and_then(|focused| focus_keys.iter().position(|key| *key == focused));
+            let current_index = focused_index.unwrap_or(if event.mods.shift {
+                0
+            } else {
+                focus_keys.len() - 1
+            });
+            let next_index = if event.mods.shift {
+                (current_index + focus_keys.len() - 1) % focus_keys.len()
+            } else {
+                (current_index + 1) % focus_keys.len()
+            };
+            tx.focus(focus_keys[next_index], true);
+            return true;
+        }
+        if event.key == Key::Enter {
+            match tx.focused() {
+                Some("quicklook-open") => state.open_quicklook_file(tx),
+                Some("quicklook-close") => state.close_quicklook(tx),
+                _ => {}
+            }
+            return true;
+        }
+        if state.quicklook.kind == Some(shell_preview::PreviewKind::Pdf)
+            && tx
+                .focused()
+                .is_some_and(|focused| focused.starts_with("quicklook-pdf-"))
+            && is_pdf_viewer_keyboard_event(event)
+        {
+            return false;
+        }
+        return true;
     }
     if shell_shortcuts::dispatch_delete(state, event, tx) {
         return true;
@@ -8632,6 +11077,13 @@ fn on_key(state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx) -> bool {
         state.close_settings_panel();
         return true;
     }
+    if state.settings_panel_open
+        && tx.focused() == Some("settings-enable-tabs-toggle")
+        && (event.key == Key::Enter || is_unmodified_space(event))
+    {
+        state.set_tabs_enabled(!state.settings.enable_tabs);
+        return true;
+    }
     if event.key == Key::Escape && state.search.open {
         if state.search.filters.expanded {
             state.search.filters.expanded = false;
@@ -8658,14 +11110,33 @@ fn on_key(state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx) -> bool {
         state.close_properties();
         return true;
     }
+    if event.key == Key::Escape && state.home_customize_open {
+        state.request_home_customize_close(tx);
+        return true;
+    }
     if event.key == Key::Escape && state.batch_rename.is_some() {
         state.cancel_batch_rename();
         return true;
+    }
+    if state.preview.open
+        && state.preview.kind == Some(shell_preview::PreviewKind::Pdf)
+        && tx
+            .focused()
+            .is_some_and(|focused| focused.starts_with("preview-pdf-"))
+        && is_pdf_viewer_keyboard_event(event)
+    {
+        return false;
     }
     if handle_active_dual_pane_key(state, event, tx) {
         return true;
     }
     if shell_shortcuts::dispatch(state, event, tx) {
+        return true;
+    }
+    if activate_sidebar_quick_access_by_key(state, event, tx) {
+        return true;
+    }
+    if toggle_quicklook_on_space(state, event, tx) {
         return true;
     }
     if event.key == Key::ContextMenu || (matches!(event.key, Key::Function(10)) && event.mods.shift)
@@ -8772,6 +11243,112 @@ pub(crate) fn dispatch_fixture_key(
     on_key(state, event, tx)
 }
 
+fn quicklook_origin_focus_key(state: &BrowserState, origin: &QuickLookOrigin) -> Option<String> {
+    let item = state
+        .pane_items(origin.pane)
+        .iter()
+        .find(|item| item.path == origin.file_path)?;
+    if origin.pane == ActivePane::Right {
+        return Some(format!("dual-pane-right-{}", item_key(item)));
+    }
+    if state.view_mode() == ViewMode::Column {
+        return state
+            .column_view
+            .panes
+            .iter()
+            .enumerate()
+            .find_map(|(pane_index, pane)| {
+                pane.entries
+                    .iter()
+                    .position(|entry| entry.path == origin.file_path)
+                    .map(|entry_index| state.column_view.entry_key(pane_index, entry_index))
+            });
+    }
+    Some(item_key(item))
+}
+
+fn is_pdf_viewer_keyboard_event(event: &KeyEvent) -> bool {
+    match &event.key {
+        Key::Left | Key::Right => !event.mods.cmd && !event.mods.ctrl && !event.mods.alt,
+        Key::Text(value)
+            if (event.mods.cmd || event.mods.ctrl)
+                && !event.mods.alt
+                && matches!(value.as_str(), "+" | "=" | "-" | "0") =>
+        {
+            true
+        }
+        Key::Command(value)
+            if (event.mods.cmd || event.mods.ctrl)
+                && !event.mods.alt
+                && matches!(value, '+' | '=' | '-' | '0') =>
+        {
+            true
+        }
+        _ => false,
+    }
+}
+
+fn is_unmodified_space(event: &KeyEvent) -> bool {
+    matches!(&event.key, Key::Text(text) if text == " ")
+        && !event.mods.shift
+        && !event.mods.ctrl
+        && !event.mods.cmd
+        && !event.mods.alt
+        && !event.mods.logo
+}
+
+fn activate_sidebar_quick_access_by_key(
+    state: &mut BrowserState,
+    event: &KeyEvent,
+    tx: &Tx,
+) -> bool {
+    if event.key != Key::Enter && !is_unmodified_space(event) {
+        return false;
+    }
+    let Some(id) = tx
+        .focused()
+        .and_then(|focused| focused.strip_prefix("sidebar-quick-access-"))
+    else {
+        return false;
+    };
+    if id != "home" && !shell_home::SIDEBAR_QUICK_ACCESS_SETTING_IDS.contains(&id) {
+        return false;
+    }
+    state.activate_sidebar_quick_access(id);
+    true
+}
+
+pub(crate) fn toggle_quicklook_on_space(
+    state: &mut BrowserState,
+    event: &KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    if !is_unmodified_space(event)
+        || tx.focused().is_some_and(shell_shortcuts::is_text_field)
+        || state.address.focused
+        || state.name_input.focused
+        || state.dual_pane.path_edit.focused
+    {
+        return false;
+    }
+    state.toggle_quicklook_for_selected(tx);
+    true
+}
+
+pub(crate) fn handle_file_entry_key(
+    state: &mut BrowserState,
+    event: &KeyEvent,
+    tx: &mut Tx,
+) -> bool {
+    if !is_unmodified_space(event) {
+        return false;
+    }
+    if shell_shortcuts::dispatch(state, event, tx) {
+        return true;
+    }
+    toggle_quicklook_on_space(state, event, tx)
+}
+
 fn handle_active_dual_pane_key(state: &mut BrowserState, event: &KeyEvent, tx: &Tx) -> bool {
     if !state.settings.dual_pane_enabled || state.settings.active_pane != ActivePane::Right {
         return false;
@@ -8818,6 +11395,9 @@ fn handle_active_dual_pane_key(state: &mut BrowserState, event: &KeyEvent, tx: &
             return true;
         }
     }
+    if is_unmodified_space(event) {
+        return false;
+    }
     match &event.key {
         Key::Up => state.move_dual_selection(-1, event.mods.shift),
         Key::Down => state.move_dual_selection(1, event.mods.shift),
@@ -8859,8 +11439,42 @@ fn sort_items(items: &mut [FileItem], settings: &Settings) {
     });
 }
 
+fn item_kind(item: &FileItem) -> String {
+    if item.is_app_bundle || item.is_desktop_entry {
+        "Application".to_owned()
+    } else if item.is_shortcut {
+        "Shortcut".to_owned()
+    } else if item.is_directory {
+        "Folder".to_owned()
+    } else if item.extension.is_empty() {
+        "File".to_owned()
+    } else {
+        format!("{} file", item.extension.to_ascii_uppercase())
+    }
+}
+
+fn hover_card_supports_image(target: &HoverCardTarget) -> bool {
+    let extension = target
+        .name
+        .rsplit_once('.')
+        .map_or("", |(_, extension)| extension);
+    shell_preview::classify_file(&target.name, extension) == Some(shell_preview::PreviewKind::Image)
+}
+
 pub fn item_key(item: &FileItem) -> String {
     format!("entry-{}", item.name)
+}
+
+fn primary_listing_reveal_key(state: &BrowserState, index: usize) -> Option<String> {
+    let item = state.items.get(index)?;
+    match state.view_mode() {
+        ViewMode::List => Some(format!("file-list-row-{}", item_key(item))),
+        ViewMode::Grid => {
+            let columns = state.grid_columns.get();
+            (columns > 0).then(|| grid_row_key(columns, index / columns))
+        }
+        ViewMode::Column => Some(item_key(item)),
+    }
 }
 
 pub fn grid_row_key(columns: usize, row: usize) -> String {

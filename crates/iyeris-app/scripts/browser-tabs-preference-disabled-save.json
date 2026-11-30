@@ -1,0 +1,12 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "sidebar-quick-access-downloads" },
+    { "t": 1.5, "type": "tap", "key": "settings-open" },
+    { "t": 1.8, "type": "tap", "key": "settings-search-field" },
+    { "t": 2.0, "type": "type", "text": "show hidden files", "every": 0.02 },
+    { "t": 2.6, "type": "tap", "key": "settings-search-result-0" },
+    { "t": 3.0, "type": "key", "name": "Enter" },
+    { "t": 3.6, "type": "tap", "key": "settings-category-startup" },
+    { "t": 4.2, "type": "mark", "name": "done" }
+  ]
+}

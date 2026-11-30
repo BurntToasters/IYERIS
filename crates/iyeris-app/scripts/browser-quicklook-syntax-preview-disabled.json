@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "secondary-click", "key": "entry-syntax-sample.rs" },
+    { "t": 1.2, "type": "tap", "key": "context-preview" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "move",
+      "key": "entry-hover-card-alpha.txt"
+    },
+    {
+      "t": 2,
+      "type": "double-click",
+      "key": "entry-hover-card-folder"
+    },
+    {
+      "t": 3.2,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

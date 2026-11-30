@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "entry-readme.txt" },
+    { "t": 1.2, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 2.1, "type": "tap", "key": "entry-Project" },
+    { "t": 4.8, "type": "mark", "name": "done" }
+  ]
+}

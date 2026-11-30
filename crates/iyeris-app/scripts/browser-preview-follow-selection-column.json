@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "column-entry-current-followup.txt" },
+    { "t": 1.4, "type": "key", "name": "p", "cmd": true, "shift": true },
+    { "t": 4.8, "type": "mark", "name": "done" }
+  ]
+}

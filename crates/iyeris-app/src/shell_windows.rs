@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use iyeris_core::CoreError;
 use iyeris_core::seams::PathProvider;
-use iyeris_core::settings_v4::{self, HomeSettings, ListColumnWidths, Settings};
+use iyeris_core::settings_v4::{self, ActivePane, HomeSettings, ListColumnWidths, Settings};
 use rune::{App, AppHandle, Key, KeyEvent, Mods, WindowHandle, WindowSpec};
 use serde_json::json;
 
@@ -323,7 +323,15 @@ impl NativeWindowFixture {
                     });
                 }
             }
-            "key" | "text" | "navigate" | "bookmark_current" | "home_quick_access_visible" => {
+            "key"
+            | "text"
+            | "navigate"
+            | "bookmark_current"
+            | "home_quick_access_visible"
+            | "preview_panel_width"
+            | "inspector_width"
+            | "tabs_enabled"
+            | "active_pane" => {
                 let event = if op == "key" {
                     match parse_fixture_key(&command) {
                         Ok(event) => Some(event),
@@ -344,6 +352,11 @@ impl NativeWindowFixture {
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned);
                 let visible = command.get("visible").and_then(serde_json::Value::as_bool);
+                let enabled = command.get("enabled").and_then(serde_json::Value::as_bool);
+                let pane = command
+                    .get("pane")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
                 let field = command
                     .get("field")
                     .and_then(serde_json::Value::as_str)
@@ -352,6 +365,7 @@ impl NativeWindowFixture {
                     .get("path")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned);
+                let width = command.get("width").and_then(serde_json::Value::as_f64);
                 if op == "navigate"
                     && !path
                         .as_deref()
@@ -413,6 +427,32 @@ impl NativeWindowFixture {
                                 state.set_home_quick_access_visible(item_id, visible);
                                 state.home_settings != before
                             }
+                            "preview_panel_width" => width.is_some_and(|width| {
+                                state.set_preview_panel_width(width as f32);
+                                state.settings.preview_panel_width
+                                    == Some(f64::from((width as f32).clamp(180.0, 520.0)))
+                                    && state.settings_error.is_none()
+                            }),
+                            "inspector_width" => width.is_some_and(|width| {
+                                state.set_inspector_width(width as f32);
+                                state.settings.inspector_width
+                                    == Some(f64::from((width as f32).clamp(220.0, 440.0)))
+                                    && state.settings_error.is_none()
+                            }),
+                            "tabs_enabled" => enabled.is_some_and(|enabled| {
+                                state.set_tabs_enabled(enabled);
+                                state.settings.enable_tabs == enabled
+                                    && state.settings_error.is_none()
+                            }),
+                            "active_pane" => pane.as_deref().is_some_and(|pane| {
+                                let pane = match pane {
+                                    "left" => ActivePane::Left,
+                                    "right" => ActivePane::Right,
+                                    _ => return false,
+                                };
+                                state.set_active_pane(pane);
+                                state.settings.active_pane == pane && state.settings_error.is_none()
+                            }),
                             _ => false,
                         };
                         fixture.ack_for_state(
@@ -585,16 +625,17 @@ impl ProfileWrites {
         let mut profile = self.lock();
         let mut merged = profile.settings.clone();
         merge_settings_changes(&mut merged, baseline, current);
-        if workspace_changed(baseline, current) {
-            copy_workspace(&mut merged, current);
-        }
+        merge_workspace_changes(&mut merged, baseline, current);
 
         settings_v4::save_settings(self.paths.as_ref(), &merged)?;
         profile.settings = merged.clone();
 
         // Keep this window's in-memory navigation independent of the most recently saved
-        // workspace snapshot from another window.
+        // workspace snapshot from another window. The local Tabs mode must stay paired with
+        // that local workspace so a second stale save cannot adopt the shared mode and publish
+        // the old window's tab snapshot.
         let mut local = merged;
+        local.enable_tabs = current.enable_tabs;
         copy_workspace(&mut local, current);
         Ok(local)
     }
@@ -625,11 +666,40 @@ impl ProfileWrites {
     }
 }
 
-fn workspace_changed(baseline: &Settings, current: &Settings) -> bool {
-    baseline.startup_path != current.startup_path
-        || baseline.tab_state != current.tab_state
-        || baseline.dual_pane_path != current.dual_pane_path
-        || baseline.active_pane != current.active_pane
+fn merge_workspace_changes(target: &mut Settings, baseline: &Settings, current: &Settings) {
+    let workspace_changed = current.startup_path != baseline.startup_path
+        || current.tab_state != baseline.tab_state
+        || current.dual_pane_path != baseline.dual_pane_path
+        || current.active_pane != baseline.active_pane;
+    if !workspace_changed {
+        return;
+    }
+    // A sibling may have toggled Tabs after this window took its baseline. Its workspace
+    // belongs to the old mode and cannot safely replace the shared snapshot or live view.
+    if target.enable_tabs != current.enable_tabs {
+        return;
+    }
+    if current.enable_tabs {
+        copy_workspace(target, current);
+    } else {
+        // Tabs-disabled navigation updates the live workspace while the saved tab snapshot stays shared.
+        if current.startup_path != baseline.startup_path {
+            target.startup_path = current.startup_path.clone();
+        }
+        if current.dual_pane_path != baseline.dual_pane_path {
+            target.dual_pane_path = current.dual_pane_path.clone();
+        }
+        if current.active_pane != baseline.active_pane {
+            target.active_pane = current.active_pane;
+        }
+        if baseline.enable_tabs
+            && !current.enable_tabs
+            && current.tab_state != baseline.tab_state
+            && target.tab_state == baseline.tab_state
+        {
+            target.tab_state = current.tab_state.clone();
+        }
+    }
 }
 
 pub(crate) fn copy_workspace(target: &mut Settings, current: &Settings) {
@@ -697,6 +767,7 @@ pub(crate) fn merge_settings_changes(
         show_file_checkboxes,
         sidebar_width,
         preview_panel_width,
+        inspector_width,
         show_utility_dashboard,
         dual_pane_enabled,
         native_menu_enabled,

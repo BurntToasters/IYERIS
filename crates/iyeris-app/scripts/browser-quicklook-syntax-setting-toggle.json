@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.8, "type": "tap", "key": "settings-open" },
+    { "t": 1.68, "type": "tap", "key": "settings-category-appearance" },
+    { "t": 1.8, "type": "tap", "key": "settings-syntax-highlighting-toggle" },
+    { "t": 3.6, "type": "mark", "name": "done" }
+  ]
+}
