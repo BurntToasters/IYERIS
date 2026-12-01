@@ -692,11 +692,6 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
     },
     SearchEntry {
         category: SettingsCategory::Advanced,
-        target: "settings-disable-hardware-acceleration-toggle",
-        terms: "disable hardware acceleration gpu graphics rendering performance",
-    },
-    SearchEntry {
-        category: SettingsCategory::Advanced,
         target: "settings-open-logs",
         terms: "open logs folder troubleshooting debug",
     },
@@ -1952,7 +1947,6 @@ fn setting_label(target: &str) -> &'static str {
         "settings-update-channel-auto" => "Update channel",
         "settings-check-updates" => "Check for Updates",
         "settings-native-integration-install" => "System integration",
-        "settings-disable-hardware-acceleration-toggle" => "Disable Hardware Acceleration",
         "settings-open-logs" => "Open Logs Folder",
         "settings-export-diagnostics" => "Export Diagnostics",
         "settings-dangerous-options-toggle" => "Show Dangerous Options",

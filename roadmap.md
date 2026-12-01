@@ -373,15 +373,15 @@ Baseline and results (macOS, 2026-11-30):
 
 ### Milestone order
 
-| Milestone               | Status after this run                                                                                                                                         | Remaining scope                                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| M0 Baseline             | Done on macOS: build, headless suite, core E2E and Rust checks recorded. Dead `.orig` files and the three catalog entries without controls are removed.       | Burn down the 73 known-red cases. The first Windows and Linux compile has not started.                                               |
-| M1 Settings parity      | Mostly done. Controls exist for the stored fields, with consumers for grid columns, icon size, status bar items, legacy tree spacing and reduce transparency. | Consumers and backends listed under Open gaps.                                                                                       |
-| M2 File view visuals    | Not started, except grid columns and icon size.                                                                                                               | Per-type icons, grid and list thumbnails with a cache, compact file info, marquee selection, tooltips, toasts.                       |
-| M3 File operations      | Not started.                                                                                                                                                  | Context-menu entries, elevated transfer retry, folder size, cross-window clipboard, `.lnk` resolution, Properties OK, ZIP LZMA.      |
-| M4 Preview              | Not started.                                                                                                                                                  | Extra image codecs, camera RAW route, `.ts` routing, Markdown HTML, PDF text copy.                                                   |
-| M5 Desktop integration  | Partly done: Settings system actions, autostart, update check, shell integration, diagnostics, logs, licenses and About links.                                | Single instance and open path, tray and menu on Windows and Linux, field test of update download and install, hardware acceleration. |
-| M6 Platform and release | Not started.                                                                                                                                                  | First Windows and Linux compile, Rune gates G1 to G10, installers, signing, accessibility, i18n, upgrade rehearsal.                  |
+| Milestone               | Status after this run                                                                                                                                         | Remaining scope                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| M0 Baseline             | Done on macOS: build, headless suite, core E2E and Rust checks recorded. Dead `.orig` files and the three catalog entries without controls are removed.       | Burn down the 73 known-red cases. The first Windows and Linux compile has not started.                                          |
+| M1 Settings parity      | Mostly done. Controls exist for the stored fields, with consumers for grid columns, icon size, status bar items, legacy tree spacing and reduce transparency. | Consumers and backends listed under Open gaps.                                                                                  |
+| M2 File view visuals    | Not started, except grid columns and icon size.                                                                                                               | Per-type icons, grid and list thumbnails with a cache, compact file info, marquee selection, tooltips, toasts.                  |
+| M3 File operations      | Not started.                                                                                                                                                  | Context-menu entries, elevated transfer retry, folder size, cross-window clipboard, `.lnk` resolution, Properties OK, ZIP LZMA. |
+| M4 Preview              | Not started.                                                                                                                                                  | Extra image codecs, camera RAW route, `.ts` routing, Markdown HTML, PDF text copy.                                              |
+| M5 Desktop integration  | Partly done: Settings system actions, autostart, update check, shell integration, diagnostics, logs, licenses and About links.                                | Single instance and open path, tray and menu on Windows and Linux, field test of update download and install.                   |
+| M6 Platform and release | Not started.                                                                                                                                                  | First Windows and Linux compile, Rune gates G1 to G10, installers, signing, accessibility, i18n, upgrade rehearsal.             |
 
 ### Open gaps
 
@@ -399,9 +399,6 @@ Settings:
 
 - Startup folder: decided. IYERIS reopens the last folder; Settings shows it read-only.
 - Thumbnail quality has no effect until thumbnails exist (M2).
-- Disable hardware acceleration is stored but has no effect: Rune always draws with a GPU and has no
-  in-process adapter switch, and the app crate forbids the `unsafe` needed to set
-  `WGPU_POWER_PREF` before startup. It needs a Rune option or a policy decision.
 - Minimize to tray applies to windows opened after the change, because Rune fixes `keep_running`
   when a window opens. The tray itself is still macOS-only.
 - Native macOS window glass (`system_material` in a transparent window) is not used; liquid glass

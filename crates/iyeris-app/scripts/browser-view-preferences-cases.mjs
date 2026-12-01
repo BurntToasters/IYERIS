@@ -67,18 +67,21 @@ const allStatusItems = {
 };
 const statusItemsWith = (overrides) => ({ ...allStatusItems, ...overrides });
 const workspaceSettings = (overrides = {}) => ({ startupPath: workspace, ...overrides });
-const tileBoundsAt = (width, height) => ({
-  atMost: entryKeys.map((key) => ({ key, maxWidth: width, maxHeight: height })),
+// v3 tiles stretch to share each row (`minmax(min, 1fr)`), so width is a range: at least the
+// minimum for the icon size, and at most the stretched width for the column count at 1200 px.
+const tileBoundsAt = (minWidth, maxWidth, height) => ({
+  atMost: entryKeys.map((key) => ({ key, maxWidth, maxHeight: height })),
   within: entryKeys.map((key) => ({
     key,
     container: 'file-grid-viewport',
-    minWidth: width,
+    minWidth,
     minHeight: height,
   })),
 });
-const defaultTiles = tileBoundsAt(132, 138);
-const iconTiles128 = tileBoundsAt(172, 178);
-const iconTiles32 = tileBoundsAt(112, 118);
+// 9 columns (default icon), 6 columns (128 px icon), 11 columns (32 px icon) at 1200 px.
+const defaultTiles = tileBoundsAt(92, 97.34, 118);
+const iconTiles128 = tileBoundsAt(132, 152, 158);
+const iconTiles32 = tileBoundsAt(72, 77.5, 98);
 const columnsGeometry = (rows, columns) => ({
   same: [
     ...rows.map((keys) => ({ keys, axes: ['y'] })),
@@ -151,7 +154,7 @@ const viewPreferencesCases = [
       key,
       container: 'file-grid-viewport',
       minWidth: 200,
-      minHeight: 138,
+      minHeight: 118,
     })),
   },
   {
@@ -230,11 +233,11 @@ const viewPreferencesCases = [
       [[e0, e1, e2, e3], [e4, e5, e6]],
       [[e0, e4], [e1, e5], [e2, e6]]
     ),
-    boundsAtMost: entryKeys.map((key) => ({ key, maxHeight: 178 })),
+    boundsAtMost: entryKeys.map((key) => ({ key, maxHeight: 158 })),
     boundsWithin: entryKeys.map((key) => ({
       key,
       container: 'file-grid-viewport',
-      minHeight: 178,
+      minHeight: 158,
     })),
   },
   {
@@ -463,8 +466,8 @@ const viewPreferencesCases = [
     restartBoundsWithin: entryKeys.map((key) => ({
       key,
       container: 'file-grid-viewport',
-      minHeight: 143,
-      maxHeight: 143,
+      minHeight: 123,
+      maxHeight: 123,
     })),
   },
 ];

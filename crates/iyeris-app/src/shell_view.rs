@@ -68,7 +68,11 @@ use crate::shell_transfer::destination::{
 use crate::shell_view_utility;
 use crate::{shell_chrome, shell_home};
 
-const GRID_HORIZONTAL_INSET: f32 = 12.0;
+/// v3's `.file-grid { padding: var(--spacing-md) }` on every side.
+const GRID_PADDING: f32 = 6.0;
+/// v3's `@media (max-width: 768px)` breakpoint, which widens the minimum by 8 px.
+const GRID_NARROW_SHELL_WIDTH: f32 = 768.0;
+const GRID_NARROW_MINIMUM_GROWTH: f32 = 8.0;
 const GRID_DEFAULT_ICON_SIZE: f32 = 64.0;
 const GRID_DEFAULT_GLYPH_SIZE: f32 = 40.0;
 const LEGACY_TREE_CHILD_MARGIN: f32 = 10.0;
@@ -2500,7 +2504,15 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
             .min_w(0.0)
             .color(theme.text)
             .on_edit(|state: &mut BrowserState| &mut state.name_input)
-            .on_submit(|state: &mut BrowserState, _| state.submit_name_action());
+            .on_submit(|state: &mut BrowserState, _| state.submit_name_action())
+            .on_input_key(|state: &mut BrowserState, event: &KeyEvent, _tx: &mut Tx| {
+                // The field would otherwise treat Escape as a blur and leave the panel open.
+                if event.key != Key::Escape {
+                    return false;
+                }
+                state.cancel_name_action();
+                true
+            });
         return Some(
             row()
                 .key("file-name-panel")
@@ -8643,8 +8655,11 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
     let pane_path_snapshot = state.current_path.clone();
     let background_hovered =
         file_drop::target_hovered(state, ActivePane::Left, &pane_path_snapshot);
-    let content_width = (width - GRID_HORIZONTAL_INSET * 2.0).max(0.0);
-    let layout = grid_layout(state, content_width);
+    let shell_width = cx
+        .layout_size("browser-shell")
+        .map_or(1120.0, |size| size[0]);
+    let content_width = (width - GRID_PADDING * 2.0).max(0.0);
+    let layout = grid_layout(state, content_width, shell_width);
     let columns = layout.columns;
     state.grid_columns.set(columns);
     let rows = if columns == 0 {
@@ -8674,8 +8689,8 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
         .on_secondary_press(|state: &mut BrowserState, _, _| {
             state.show_background_context_menu(ActivePane::Left);
         })
-        .px(GRID_HORIZONTAL_INSET)
-        .py(12.0)
+        .px(GRID_PADDING)
+        .py(GRID_PADDING)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -8732,22 +8747,37 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
     )
 }
 
-fn columns_for(width: f32, tile_width: f32, gap: f32) -> usize {
+/// v3's `repeat(auto-fill, minmax(min, 1fr))` column count: as many tracks of at least `minimum`
+/// as fit between `gap`s. `width` is the content width, already less the grid padding.
+fn columns_for(width: f32, minimum: f32, gap: f32) -> usize {
     if width <= 0.0 {
         return 0;
     }
-    ((width + gap) / (tile_width + gap)).floor().max(1.0) as usize
+    ((width + gap) / (minimum + gap)).floor().max(1.0) as usize
 }
 
-/// Geometry for one frame of the file grid. Auto fits as many tiles as the width allows; a fixed
-/// count shows exactly that many tiles and divides the row width between them, like v3's
-/// `repeat(n, 1fr)`.
+/// Width of one of `count` equal `1fr` tracks that share `width` with `gap`s between them.
+fn stretched_tile_width(width: f32, count: usize, gap: f32) -> f32 {
+    if count == 0 {
+        return 0.0;
+    }
+    let spacing = gap * (count - 1) as f32;
+    ((width - spacing) / count as f32).max(0.0)
+}
+
+/// Geometry for one frame of the file grid. Auto fits as many tiles as the width allows, and the
+/// tiles stretch to share the row. A fixed count shows exactly that many tiles, also stretched,
+/// like v3's `repeat(n, 1fr)`.
 #[derive(Clone, Copy)]
 struct GridLayout {
     columns: usize,
     tile_width: f32,
+    /// Row pitch, including `row_gap`. Each tile is this tall less the row gap.
     tile_height: f32,
-    gap: f32,
+    row_gap: f32,
+    column_gap: f32,
+    item_padding_v: f32,
+    item_padding_h: f32,
     glyph_size: f32,
 }
 
@@ -8769,34 +8799,47 @@ fn grid_glyph_size(state: &BrowserState) -> f32 {
     icon_size * GRID_DEFAULT_GLYPH_SIZE / GRID_DEFAULT_ICON_SIZE
 }
 
-fn grid_layout(state: &BrowserState, content_width: f32) -> GridLayout {
-    let (base_tile_width, base_tile_height, gap) = shell_chrome::grid_metrics(state);
+/// `content_width` is the grid width less its padding. `shell_width` selects v3's narrow
+/// breakpoint, which widens the minimum tile width.
+fn grid_layout(state: &BrowserState, content_width: f32, shell_width: f32) -> GridLayout {
+    let metrics = shell_chrome::grid_metrics(state);
     let glyph_size = grid_glyph_size(state);
     let growth = glyph_size - GRID_DEFAULT_GLYPH_SIZE;
-    let tile_height = base_tile_height + growth;
+    let narrow = if shell_width <= GRID_NARROW_SHELL_WIDTH {
+        GRID_NARROW_MINIMUM_GROWTH
+    } else {
+        0.0
+    };
+    let minimum = metrics.minimum_width + narrow + growth;
+    let column_gap = metrics.column_gap;
     let (columns, tile_width) = match fixed_grid_columns(state.settings.grid_columns) {
-        Some(count) if content_width > 0.0 => {
-            let spacing = gap * (count - 1) as f32;
-            let width = ((content_width - spacing) / count as f32).max(0.0);
-            (count, width)
-        }
-        Some(_) => (0, base_tile_width + growth),
+        Some(count) if content_width > 0.0 => (
+            count,
+            stretched_tile_width(content_width, count, column_gap),
+        ),
+        Some(_) => (0, minimum),
         None => {
-            let width = base_tile_width + growth;
-            (columns_for(content_width, width, gap), width)
+            let columns = columns_for(content_width, minimum, column_gap);
+            (
+                columns,
+                stretched_tile_width(content_width, columns, column_gap),
+            )
         }
     };
     GridLayout {
         columns,
         tile_width,
-        tile_height,
-        gap,
+        tile_height: metrics.tile_pitch + growth,
+        row_gap: metrics.row_gap,
+        column_gap,
+        item_padding_v: metrics.item_padding_v,
+        item_padding_h: metrics.item_padding_h,
         glyph_size,
     }
 }
 
 fn grid_row(state: &BrowserState, row_index: usize, layout: GridLayout, dark: bool) -> El {
-    let mut line = row().w_full().h(layout.tile_height).gap(layout.gap);
+    let mut line = row().w_full().h(layout.tile_height).gap(layout.column_gap);
     for column in 0..layout.columns {
         let index = row_index * layout.columns + column;
         if index >= state.items.len() {
@@ -8815,7 +8858,9 @@ fn tile(state: &BrowserState, index: usize, layout: GridLayout, dark: bool) -> E
     let GridLayout {
         tile_width,
         tile_height,
-        gap,
+        row_gap,
+        item_padding_v,
+        item_padding_h,
         glyph_size,
         ..
     } = layout;
@@ -8894,9 +8939,9 @@ fn tile(state: &BrowserState, index: usize, layout: GridLayout, dark: bool) -> E
         .focusable(true)
         .focus_selected(selected)
         .w(tile_width)
-        .h(tile_height - gap)
-        .px(10.0)
-        .py(8.0)
+        .h(tile_height - row_gap)
+        .px(item_padding_h)
+        .py(item_padding_v)
         .gap(8.0)
         .center()
         .radius(tok::radius::MD)

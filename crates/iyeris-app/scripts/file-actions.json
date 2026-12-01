@@ -11,11 +11,6 @@
       "key": "file-new-folder"
     },
     {
-      "t": 2.85,
-      "type": "tap",
-      "key": "file-action-name"
-    },
-    {
       "t": 2.95,
       "type": "type",
       "text": "Archive",

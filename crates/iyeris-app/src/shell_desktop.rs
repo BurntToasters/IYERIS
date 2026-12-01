@@ -837,6 +837,7 @@ pub(crate) fn install_tray() -> Result<(), String> {
             rune::TrayEvent::Menu(id) if id == "show" => host.show(None),
             rune::TrayEvent::Menu(id) if id == "quit" => host.quit(),
             rune::TrayEvent::Menu(_) => {}
+            _ => {}
         })
         .map_err(|error| error.to_string())?
     };

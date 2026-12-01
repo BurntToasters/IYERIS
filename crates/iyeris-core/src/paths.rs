@@ -79,6 +79,7 @@ pub(crate) fn create_secure_temp_file(
 /// `AlreadyExists` on Windows. Keep the replacement atomic on both platforms
 /// so settings, indexes, thumbnails, and native integration files can be
 /// refreshed repeatedly without a delete-then-write gap.
+#[allow(unsafe_code)]
 pub(crate) fn atomic_replace_file(temp: &Path, destination: &Path) -> Result<(), String> {
     if let Ok(metadata) = std::fs::symlink_metadata(destination) {
         if metadata.file_type().is_symlink() || !metadata.is_file() {

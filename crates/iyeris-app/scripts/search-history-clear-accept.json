@@ -1,8 +1,39 @@
 {
   "events": [
-    { "t": 0.8, "type": "tap", "key": "search-open" },
-    { "t": 1.2, "type": "tap", "key": "search-history-clear" },
-    { "t": 1.9, "type": "tap", "key": "search-history-clear-accept" },
-    { "t": 3.5, "type": "mark", "name": "done" }
+    {
+      "t": 0.8,
+      "type": "tap",
+      "key": "search-open"
+    },
+    {
+      "t": 1.2,
+      "type": "key",
+      "name": "Down"
+    },
+    {
+      "t": 1.35,
+      "type": "key",
+      "name": "Down"
+    },
+    {
+      "t": 1.5,
+      "type": "key",
+      "name": "Down"
+    },
+    {
+      "t": 1.6,
+      "type": "key",
+      "name": "Enter"
+    },
+    {
+      "t": 2.1,
+      "type": "tap",
+      "key": "search-history-clear-accept"
+    },
+    {
+      "t": 3.5,
+      "type": "mark",
+      "name": "done"
+    }
   ]
 }

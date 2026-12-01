@@ -1,6 +1,6 @@
 //! Settings controls that act outside the window (v3 Data, Startup, Advanced and About items):
 //! settings files, thumbnail cache, login start, minimize to tray, updates, shell integration,
-//! hardware acceleration, logs, diagnostics, dangerous options, licenses and About links.
+//! logs, diagnostics, dangerous options, licenses and About links.
 //! The work itself lives in `shell::system_actions`.
 
 use iyeris_core::autostart::AutostartStatus;
@@ -213,7 +213,7 @@ pub(super) fn startup_controls(state: &BrowserState, theme: &Theme, dark: bool) 
     with_status(section, state, theme)
 }
 
-/// Advanced: updates, shell integration, hardware acceleration, troubleshooting, dangerous options.
+/// Advanced: updates, shell integration, troubleshooting, dangerous options.
 pub(super) fn advanced_controls(state: &BrowserState, theme: &Theme, dark: bool) -> El {
     let settings = &state.settings;
     let system = &state.system;
@@ -335,31 +335,6 @@ pub(super) fn advanced_controls(state: &BrowserState, theme: &Theme, dark: bool)
             theme,
         ));
 
-    let performance = col()
-        .key("settings-performance-controls")
-        .w_full()
-        .gap(6.0)
-        .child(heading("Performance", "settings-performance-heading", theme))
-        .child(
-            button_row("settings-performance-toggles", "Performance").child(control(
-                "Disable Hardware Acceleration",
-                "settings-disable-hardware-acceleration-toggle",
-                settings.disable_hardware_acceleration,
-                |state| {
-                    state.settings.disable_hardware_acceleration =
-                        !state.settings.disable_hardware_acceleration;
-                    state.persist_settings();
-                },
-                theme,
-                dark,
-            )),
-        )
-        .child(help(
-            "settings-disable-hardware-acceleration-help",
-            "Saved with your settings. IYERIS 4 always draws with the GPU for now, so this has no effect yet.",
-            theme,
-        ));
-
     let troubleshooting = col()
         .key("settings-troubleshooting-controls")
         .w_full()
@@ -451,7 +426,6 @@ pub(super) fn advanced_controls(state: &BrowserState, theme: &Theme, dark: bool)
         .gap(10.0)
         .child(updates)
         .child(integration)
-        .child(performance)
         .child(troubleshooting)
         .child(dangerous);
     with_status(section, state, theme)

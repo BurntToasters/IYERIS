@@ -86,6 +86,8 @@ pub(crate) struct MediaSnapshot {
 }
 
 enum Backend {
+    // Only macOS and Windows open a Rune player; Linux uses GStreamer.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     Rune(rune::Player),
     #[cfg(target_os = "linux")]
     GStreamer(gstreamer_backend::GStreamerPlayer),
@@ -637,7 +639,7 @@ mod gstreamer_backend {
             &mut self,
             previous_sequence: u64,
         ) -> Option<(u64, u32, u32, Vec<u8>)> {
-            let mut frame = self
+            let frame = self
                 .frame
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -843,11 +845,5 @@ mod gstreamer_backend {
             waker();
         }
         Ok(gstreamer::FlowSuccess::Ok)
-    }
-
-    impl Drop for GStreamerPlayer {
-        fn drop(&mut self) {
-            let _ = self.pipeline.set_state(gstreamer::State::Null);
-        }
     }
 }

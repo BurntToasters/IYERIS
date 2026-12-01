@@ -2,9 +2,9 @@
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
     { "t": 1.28, "type": "tap", "key": "settings-category-advanced" },
-    { "t": 1.4, "type": "tap", "key": "settings-shortcuts-open" },
-    { "t": 2.0, "type": "tap", "key": "shortcuts-change-settings" },
-    { "t": 2.3, "type": "key", "name": "j" },
-    { "t": 3.2, "type": "mark", "name": "done" }
+    { "t": 1.65, "type": "tap", "key": "settings-shortcuts-open" },
+    { "t": 2.25, "type": "tap", "key": "shortcuts-change-settings" },
+    { "t": 2.55, "type": "key", "name": "j" },
+    { "t": 3.45, "type": "mark", "name": "done" }
   ]
 }

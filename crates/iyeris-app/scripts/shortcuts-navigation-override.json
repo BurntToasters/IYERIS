@@ -3,7 +3,6 @@
     { "t": 0.8, "type": "tap", "key": "sidebar-quick-access-downloads" },
     { "t": 1.4, "type": "key", "name": "Left", "alt": true },
     { "t": 2.0, "type": "key", "name": "n", "ctrl": true, "shift": true },
-    { "t": 2.3, "type": "tap", "key": "file-action-name" },
     { "t": 2.5, "type": "type", "text": "OverrideFolder", "every": 0.02 },
     { "t": 3.2, "type": "key", "name": "Enter" },
     { "t": 5.0, "type": "tap", "key": "entry-OverrideFolder" },

@@ -107,6 +107,7 @@ pub fn get_autostart(home: &Path, executable: &Path) -> AutostartStatus {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn launch_agent_plist(executable: &Path) -> String {
     let program = xml_escape(&executable.to_string_lossy());
     format!(
@@ -129,6 +130,7 @@ fn launch_agent_plist(executable: &Path) -> String {
     )
 }
 
+#[cfg(not(target_os = "windows"))]
 fn desktop_entry(executable: &Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nVersion=1.0\nName={ENTRY_NAME}\nComment=Start IYERIS at login\nExec={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
@@ -137,6 +139,7 @@ fn desktop_entry(executable: &Path) -> String {
 }
 
 /// The `Exec` value: the quoted executable plus `--minimized` (desktop-entry quoting rules).
+#[cfg(not(target_os = "windows"))]
 fn desktop_exec(executable: &Path) -> String {
     let path = executable.to_string_lossy();
     let mut quoted = String::with_capacity(path.len() + 2);
@@ -151,6 +154,7 @@ fn desktop_exec(executable: &Path) -> String {
     format!("{quoted} {MINIMIZED_ARG}")
 }
 
+#[cfg(not(target_os = "windows"))]
 fn xml_escape(value: &str) -> String {
     value
         .replace('&', "&amp;")

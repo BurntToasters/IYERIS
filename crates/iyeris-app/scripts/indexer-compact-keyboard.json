@@ -1,10 +1,10 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
-    { "t": 0.95, "type": "tap", "key": "settings-category-indexing" },
-    { "t": 1.2, "type": "scroll", "key": "settings-panel-scroll", "dy": -1600, "dur": 0.4 },
-    { "t": 2.0, "type": "tap", "key": "settings-indexer-enable" },
-    { "t": 4.4, "type": "key", "name": " " },
-    { "t": 6.0, "type": "mark", "name": "done" }
+    { "t": 1.18, "type": "tap", "key": "settings-category-indexing" },
+    { "t": 1.43, "type": "scroll", "key": "settings-panel-scroll", "dy": -1600, "dur": 0.4 },
+    { "t": 2.23, "type": "tap", "key": "settings-indexer-enable" },
+    { "t": 4.63, "type": "key", "name": " " },
+    { "t": 6.23, "type": "mark", "name": "done" }
   ]
 }

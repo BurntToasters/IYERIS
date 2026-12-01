@@ -233,16 +233,56 @@ pub(crate) fn row_height(state: &BrowserState) -> f32 {
     }
 }
 
-pub(crate) fn grid_metrics(state: &BrowserState) -> (f32, f32, f32) {
+/// One density's file-grid metrics, taken from v3's `body.compact-ui`, default and `body.large-ui`
+/// rules (`src/css/variables.css`).
+#[derive(Clone, Copy)]
+pub(crate) struct GridMetrics {
+    /// `--grid-min-column`: the narrowest a tile may be. Auto columns stretch tiles from here.
+    pub(crate) minimum_width: f32,
+    /// `--file-grid-gap-row`, the vertical space between rows.
+    pub(crate) row_gap: f32,
+    /// `--file-grid-gap-col`, the horizontal space between tiles.
+    pub(crate) column_gap: f32,
+    /// One row's height, including the row gap. Holds the icon and a two-line name.
+    pub(crate) tile_pitch: f32,
+    /// `--file-item-padding-v` and `--file-item-padding-h`.
+    pub(crate) item_padding_v: f32,
+    pub(crate) item_padding_h: f32,
+}
+
+pub(crate) fn grid_metrics(state: &BrowserState) -> GridMetrics {
+    let mut metrics = match state.settings.ui_density {
+        iyeris_core::settings_v4::UiDensity::Compact => GridMetrics {
+            minimum_width: 70.0,
+            row_gap: 6.0,
+            column_gap: 8.0,
+            tile_pitch: 120.0,
+            item_padding_v: 4.0,
+            item_padding_h: 3.0,
+        },
+        iyeris_core::settings_v4::UiDensity::Default => GridMetrics {
+            minimum_width: 92.0,
+            row_gap: 10.0,
+            column_gap: 12.0,
+            tile_pitch: 128.0,
+            item_padding_v: 6.0,
+            item_padding_h: 6.0,
+        },
+        iyeris_core::settings_v4::UiDensity::Larger => GridMetrics {
+            minimum_width: 98.0,
+            row_gap: 8.0,
+            column_gap: 10.0,
+            tile_pitch: 140.0,
+            item_padding_v: 10.0,
+            item_padding_h: 8.0,
+        },
+    };
+    // Large text scales the label by 1.25, so the minimum and the row grow with it.
     if state.settings.large_text {
-        (152.0, 178.0, 10.0)
-    } else {
-        match state.settings.ui_density {
-            iyeris_core::settings_v4::UiDensity::Compact => (112.0, 128.0, 8.0),
-            iyeris_core::settings_v4::UiDensity::Default => (132.0, 148.0, 10.0),
-            iyeris_core::settings_v4::UiDensity::Larger => (148.0, 168.0, 12.0),
-        }
+        metrics.minimum_width *= 1.25;
+        metrics.tile_pitch *= 1.25;
     }
+    metrics
 }
 
 pub(crate) fn icon_button(

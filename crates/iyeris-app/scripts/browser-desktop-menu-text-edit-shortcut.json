@@ -1,10 +1,10 @@
 {
   "events": [
-    { "t": 1.0, "type": "tap", "key": "browser-address" },
+    { "t": 1.0, "type": "tap", "key": "address-edit" },
     { "t": 1.2, "type": "key", "name": "a", "cmd": true },
     { "t": 1.4, "type": "type", "text": "<fixture-root>/isolated-home/Documents", "every": 0.015 },
-    { "t": 3.0, "type": "key", "name": "enter" },
-    { "t": 3.8, "name": "address-edit-complete", "type": "mark" },
-    { "t": 4.1, "name": "done", "type": "mark" }
+    { "t": 4.2, "type": "key", "name": "Enter" },
+    { "t": 4.8, "name": "address-edit-complete", "type": "mark" },
+    { "t": 5.1, "name": "done", "type": "mark" }
   ]
 }

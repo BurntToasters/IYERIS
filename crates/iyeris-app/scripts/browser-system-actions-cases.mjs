@@ -1,5 +1,5 @@
 // Settings system actions (folders, settings files, thumbnail cache, login start, tray, updates,
-// shell integration, hardware acceleration, logs, diagnostics, dangerous options, About links,
+// shell integration, logs, diagnostics, dangerous options, About links,
 // licenses). Failure modes were written first in system-actions-failure-modes.md; the number in
 // each comment names the mode a case checks.
 
@@ -169,14 +169,6 @@ const systemActionsCases = [
       },
     ],
     disabledKeys: ['settings-native-integration-uninstall'],
-  }),
-  // 11
-  base('hardware-acceleration', {
-    checkedKeys: ['settings-disable-hardware-acceleration-toggle'],
-    requiredKeys: ['settings-disable-hardware-acceleration-help'],
-    settingsValues: { disableHardwareAcceleration: true },
-    restartScript: 'browser-system-actions-advanced-view.json',
-    restartCheckedKeys: ['settings-disable-hardware-acceleration-toggle'],
   }),
   // 1
   base('open-logs', {

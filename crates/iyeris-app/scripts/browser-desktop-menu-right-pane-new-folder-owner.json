@@ -3,9 +3,8 @@
     { "t": 0.9, "type": "tap", "key": "entry-left-owner.txt" },
     { "t": 1.2, "type": "tap", "key": "dual-pane-right-entry-right-owner.txt" },
     { "t": 1.6, "menu": "desktop-file-new-folder" },
-    { "t": 1.9, "type": "tap", "key": "file-action-name" },
-    { "t": 2.0, "type": "type", "text": "Right Menu Folder", "every": 0.02 },
-    { "t": 2.8, "type": "tap", "key": "file-action-submit" },
+    { "t": 2.2, "type": "type", "text": "Right Menu Folder", "every": 0.02 },
+    { "t": 3.0, "type": "tap", "key": "file-action-submit" },
     { "t": 4.5, "type": "mark", "name": "done" }
   ]
 }

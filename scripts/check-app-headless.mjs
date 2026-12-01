@@ -5220,7 +5220,7 @@ function runBrowserFixture(
       script: 'fixture:shortcuts-new-file-conflict.json',
       present: ['entry-readme.txt', 'entry-File.txt'],
       requiredKeys: ['action-status', 'file-action-name'],
-      valuesEqual: [{ key: 'file-action-name', equals: 'readme' }],
+      valuesEqual: [{ key: 'file-action-name', equals: 'readme.txt' }],
       statusIncludes: 'Rename failed',
       filesystem: [
         { path: 'isolated-home/Documents/readme.txt', contents: 'visible fixture file\n' },
@@ -5346,7 +5346,8 @@ function runBrowserFixture(
       watcherMutation: 'remove',
       absent: ['entry-readme.txt'],
       selected: [],
-      absentKeys: ['preview-panel', 'listing-loading'],
+      requiredKeys: ['preview-panel', 'preview-empty-selection'],
+      absentKeys: ['listing-loading'],
       filesystemAbsent: ['isolated-home/Documents/readme.txt'],
     },
     {
@@ -5356,7 +5357,8 @@ function runBrowserFixture(
       watcherMutation: 'unsuitable',
       present: ['entry-readme.txt'],
       selected: ['entry-readme.txt'],
-      absentKeys: ['preview-panel', 'listing-loading'],
+      requiredKeys: ['preview-panel', 'preview-empty-selection'],
+      absentKeys: ['listing-loading'],
       filesystemPresent: ['isolated-home/Documents/readme.txt'],
     },
     {

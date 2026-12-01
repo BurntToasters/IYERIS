@@ -419,7 +419,7 @@ export default [
     addressValueEquals: fixturePath(documents),
     present: ['entry-readme.txt'],
     absent: ['entry-project-only.txt'],
-    requiredKeys: ['browser-address', 'entry-readme.txt'],
+    requiredKeys: ['breadcrumb-bar', 'entry-readme.txt'],
     settingsValues: { nativeMenuEnabled: true },
   }),
   nativeMenuCase('disabled-keeps-browser-shortcuts', 'disabled-keeps-browser-shortcuts', {
@@ -430,7 +430,7 @@ export default [
     addressValueEquals: fixturePath(documents),
     present: ['entry-readme.txt'],
     absent: ['entry-project-only.txt'],
-    requiredKeys: ['browser-address', 'entry-readme.txt'],
+    requiredKeys: ['breadcrumb-bar', 'entry-readme.txt'],
     settingsValues: { nativeMenuEnabled: false },
   }),
   rightOwnerCase('right-pane-new-folder-owner', 'right-pane-new-folder-owner', {
@@ -481,6 +481,7 @@ export default [
     ],
   }),
   rightOwnerCase('right-pane-copy-owner', 'right-pane-copy-owner', {
+    initializeRecovery: true,
     settingsValues: {
       ...rightOwnerSettingsExpected,
       dualPanePath: rightMenuOwnerTarget,
@@ -498,6 +499,7 @@ export default [
     ],
   }),
   rightOwnerCase('right-pane-cut-owner', 'right-pane-cut-owner', {
+    initializeRecovery: true,
     settingsValues: {
       ...rightOwnerSettingsExpected,
       dualPanePath: rightMenuOwnerTarget,
@@ -553,6 +555,7 @@ export default [
   rightOwnerCase('right-pane-keyboard-copy-owner', 'keyboard-copy', {
     fixtureName: 'desktop-menu-active-pane-keyboard-copy',
     script: 'fixture:desktop-menu-active-pane-keyboard-copy.json',
+    initializeRecovery: true,
     settingsValues: {
       ...rightOwnerSettingsExpected,
       dualPanePath: rightMenuOwnerTarget,
@@ -572,6 +575,7 @@ export default [
   rightOwnerCase('right-pane-keyboard-cut-owner', 'keyboard-cut', {
     fixtureName: 'desktop-menu-active-pane-keyboard-cut',
     script: 'fixture:desktop-menu-active-pane-keyboard-cut.json',
+    initializeRecovery: true,
     settingsValues: {
       ...rightOwnerSettingsExpected,
       dualPanePath: rightMenuOwnerTarget,

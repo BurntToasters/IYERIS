@@ -78,7 +78,7 @@ Controls that now take effect, covered by the `browser-display-*` headless group
 - Navigation and operation animation durations time the list, grid and operation-card fades. Zero or Reduce Motion turns them off. Headless screenshots cannot show the timing.
 - The hidden-files status segment shows `(+N hidden)` while hidden items are filtered out, and pressing it shows them.
 
-Thumbnail quality still has no effect until thumbnails exist (M2). Disable Hardware Acceleration is stored but has no effect: Rune always draws with a GPU and exposes no adapter switch, and the app crate forbids the `unsafe` needed to set `WGPU_POWER_PREF` before startup.
+Thumbnail quality still has no effect until thumbnails exist (M2).
 
 The startup folder is not user-chosen: IYERIS reopens the last folder, and Settings shows it read-only.
 

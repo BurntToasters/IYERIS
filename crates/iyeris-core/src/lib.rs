@@ -56,9 +56,12 @@ pub mod watcher;
 pub use error::CoreError;
 pub(crate) use paths::{
     atomic_replace_file, create_secure_temp_file, ensure_app_state_directory,
-    ensure_no_symlink_components, ensure_not_root_path, ensure_real_directory_tree, is_dev_mode,
-    make_temp_path, validate_existing_path, validate_path,
+    ensure_no_symlink_components, ensure_not_root_path, is_dev_mode, make_temp_path,
+    validate_existing_path, validate_path,
 };
+// Its callers (native integration on macOS and Linux) are not compiled on Windows.
+#[cfg(not(target_os = "windows"))]
+pub(crate) use paths::ensure_real_directory_tree;
 pub use seams::{
     EventSink, FixedPathProvider, NullSink, PathProvider, RecordingSink, StdPathProvider,
     APP_IDENTIFIER,

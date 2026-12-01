@@ -129,7 +129,6 @@ if (
         ? [
             key(isMac ? '.' : 'h', { t: 0.8, cmd: true }),
             key('n', { t: 1.5, cmd: true, shift: true }),
-            { t: 1.7, type: 'tap', key: 'file-action-name' },
             { t: 1.9, type: 'type', text: 'KeyboardFolder', every: 0.02 },
             key('Enter', { t: 2.7 }),
             { t: 4.1, type: 'tap', key: 'entry-KeyboardFolder' },
@@ -289,7 +288,6 @@ if (
       fixtureName === 'shortcuts-new-file-conflict' ? 'readme' : 'keyboard-created';
     events = [
       key('m', 0.8, { ...primary, shift: true }),
-      { t: 1.2, type: 'tap', key: 'file-action-name' },
       { t: 1.4, type: 'type', text: newFileName, every: 0.02 },
       key('Enter', 2.2),
       { t: 5.0, type: 'mark', name: 'done' },
@@ -3150,6 +3148,15 @@ if (fixtureName === 'folder-navigation-outside-home') {
   if (targetIndex < 0) {
     throw new Error('Mounted Volume must be a collapsed breadcrumb ancestor');
   }
+  // The ancestor menu is a 340 px scroll clip (menu padding 6, rows 32 px tall with
+  // 2 px gaps). A deep checkout pushes the target row below the clip, so scroll the
+  // menu until the target row's centre sits in the middle of the clip before tapping.
+  const menuPadding = 6;
+  const menuRowHeight = 32;
+  const menuRowPitch = 34;
+  const menuClipHeight = 340;
+  const targetRowCentre = menuPadding + targetIndex * menuRowPitch + menuRowHeight / 2;
+  const menuScrollOffset = Math.max(0, Math.round(targetRowCentre - menuClipHeight / 2));
   const scriptDirectory = path.join(fixtureRoot, 'scripts');
   fs.mkdirSync(scriptDirectory, { recursive: true });
   fs.writeFileSync(
@@ -3158,6 +3165,17 @@ if (fixtureName === 'folder-navigation-outside-home') {
       {
         events: [
           { t: 1.0, type: 'tap', key: 'breadcrumb-collapsed-menu-button' },
+          ...(menuScrollOffset > 0
+            ? [
+                {
+                  t: 1.5,
+                  type: 'scroll',
+                  key: 'breadcrumb-ancestor-menu',
+                  dy: -menuScrollOffset,
+                  dur: 0.3,
+                },
+              ]
+            : []),
           {
             t: 2.0,
             type: 'tap',

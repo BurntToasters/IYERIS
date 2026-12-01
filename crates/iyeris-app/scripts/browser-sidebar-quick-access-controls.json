@@ -1,11 +1,40 @@
 {
   "events": [
-    { "t": 0.3, "focus": true },
-    { "t": 0.8, "type": "tap", "key": "home-customize-open" },
-    { "t": 1.8, "type": "scroll", "key": "home-sections", "dy": -300, "dur": 0.3 },
-    { "t": 2.5, "type": "tap", "key": "sidebar-setting-item-documents" },
-    { "t": 3.0, "type": "tap", "key": "sidebar-setting-item-up-downloads" },
-    { "t": 3.8, "type": "tap", "key": "home-customize-save" },
-    { "t": 6.0, "type": "mark", "name": "done" }
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.8,
+      "type": "tap",
+      "key": "home-customize-open"
+    },
+    {
+      "t": 1.8,
+      "type": "scroll",
+      "key": "home-customize-sections",
+      "dy": -300,
+      "dur": 0.3
+    },
+    {
+      "t": 2.5,
+      "type": "tap",
+      "key": "sidebar-setting-item-documents"
+    },
+    {
+      "t": 3.0,
+      "type": "tap",
+      "key": "sidebar-setting-item-up-downloads"
+    },
+    {
+      "t": 3.8,
+      "type": "tap",
+      "key": "home-customize-save"
+    },
+    {
+      "t": 6.0,
+      "type": "mark",
+      "name": "done"
+    }
   ]
 }

@@ -1,8 +1,8 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
-    { "t": 1.08, "type": "tap", "key": "settings-category-indexing" },
-    { "t": 1.2, "type": "tap", "key": "settings-indexer-rebuild" },
-    { "t": 8.0, "type": "mark", "name": "done" }
+    { "t": 1.15, "type": "tap", "key": "settings-category-indexing" },
+    { "t": 1.27, "type": "tap", "key": "settings-indexer-rebuild" },
+    { "t": 8.07, "type": "mark", "name": "done" }
   ]
 }

@@ -1,16 +1,16 @@
 {
   "events": [
     { "t": 0.5, "type": "tap", "key": "settings-open" },
-    { "t": 0.68, "type": "tap", "key": "settings-category-data" },
-    { "t": 0.8, "type": "tap", "key": "settings-file-conflict-behavior-ask" },
-    { "t": 1.1, "type": "tap", "key": "settings-close" },
-    { "t": 1.5, "type": "secondary-click", "key": "entry-readme.txt" },
-    { "t": 1.9, "type": "tap", "key": "context-copy-to" },
-    { "t": 2.4, "type": "tap", "key": "destination-picker-up" },
-    { "t": 3.2, "type": "tap", "key": "destination-picker-folder-2" },
-    { "t": 3.6, "type": "tap", "key": "destination-picker-confirm" },
-    { "t": 4.8, "type": "tap", "key": "conflict-cancel" },
-    { "t": 5.6, "type": "tap", "key": "settings-open" },
-    { "t": 6.8, "type": "mark", "name": "done" }
+    { "t": 0.85, "type": "tap", "key": "settings-category-data" },
+    { "t": 0.97, "type": "tap", "key": "settings-file-conflict-behavior-ask" },
+    { "t": 1.27, "type": "tap", "key": "settings-close" },
+    { "t": 1.67, "type": "secondary-click", "key": "entry-readme.txt" },
+    { "t": 2.07, "type": "tap", "key": "context-copy-to" },
+    { "t": 2.57, "type": "tap", "key": "destination-picker-up" },
+    { "t": 3.37, "type": "tap", "key": "destination-picker-folder-2" },
+    { "t": 3.77, "type": "tap", "key": "destination-picker-confirm" },
+    { "t": 4.97, "type": "tap", "key": "conflict-cancel" },
+    { "t": 5.77, "type": "tap", "key": "settings-open" },
+    { "t": 6.97, "type": "mark", "name": "done" }
   ]
 }

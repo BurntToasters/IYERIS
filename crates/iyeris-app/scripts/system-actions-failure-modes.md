@@ -17,8 +17,7 @@ Written before the implementation of `shell::system_actions`, `iyeris_core::auto
 9. Start on Login writes to the real home in fixtures, writes an entry without `--minimized`, or
    leaves the entry behind when turned off.
 10. The login item status shows "on" for an entry that launches another executable.
-11. Minimize to Tray, Disable Hardware Acceleration, Automatic Update Checks or Dangerous Options
-    do not persist across a restart.
+11. Minimize to Tray, Automatic Update Checks or Dangerous Options do not persist across a restart.
 12. The update check reaches the network in fixtures.
 13. The beta channel reads the stable manifest, or the stable channel reads the beta one.
 14. A newer version is not offered, an equal version is offered, or the Download button shows

@@ -1,9 +1,9 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
-    { "t": 1.08, "type": "tap", "key": "settings-category-indexing" },
-    { "t": 1.2, "type": "tap", "key": "settings-indexer-rebuild" },
-    { "t": 2.8, "type": "tap", "key": "settings-indexer-enable" },
-    { "t": 5.0, "type": "mark", "name": "done" }
+    { "t": 1.15, "type": "tap", "key": "settings-category-indexing" },
+    { "t": 1.27, "type": "tap", "key": "settings-indexer-rebuild" },
+    { "t": 2.87, "type": "tap", "key": "settings-indexer-enable" },
+    { "t": 5.07, "type": "mark", "name": "done" }
   ]
 }

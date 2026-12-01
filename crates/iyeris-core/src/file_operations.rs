@@ -2633,8 +2633,6 @@ fn get_item_properties_sync(item_path: String) -> Result<ItemProperties, String>
         is_indexed_attr,
     ) = {
         use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
-        const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
         const FILE_ATTRIBUTE_ARCHIVE: u32 = 0x20;
         const FILE_ATTRIBUTE_COMPRESSED: u32 = 0x800;
         const FILE_ATTRIBUTE_NOT_CONTENT_INDEXED: u32 = 0x2000;

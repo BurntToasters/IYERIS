@@ -333,6 +333,7 @@ const searchFilterCases = [
   },
   {
     ...globalFixture('global-search-filter-clear'),
+    script: 'browser-global-search-filter-clear.json',
     captureAtSize: '640x550',
     requiredKeys: [
       ...commonPanelKeys,

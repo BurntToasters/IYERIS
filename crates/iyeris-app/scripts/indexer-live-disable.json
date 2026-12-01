@@ -1,16 +1,16 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
-    { "t": 0.95, "type": "tap", "key": "settings-category-indexing" },
-    { "t": 1.2, "type": "scroll", "key": "settings-panel-scroll", "dy": -1600, "dur": 0.4 },
-    { "t": 2.0, "type": "tap", "key": "settings-indexer-enable" },
-    { "t": 2.15, "type": "tap", "key": "settings-indexer-rebuild" },
-    { "t": 3.5, "type": "tap", "key": "settings-close" },
-    { "t": 4.0, "type": "tap", "key": "search-open" },
-    { "t": 4.3, "type": "tap", "key": "search-scope-toggle" },
-    { "t": 4.6, "type": "tap", "key": "file-search-field" },
-    { "t": 4.7, "type": "type", "text": "RebuildTargetNeedle", "every": 0.02 },
-    { "t": 5.8, "type": "key", "name": "Enter" },
-    { "t": 7.5, "type": "mark", "name": "done" }
+    { "t": 1.18, "type": "tap", "key": "settings-category-indexing" },
+    { "t": 1.43, "type": "scroll", "key": "settings-panel-scroll", "dy": -1600, "dur": 0.4 },
+    { "t": 2.23, "type": "tap", "key": "settings-indexer-enable" },
+    { "t": 2.38, "type": "tap", "key": "settings-indexer-rebuild" },
+    { "t": 3.73, "type": "tap", "key": "settings-close" },
+    { "t": 4.23, "type": "tap", "key": "search-open" },
+    { "t": 4.53, "type": "tap", "key": "search-scope-toggle" },
+    { "t": 4.83, "type": "tap", "key": "file-search-field" },
+    { "t": 4.93, "type": "type", "text": "RebuildTargetNeedle", "every": 0.02 },
+    { "t": 6.03, "type": "key", "name": "Enter" },
+    { "t": 7.73, "type": "mark", "name": "done" }
   ]
 }

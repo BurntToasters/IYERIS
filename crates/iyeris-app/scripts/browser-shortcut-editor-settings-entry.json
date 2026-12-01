@@ -1,7 +1,7 @@
 {
   "events": [
     { "t": 0.8, "type": "tap", "key": "settings-open" },
-    { "t": 0.92, "type": "tap", "key": "settings-category-advanced" },
-    { "t": 1.8, "type": "mark", "name": "done" }
+    { "t": 1.15, "type": "tap", "key": "settings-category-advanced" },
+    { "t": 2.03, "type": "mark", "name": "done" }
   ]
 }

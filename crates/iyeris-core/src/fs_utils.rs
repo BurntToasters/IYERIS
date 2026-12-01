@@ -250,6 +250,7 @@ fn copy_symlink(source: &Path, target: &Path) -> Result<(), String> {
     Ok(())
 }
 #[cfg(windows)]
+#[allow(unsafe_code)]
 pub fn copy_file_cancellable(
     source: &Path,
     destination: &Path,
