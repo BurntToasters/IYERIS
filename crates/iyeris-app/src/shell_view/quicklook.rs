@@ -23,6 +23,7 @@ use rune::tok::{self, Theme, type_};
 use rune::{El, Key, ScrollSpec, Tx, col, el, row, text};
 
 use crate::shell::BrowserState;
+use crate::shell_chrome::{Glass, GlassExt};
 use crate::shell_preview::PreviewKind;
 
 pub(crate) fn overlay(
@@ -109,6 +110,7 @@ pub(crate) fn overlay(
                 source_view,
                 |state, _tx| state.quicklook.toggle_markdown_source_view(),
                 theme,
+                state.settings.reduce_transparency,
             )
             .on_key(
                 move |_: &mut BrowserState, event: &rune::KeyEvent, tx: &mut Tx| {
@@ -134,6 +136,7 @@ pub(crate) fn overlay(
             false,
             |state, tx| state.open_quicklook_file(tx),
             theme,
+            state.settings.reduce_transparency,
         ))
         .child(
             super::button_with_action(
@@ -144,6 +147,7 @@ pub(crate) fn overlay(
                 false,
                 |state, tx| state.close_quicklook(tx),
                 theme,
+                state.settings.reduce_transparency,
             )
             .autofocus(),
         );
@@ -172,7 +176,7 @@ pub(crate) fn overlay(
         .px(16.0)
         .py(14.0)
         .gap(10.0)
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Modal)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .child(header)
@@ -183,7 +187,12 @@ pub(crate) fn overlay(
             .key("quicklook-overlay")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
-            .fill(theme.bg.alpha(0.72))
+            .fill(super::wash(
+                theme.bg,
+                0.72,
+                theme.bg,
+                state.settings.reduce_transparency,
+            ))
             .child(dialog),
     )
 }

@@ -24,6 +24,7 @@
 
 mod file_scroll;
 mod localization;
+pub(crate) mod system_actions;
 
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -290,6 +291,8 @@ struct ListingCompletion {
     tab_id: String,
     path: String,
     result: Result<Vec<FileItem>, CoreError>,
+    /// Entries left out because hidden files are off (the status bar "+N hidden" segment).
+    hidden_count: usize,
 }
 
 struct ColumnListingCompletion {
@@ -473,6 +476,19 @@ pub(crate) enum TabContextAction {
     CloseOthers,
     CloseToRight,
     Duplicate,
+}
+
+/// One `settings.status_bar_items` flag, as listed in the status bar context menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StatusBarItem {
+    Items,
+    Selected,
+    Hidden,
+    Search,
+    Pane,
+    ViewMode,
+    GitBranch,
+    Clipboard,
 }
 
 #[derive(Clone, Debug)]
@@ -674,7 +690,6 @@ pub struct BrowserState {
     pub(crate) home_settings_baseline: HomeSettings,
     pub(crate) native_menu_enabled_at_start: bool,
     pub(crate) desktop_menu_open: Option<crate::shell_desktop::DesktopMenu>,
-    pub(crate) desktop_menu_text_focus: Option<String>,
     pub(crate) profile_writes: Arc<ProfileWrites>,
     column_root: Option<String>,
     pub(crate) settings: Settings,
@@ -760,6 +775,11 @@ pub struct BrowserState {
     closed_tabs: Vec<BrowserTab>,
     pub(crate) tab_context_menu_target: Option<String>,
     pub(crate) tab_context_menu_point: Option<(f32, f32)>,
+    pub(crate) status_bar_menu_open: bool,
+    /// The OS text scale, read once at startup for `use_system_font_size`.
+    pub(crate) system_text_scale: f32,
+    /// Hidden entries left out of the current left-pane listing.
+    pub(crate) hidden_count: usize,
     pub(crate) active_tab_id: String,
     next_tab_id: u64,
     generation: u64,
@@ -792,6 +812,7 @@ pub struct BrowserState {
     inbound_clipboard_request_id: u64,
     clipboard_revision: u64,
     pub(crate) action_status: Option<String>,
+    pub(crate) system: system_actions::SystemActions,
     pub(crate) operation_queue: OperationQueueState,
     archive_queue_id: Option<String>,
     archive_queue_operation_id: Option<String>,
@@ -1016,7 +1037,6 @@ impl BrowserState {
             home_settings_baseline,
             native_menu_enabled_at_start,
             desktop_menu_open: None,
-            desktop_menu_text_focus: None,
             profile_writes,
             column_root: config.column_root,
             settings,
@@ -1105,6 +1125,9 @@ impl BrowserState {
             closed_tabs: Vec::new(),
             tab_context_menu_target: None,
             tab_context_menu_point: None,
+            status_bar_menu_open: false,
+            system_text_scale: system_text_scale(),
+            hidden_count: 0,
             active_tab_id,
             next_tab_id,
             generation: 0,
@@ -1137,6 +1160,7 @@ impl BrowserState {
             inbound_clipboard_request_id: 0,
             clipboard_revision: 0,
             action_status: None,
+            system: Default::default(),
             operation_queue: OperationQueueState::default(),
             archive_queue_id: None,
             archive_queue_operation_id: None,
@@ -2910,6 +2934,39 @@ impl BrowserState {
         self.tabs.push(BrowserTab::new(duplicate_id.clone(), path));
         self.activate_tab(&duplicate_id);
         self.action_status = Some("Duplicated tab".into());
+    }
+
+    pub(crate) fn show_status_bar_menu(&mut self, tx: &mut Tx) {
+        self.context_menu_path = None;
+        self.context_menu_pane = None;
+        self.dismiss_background_context_menu();
+        self.tab_context_menu_target = None;
+        self.tab_context_menu_point = None;
+        self.status_bar_menu_open = true;
+        tx.focus("status-bar-menu-items", true);
+    }
+
+    pub(crate) fn dismiss_status_bar_menu(&mut self, tx: &mut Tx) {
+        self.status_bar_menu_open = false;
+        tx.return_focus("status-bar", true);
+    }
+
+    /// Flips one status bar flag, saves it, and closes the menu like the v3 status bar menu.
+    pub(crate) fn toggle_status_bar_item(&mut self, item: StatusBarItem, tx: &mut Tx) {
+        let flags = &mut self.settings.status_bar_items;
+        let flag = match item {
+            StatusBarItem::Items => &mut flags.items,
+            StatusBarItem::Selected => &mut flags.selected,
+            StatusBarItem::Hidden => &mut flags.hidden,
+            StatusBarItem::Search => &mut flags.search,
+            StatusBarItem::Pane => &mut flags.pane,
+            StatusBarItem::ViewMode => &mut flags.view_mode,
+            StatusBarItem::GitBranch => &mut flags.git_branch,
+            StatusBarItem::Clipboard => &mut flags.clipboard,
+        };
+        *flag = !*flag;
+        self.persist_settings();
+        self.dismiss_status_bar_menu(tx);
     }
 
     pub(crate) fn show_tab_context_menu(&mut self, id: String, point: PointerPress, tx: &mut Tx) {
@@ -9156,17 +9213,28 @@ impl BrowserState {
             let result = directory::get_directory_contents(
                 path.clone(),
                 Some(operation_id),
-                Some(include_hidden),
+                Some(true),
                 Some(false),
                 sink,
             )
             .await;
+            // List hidden entries too and drop them here, so the status bar can count them.
+            let mut hidden_count = 0;
+            let result = result.map(|mut items| {
+                if !include_hidden {
+                    let before = items.len();
+                    items.retain(|item| !item.is_hidden);
+                    hidden_count = before - items.len();
+                }
+                items
+            });
             if let (Ok(()), Some(wake)) = (
                 sender.send(ListingCompletion {
                     generation,
                     tab_id,
                     path,
                     result,
+                    hidden_count,
                 }),
                 wake,
             ) {
@@ -9567,17 +9635,28 @@ fn app_spec() -> AppSpec<BrowserState> {
 
 pub(crate) fn make_app(config: ShellConfig, minimized: bool) -> App<BrowserState> {
     let trace_native_windows = config.trace_native_windows;
+    let config_minimize_to_tray = config.settings.minimize_to_tray;
     let native_menu_enabled = config.settings.native_menu_enabled;
     let fixture = config.native_window_fixture.clone();
     let window_key = config.window_key.clone();
-    let mut app = App::new(app_spec()).init(move || BrowserState::new(config));
+    let keep_running = config_minimize_to_tray && shell_desktop::is_initialized();
+    let mut app = App::new(app_spec()).init(move || {
+        let mut state = BrowserState::new(config);
+        state.system.keep_running = keep_running;
+        state
+    });
     app = shell_desktop::add_native_menu(app, native_menu_enabled);
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
         app = app.titlebar(Titlebar::new(TITLEBAR_HEIGHT));
     }
+    // Minimize to tray (v3 `minimizeToTray`): with the tray up, closing hides the window and the
+    // tray brings it back. Read when the window opens, as Rune fixes `keep_running` then.
+    if keep_running {
+        app = app.keep_running();
+    }
     app = app
-        .on_close(finish_window_lifecycle)
+        .on_close(close_window)
         .on_quit(finish_window_lifecycle)
         .on_focus(window_focus_changed);
     shell_desktop::register_window(&window_key, app.handle());
@@ -9615,6 +9694,25 @@ pub(crate) fn make_app(config: ShellConfig, minimized: bool) -> App<BrowserState
         fixture.register_app(&window_key, app.handle());
     }
     app
+}
+
+/// A close that the tray keeps alive only hides the window; every other close tears it down.
+fn close_window(state: &mut BrowserState, tx: &mut Tx) {
+    let hide_to_tray = state.system.keep_running
+        && state.settings.minimize_to_tray
+        && !rune::quitting()
+        && shell_desktop::tray_installed()
+        && state.native_window_fixture.is_none();
+    if hide_to_tray {
+        state.persist_settings();
+        return;
+    }
+    finish_window_lifecycle(state, tx);
+    // A window opened with `keep_running` would stay alive, unregistered, after its setting was
+    // turned off; when it was the last one, end the app as an ordinary last close does.
+    if shell_desktop::is_initialized() && shell_desktop::window_count() == 0 {
+        tx.quit();
+    }
 }
 
 fn finish_window_lifecycle(state: &mut BrowserState, _tx: &mut Tx) {
@@ -10346,6 +10444,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= state.poll_file_drop(tx);
     changed |= state.poll_utility_dashboard();
+    changed |= state.poll_system_actions();
     changed |= state.poll_sidebar_drives();
     changed |= state.poll_inbound_clipboard();
     changed |= state.poll_directory_watcher(tx);
@@ -10609,6 +10708,7 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         }
         state.operation_id = None;
         state.loading = false;
+        state.hidden_count = completion.hidden_count;
         let listing_succeeded = completion.result.is_ok();
         match completion.result {
             Ok(mut items) => {
@@ -11062,7 +11162,11 @@ fn on_key(state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx) -> bool {
         state.dismiss_tab_context_menu(tx);
         return true;
     }
-    if state.tab_context_menu_target.is_some() {
+    if event.key == Key::Escape && state.status_bar_menu_open {
+        state.dismiss_status_bar_menu(tx);
+        return true;
+    }
+    if state.tab_context_menu_target.is_some() || state.status_bar_menu_open {
         return false;
     }
     if event.key == Key::Escape && state.context_menu_path.is_some() {
@@ -11141,6 +11245,10 @@ fn on_key(state: &mut BrowserState, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if event.key == Key::ContextMenu || (matches!(event.key, Key::Function(10)) && event.mods.shift)
     {
+        if tx.focused().is_some_and(|focused| focused == "status-bar") {
+            state.show_status_bar_menu(tx);
+            return true;
+        }
         let focused_tab = tx.focused().is_some_and(|focused| {
             state
                 .tabs
@@ -11479,4 +11587,15 @@ fn primary_listing_reveal_key(state: &BrowserState, index: usize) -> Option<Stri
 
 pub fn grid_row_key(columns: usize, row: usize) -> String {
     format!("browser-grid-{columns}-{row}")
+}
+
+/// The operating system text scale for `use_system_font_size`. Fixtures pin it with
+/// `IYERIS_FIXTURE_SYSTEM_TEXT_SCALE`, because the headless host has no scale to read.
+fn system_text_scale() -> f32 {
+    let scale = std::env::var("IYERIS_FIXTURE_SYSTEM_TEXT_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .map(iyeris_core::system::sanitize_system_text_scale)
+        .unwrap_or_else(iyeris_core::system::get_system_text_scale_sync);
+    scale as f32
 }

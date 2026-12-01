@@ -345,7 +345,9 @@ export const themeEditorCases = [
     themeColorPixels: {
       tolerance: 12,
       samples: [
-        { key: 'status-bar', color: oceanTheme.bgSecondary, position: [0.98, 0.5] },
+        // Left padding of the status bar. The right side now holds status segments (items, view
+        // mode), so a sample there lands on segment content instead of the bar background.
+        { key: 'status-bar', color: oceanTheme.bgSecondary, position: [0.005, 0.5] },
       ],
     },
     restartScript: 'browser-theme-editor-restart-after-save.json',

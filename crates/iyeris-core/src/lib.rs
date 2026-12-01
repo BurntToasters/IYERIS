@@ -4,6 +4,7 @@
 //! directories through [`PathProvider`] and receive events through [`EventSink`].
 
 pub mod archive;
+pub mod autostart;
 pub mod cancellation;
 // Windows and macOS signature inspection calls into FFI.
 #[allow(unsafe_code)]
@@ -49,6 +50,7 @@ pub mod state;
 pub mod system;
 pub mod thumbnails;
 pub mod undo;
+pub mod updater;
 pub mod watcher;
 
 pub use error::CoreError;

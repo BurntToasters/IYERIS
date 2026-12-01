@@ -37,13 +37,18 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use iyeris_core::settings_v4::Theme as AppearanceTheme;
-use iyeris_core::settings_v4::{ActivePane, PreviewPanelPosition, SortBy, SortOrder, ViewMode};
+use iyeris_core::settings_v4::{
+    ActivePane, GridColumns, PreviewPanelPosition, SortBy, SortOrder, ViewMode,
+};
 use rune::tok::{self, Theme, type_};
 use rune::{
     Align, Cx, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text, text_input,
 };
 
-use crate::shell::{self, BrowserState, BrowserTab, ListColumn, TabContextAction};
+use crate::shell::{
+    self, BrowserState, BrowserTab, ClipboardMode, ListColumn, StatusBarItem, TabContextAction,
+};
+use crate::shell_chrome::{Glass, GlassExt};
 use crate::shell_columns;
 use crate::shell_command_palette;
 use crate::shell_desktop;
@@ -64,6 +69,11 @@ use crate::shell_view_utility;
 use crate::{shell_chrome, shell_home};
 
 const GRID_HORIZONTAL_INSET: f32 = 12.0;
+const GRID_DEFAULT_ICON_SIZE: f32 = 64.0;
+const GRID_DEFAULT_GLYPH_SIZE: f32 = 40.0;
+const LEGACY_TREE_CHILD_MARGIN: f32 = 10.0;
+const LEGACY_TREE_CHILD_PADDING: f32 = 6.0;
+const LEGACY_TREE_RULE_WIDTH: f32 = 1.0;
 const LIST_VIEWPORT: &str = "file-list-viewport";
 const GRID_VIEWPORT: &str = "file-grid-viewport";
 const NAV_COMPACT_MAX_WIDTH: f32 = 860.0;
@@ -335,7 +345,38 @@ fn app_theme(state: &BrowserState, system_dark: bool) -> Theme {
         theme.control_off = theme.card;
         theme.control_track = theme.card_border;
     }
+    if state.settings.reduce_transparency {
+        // Surfaces and hairlines become solid, as v3's `body.reduce-transparency` does. Elevation
+        // shadows keep their alpha: an opaque shadow would paint a solid box around each card.
+        let card = theme.card;
+        theme.control_off = opaque_over(theme.control_off, card);
+        theme.control_track = opaque_over(theme.control_track, card);
+        theme.card_border = opaque_over(theme.card_border, card);
+        theme.separator = opaque_over(theme.separator, card);
+        theme.hover = opaque_over(theme.hover, card);
+        theme.press = opaque_over(theme.press, card);
+    }
     theme
+}
+
+/// Flatten a translucent `color` onto an opaque `base`, so the result reads the same over that
+/// surface without letting what lies beneath show through.
+fn opaque_over(color: rune::Color, base: rune::Color) -> rune::Color {
+    rune::Color {
+        a: 1.0,
+        ..base.mix(color, color.a)
+    }
+}
+
+/// A translucent wash of `color`, or its opaque equivalent over `base` when reduce transparency
+/// is on.
+fn wash(color: rune::Color, alpha: f32, base: rune::Color, reduce: bool) -> rune::Color {
+    let washed = color.alpha(alpha);
+    if reduce {
+        opaque_over(washed, base)
+    } else {
+        washed
+    }
 }
 
 fn entry_mark(
@@ -349,7 +390,7 @@ fn entry_mark(
     let is_directory = item.is_directory;
     let mark = if item.is_directory {
         shell_folder_icon_picker::folder_icon(
-            &state.settings.folder_icons,
+            &state.settings,
             &item.path,
             !item.is_broken_symlink && !item.is_app_bundle,
         )
@@ -371,7 +412,11 @@ fn entry_mark(
                 .map(|custom| parse_color(&custom.icon_hue, theme.text_secondary))
                 .unwrap_or(theme.text_secondary)
         } else {
-            theme.text_secondary
+            if is_directory {
+                shell_folder_icon_picker::folder_tint(&state.settings, theme, theme.text_secondary)
+            } else {
+                theme.text_secondary
+            }
         })
         .a11y_hidden();
     if is_directory {
@@ -747,6 +792,9 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     if let Some(menu) = tab_context_menu_panel(state, &theme, shell_size) {
         root = root.child(menu);
     }
+    if let Some(menu) = status_bar_menu_panel(state, &theme) {
+        root = root.child(menu);
+    }
     if let Some(panel) = saved_searches::save_prompt(state, &theme) {
         root = root.child(panel);
     }
@@ -850,7 +898,7 @@ fn zoom_popup(state: &BrowserState, theme: &Theme) -> El {
         .px(6.0)
         .gap(4.0)
         .center_y()
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Menu)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .child(shell_chrome::icon_button_tx(
@@ -955,6 +1003,7 @@ fn tab_strip(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             false,
             |state| state.new_tab(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ));
     } else {
@@ -967,6 +1016,7 @@ fn tab_strip(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         state.settings_panel_open,
         |state| state.toggle_settings_panel(),
         theme,
+        state.settings.reduce_transparency,
         dark,
     ))
 }
@@ -1039,7 +1089,12 @@ fn tab_item(tab: &BrowserTab, state: &BrowserState, theme: &Theme) -> El {
                 .center()
                 .on_press(move |state: &mut BrowserState| state.close_tab(&close_tab_id))
                 .child(text("×").font(type_::LABEL).color(if close_disabled {
-                    theme.text_secondary.alpha(0.55)
+                    wash(
+                        theme.text_secondary,
+                        0.55,
+                        theme.card,
+                        state.settings.reduce_transparency,
+                    )
                 } else {
                     theme.text_secondary
                 })),
@@ -1708,7 +1763,12 @@ fn shell_action_button(
     );
     let disabled = disabled || (right_pane_active && left_pane_action);
     let fill = if disabled {
-        theme.text_secondary.alpha(0.12)
+        wash(
+            theme.text_secondary,
+            0.12,
+            theme.card,
+            state.settings.reduce_transparency,
+        )
     } else if checked {
         theme.indicator
     } else {
@@ -1831,6 +1891,7 @@ fn search_bar(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) 
             tx.focus("file-search-field", true);
         },
         theme,
+        state.settings.reduce_transparency,
     );
     let contents_disabled = state.search.is_global && !state.settings.global_content_search;
     let contents_label = if contents_disabled {
@@ -1883,6 +1944,7 @@ fn search_bar(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) 
             tx.focus("file-search-field", true);
         },
         theme,
+        state.settings.reduce_transparency,
     );
     let regex = button_with_action(
         "Use regular expression",
@@ -1896,6 +1958,7 @@ fn search_bar(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) 
             tx.focus("file-search-field", true);
         },
         theme,
+        state.settings.reduce_transparency,
     );
     let submit = button(
         "Search",
@@ -1907,6 +1970,7 @@ fn search_bar(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) 
             state.submit_search();
         },
         theme,
+        state.settings.reduce_transparency,
         dark,
     );
     let clear = button_with_action(
@@ -1920,6 +1984,7 @@ fn search_bar(state: &BrowserState, theme: &Theme, dark: bool, body_width: f32) 
             tx.focus("file-search-field", true);
         },
         theme,
+        state.settings.reduce_transparency,
     );
     let filters = filter_panel::toggle_button(state, theme);
     let close = search_close_button(theme);
@@ -2346,6 +2411,7 @@ fn theme_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
             state.theme_editor.open,
             shell_theme_editor::open,
             theme,
+            state.settings.reduce_transparency,
         ))
         .child(button(
             "System",
@@ -2354,6 +2420,7 @@ fn theme_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
             state.settings.use_system_theme,
             |state| state.use_system_theme(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ));
     let status = theme_status(state, dark);
@@ -2397,6 +2464,7 @@ fn theme_choice(
         !state.settings.use_system_theme && state.settings.theme == appearance,
         move |state| state.set_theme(appearance),
         theme,
+        state.settings.reduce_transparency,
         dark,
     )
 }
@@ -2450,6 +2518,7 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
                     false,
                     |state| state.submit_name_action(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 ))
                 .child(button(
@@ -2459,6 +2528,7 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
                     false,
                     |state| state.cancel_name_action(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 )),
         );
@@ -2494,6 +2564,7 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
                     false,
                     |state| state.resolve_conflict("overwrite"),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 ))
                 .child(button(
@@ -2503,6 +2574,7 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
                     false,
                     |state| state.resolve_conflict("rename"),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 ))
                 .child(button(
@@ -2512,6 +2584,7 @@ fn file_action_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option<
                     false,
                     |state| state.cancel_conflict(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 )),
         );
@@ -2584,7 +2657,7 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
         .gap(5.0)
         .px(12.0)
         .py(8.0)
-        .fill(theme.card);
+        .glass(state, theme.card, Glass::Modal);
     if !browse_only && !archive_parent {
         panel = panel.child(
             text(source_summary.clone())
@@ -2643,6 +2716,7 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
                 false,
                 |state| state.navigate_destination_parent(),
                 theme,
+                state.settings.reduce_transparency,
                 dark,
             ))
             .child(button(
@@ -2656,6 +2730,7 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
                 false,
                 |state| state.select_current_destination_folder(),
                 theme,
+                state.settings.reduce_transparency,
                 dark,
             )),
     );
@@ -2757,6 +2832,7 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
             false,
             |state| state.clear_destination_folder(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ))
         .child(button_with_action(
@@ -2767,6 +2843,7 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
             false,
             |state, tx| state.cancel_destination_picker(tx),
             theme,
+            state.settings.reduce_transparency,
         ))
         .child(button_with_action(
             if archive_parent {
@@ -2789,6 +2866,7 @@ fn destination_picker_panel(state: &BrowserState, theme: &Theme, dark: bool) -> 
             false,
             |state, tx| state.confirm_destination_picker(tx),
             theme,
+            state.settings.reduce_transparency,
         ));
     if picker.destination.is_none() {
         footer = footer.child(
@@ -2835,6 +2913,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
             false,
             |state| state.cancel_duplicate_scan(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ));
     } else {
@@ -2845,6 +2924,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
             false,
             |state| state.rescan_duplicates(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ));
     }
@@ -2855,6 +2935,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
         false,
         |state| state.close_duplicate_finder(),
         theme,
+        state.settings.reduce_transparency,
         dark,
     ));
 
@@ -2980,6 +3061,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
             false,
             |state| state.select_all_duplicate_groups(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ))
         .child(button(
@@ -2989,6 +3071,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
             false,
             |state| state.clear_duplicate_group_selection(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ))
         .child(button(
@@ -2998,6 +3081,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
             false,
             |state| state.copy_duplicate_report(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ))
         .child(button(
@@ -3007,6 +3091,7 @@ fn duplicate_finder_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El
             false,
             |state| state.begin_trash_selected_duplicates(),
             theme,
+            state.settings.reduce_transparency,
             dark,
         ));
     if state.settings.large_text {
@@ -3142,7 +3227,11 @@ fn duplicate_trash_confirmation_panel(state: &BrowserState, theme: &Theme) -> El
         .key("duplicate-trash-confirm-overlay")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
-        .fill(theme.bg.alpha(0.72))
+        .glass(
+            state,
+            wash(theme.bg, 0.72, theme.bg, state.settings.reduce_transparency),
+            Glass::Scrim,
+        )
         .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
             state.cancel_trash_selected_duplicates();
             tx.focus("duplicate-trash", true);
@@ -3157,7 +3246,7 @@ fn duplicate_trash_confirmation_panel(state: &BrowserState, theme: &Theme) -> El
                 .px(16.0)
                 .py(14.0)
                 .gap(12.0)
-                .fill(theme.card)
+                .glass(state, theme.card, Glass::Modal)
                 .border(1.0, theme.card_border)
                 .radius(tok::radius::MD)
                 .child(
@@ -3362,6 +3451,7 @@ fn preview_panel(
                 source_view,
                 |state, _tx| state.preview.toggle_markdown_source_view(),
                 theme,
+                state.settings.reduce_transparency,
             )
             .on_key(
                 move |_: &mut BrowserState, event: &rune::KeyEvent, tx: &mut Tx| {
@@ -3384,6 +3474,7 @@ fn preview_panel(
         false,
         |state| state.close_preview_panel(),
         theme,
+        state.settings.reduce_transparency,
         dark,
     ));
     let mut panel = col()
@@ -3540,6 +3631,7 @@ fn preview_panel(
                 false,
                 move |state| state.open_preview_document(&target),
                 theme,
+                state.settings.reduce_transparency,
                 dark,
             ));
     }
@@ -3890,6 +3982,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
                 }
             },
             theme,
+            state.settings.reduce_transparency,
             dark,
         ))
         .child(button(
@@ -3903,6 +3996,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
                 }
             },
             theme,
+            state.settings.reduce_transparency,
             dark,
         ))
         .child(button(
@@ -3916,6 +4010,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
                 }
             },
             theme,
+            state.settings.reduce_transparency,
             dark,
         ));
 
@@ -3971,6 +4066,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
                         }
                     },
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 ));
         }
@@ -4038,6 +4134,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
             }
         },
         theme,
+        state.settings.reduce_transparency,
         dark,
     ));
 
@@ -4091,6 +4188,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
                     false,
                     |state| state.submit_batch_rename(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 ))
                 .child(button(
@@ -4100,6 +4198,7 @@ fn batch_rename_panel(state: &BrowserState, theme: &Theme, dark: bool) -> Option
                     false,
                     |state| state.cancel_batch_rename(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 )),
         ),
@@ -4181,6 +4280,7 @@ fn properties_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         false,
         |state| state.close_properties(),
         theme,
+        state.settings.reduce_transparency,
         dark,
     ));
     let panel = col()
@@ -4269,6 +4369,7 @@ fn properties_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 false,
                 |state| state.cancel_property_checksum(),
                 theme,
+                state.settings.reduce_transparency,
                 dark,
             ))
         } else {
@@ -4279,6 +4380,7 @@ fn properties_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 false,
                 |state| state.calculate_property_checksum(),
                 theme,
+                state.settings.reduce_transparency,
                 dark,
             ))
         };
@@ -4294,6 +4396,7 @@ fn properties_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 false,
                 |state| state.properties.copy_checksum(),
                 theme,
+                state.settings.reduce_transparency,
                 dark,
             )
         });
@@ -4388,6 +4491,7 @@ fn properties_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                         false,
                         |state, _tx| state.copy_property_full_path(),
                         theme,
+                        state.settings.reduce_transparency,
                     )),
             )
             .child(
@@ -4610,6 +4714,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     archive.format == crate::shell_archive::ArchiveFormat::Zip,
                     archive.busy,
                     theme,
+                    state.settings.reduce_transparency,
                     |state, _tx| {
                         state
                             .archive
@@ -4623,6 +4728,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     archive.format == crate::shell_archive::ArchiveFormat::SevenZip,
                     archive.busy,
                     theme,
+                    state.settings.reduce_transparency,
                     |state, _tx| {
                         state
                             .archive
@@ -4636,6 +4742,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     archive.format == crate::shell_archive::ArchiveFormat::TarGz,
                     archive.busy,
                     theme,
+                    state.settings.reduce_transparency,
                     |state, _tx| {
                         state
                             .archive
@@ -4685,6 +4792,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     archive.compression_level == level,
                     archive.busy,
                     theme,
+                    state.settings.reduce_transparency,
                     move |state, _tx| state.archive.set_compression_level(level),
                 ));
             }
@@ -4716,6 +4824,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                             archive.method == method,
                             archive.busy,
                             theme,
+                            state.settings.reduce_transparency,
                             move |state, _tx| state.archive.set_method(method),
                         ));
                     }
@@ -4756,6 +4865,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                             archive.dictionary_size == value,
                             archive.busy,
                             theme,
+                            state.settings.reduce_transparency,
                             move |state, _tx| state.archive.set_dictionary_size(&value),
                         ));
                     }
@@ -4838,6 +4948,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                             archive.encryption_method == method,
                             archive.busy,
                             theme,
+                            state.settings.reduce_transparency,
                             move |state, _tx| state.archive.set_encryption_method(method),
                         ));
                     }
@@ -4864,7 +4975,12 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                         .center_y()
                         .radius(tok::radius::SM)
                         .fill(if disabled {
-                            theme.text_secondary.alpha(0.12)
+                            wash(
+                                theme.text_secondary,
+                                0.12,
+                                theme.card,
+                                state.settings.reduce_transparency,
+                            )
                         } else if checked {
                             theme.indicator
                         } else {
@@ -4953,6 +5069,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     tx.focus_when_shown("destination-picker-use-current", true);
                 },
                 theme,
+                state.settings.reduce_transparency,
             );
             content = content.child(archive_field(
                 "archive-extract-parent-field",
@@ -5016,7 +5133,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 .center_y()
                 .radius(tok::radius::SM)
                 .fill(if reuse_disabled {
-                    theme.text_secondary.alpha(0.12)
+                    wash(theme.text_secondary, 0.12, theme.card, state.settings.reduce_transparency)
                 } else if reuse_checked {
                     theme.indicator
                 } else {
@@ -5085,6 +5202,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                         tx.focus("archive-extract-password-toggle", true);
                     },
                     theme,
+                    state.settings.reduce_transparency,
                 );
                 content = content.child(archive_field(
                     "archive-extract-password-field",
@@ -5106,6 +5224,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     false,
                     |state| state.submit_archive_list(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 ));
             }
@@ -5179,6 +5298,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             false,
             |state| state.cancel_archive_operation(),
             theme,
+            state.settings.reduce_transparency,
         ));
     } else if archive.cancel_requested {
         footer = footer.child(
@@ -5218,6 +5338,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         false,
         submit_action,
         theme,
+        state.settings.reduce_transparency,
         dark,
     ));
     panel.child(footer.child(button(
@@ -5227,6 +5348,7 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         false,
         |state| state.close_archive_panel(),
         theme,
+        state.settings.reduce_transparency,
         dark,
     )))
 }
@@ -5247,6 +5369,7 @@ fn archive_field(key: &'static str, label: &'static str, control: El, theme: &Th
         .child(control)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn archive_radio(
     key: impl Into<String>,
     label: impl Into<String>,
@@ -5254,6 +5377,7 @@ fn archive_radio(
     selected: bool,
     disabled: bool,
     theme: &Theme,
+    reduce_transparency: bool,
     action: impl Fn(&mut BrowserState, &mut Tx) + 'static,
 ) -> El {
     let key = key.into();
@@ -5261,7 +5385,7 @@ fn archive_radio(
     let visible_label = visible_label.into();
     let focus_key = key.clone();
     let fill = if disabled {
-        theme.text_secondary.alpha(0.12)
+        wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
     } else if selected {
         theme.indicator
     } else {
@@ -5314,7 +5438,11 @@ fn delete_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                 .key("delete-modal-overlay")
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
                 .center()
-                .fill(theme.bg.alpha(0.72))
+                .glass(
+                    state,
+                    wash(theme.bg, 0.72, theme.bg, state.settings.reduce_transparency),
+                    Glass::Scrim,
+                )
                 .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
                     state.cancel_delete();
                     restore_delete_selection_focus(state, tx);
@@ -5329,7 +5457,7 @@ fn delete_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                         .px(16.0)
                         .py(14.0)
                         .gap(12.0)
-                        .fill(theme.card)
+                        .glass(state, theme.card, Glass::Modal)
                         .border(1.0, theme.card_border)
                         .radius(tok::radius::MD)
                         .child(
@@ -5493,6 +5621,7 @@ fn delete_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
             false,
             state.delete.busy,
             theme,
+            state.settings.reduce_transparency,
             |state, tx| {
                 state.retry_failed_delete();
                 tx.focus("delete-outcomes", true);
@@ -5505,6 +5634,7 @@ fn delete_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
         true,
         false,
         theme,
+        state.settings.reduce_transparency,
         |state, tx| {
             state.delete.outcomes.clear();
             state.delete.retry_paths.clear();
@@ -5569,10 +5699,11 @@ fn delete_result_button(
     autofocus: bool,
     disabled: bool,
     theme: &Theme,
+    reduce_transparency: bool,
     action: impl Fn(&mut BrowserState, &mut Tx) + 'static,
 ) -> El {
     let fill = if disabled {
-        theme.text_secondary.alpha(0.12)
+        wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
     } else if autofocus {
         theme.indicator
     } else {
@@ -5697,6 +5828,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                 paste_unavailable,
                 move |state| state.paste_to(destination.clone()),
                 theme,
+                state.settings.reduce_transparency,
             ));
         }
 
@@ -5715,7 +5847,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                 .modal_tx(true, |state: &mut BrowserState, _tx: &mut Tx| {
                     state.dismiss_context_menu();
                 })
-                .fill(theme.card)
+                .glass(state, theme.card, Glass::Menu)
                 .child(menu),
         );
     }
@@ -5898,6 +6030,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
             (!system_action_supported()).then_some("not supported on this platform"),
             |state| state.open_context_terminal(),
             theme,
+            state.settings.reduce_transparency,
         ));
     }
 
@@ -5908,6 +6041,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
             (!system_action_supported()).then_some("not supported on this platform"),
             |state| state.share_context_item(),
             theme,
+            state.settings.reduce_transparency,
         ));
     }
 
@@ -6052,6 +6186,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
             paste_unavailable,
             move |state| state.paste_to(destination.clone()),
             theme,
+            state.settings.reduce_transparency,
         ));
     }
 
@@ -6069,7 +6204,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
         .modal_tx(true, |state: &mut BrowserState, _tx: &mut Tx| {
             state.dismiss_context_menu();
         })
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Menu)
         .child(menu);
     let recent_destinations =
         normalize_recent_destinations(&state.settings.recent_transfer_destinations);
@@ -6099,6 +6234,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                 TransferMode::Move,
                 invalid,
                 theme,
+                state.settings.reduce_transparency,
             ));
             let copy_label = format!("Copy to {folder_name}");
             recent = recent.child(destination_action_menu_item(
@@ -6108,6 +6244,7 @@ fn file_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
                 TransferMode::Copy,
                 invalid,
                 theme,
+                state.settings.reduce_transparency,
             ));
         }
         menu = menu.child(recent);
@@ -6136,6 +6273,7 @@ fn background_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<
         (!system_action_supported()).then_some("not supported on this platform"),
         |state| state.open_background_terminal(),
         theme,
+        state.settings.reduce_transparency,
     );
     Some(
         col()
@@ -6148,7 +6286,7 @@ fn background_context_menu_panel(state: &BrowserState, theme: &Theme) -> Option<
                 state.dismiss_background_context_menu();
             })
             .w_full()
-            .fill(theme.card)
+            .glass(state, theme.card, Glass::Menu)
             .child(
                 row()
                     .key("background-context-menu-actions")
@@ -6180,6 +6318,7 @@ fn destination_action_menu_item(
     mode: TransferMode,
     disabled: bool,
     theme: &Theme,
+    reduce_transparency: bool,
 ) -> El {
     let visible_label = label.clone();
     let accessible_label = format!("{label} ({destination})");
@@ -6193,7 +6332,7 @@ fn destination_action_menu_item(
         .radius(tok::radius::MD)
         .center()
         .fill(if disabled {
-            theme.text_secondary.alpha(0.12)
+            wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
         } else {
             theme.control_off
         })
@@ -6265,7 +6404,7 @@ fn tab_context_menu_panel(state: &BrowserState, theme: &Theme, size: [f32; 2]) -
             .px(6.0)
             .py(6.0)
             .gap(2.0)
-            .fill(theme.card)
+            .glass(state, theme.card, Glass::Menu)
             .border(1.0, theme.card_border)
             .radius(tok::radius::MD)
             .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
@@ -6277,6 +6416,7 @@ fn tab_context_menu_panel(state: &BrowserState, theme: &Theme, size: [f32; 2]) -
                 close_disabled,
                 TabContextAction::Close,
                 theme,
+                state.settings.reduce_transparency,
             ))
             .child(tab_context_menu_item(
                 "Close Other Tabs",
@@ -6284,6 +6424,7 @@ fn tab_context_menu_panel(state: &BrowserState, theme: &Theme, size: [f32; 2]) -
                 close_disabled,
                 TabContextAction::CloseOthers,
                 theme,
+                state.settings.reduce_transparency,
             ))
             .child(tab_context_menu_item(
                 "Close Tabs to the Right",
@@ -6291,6 +6432,7 @@ fn tab_context_menu_panel(state: &BrowserState, theme: &Theme, size: [f32; 2]) -
                 close_right_disabled,
                 TabContextAction::CloseToRight,
                 theme,
+                state.settings.reduce_transparency,
             ))
             .child(tab_context_menu_item(
                 "Duplicate Tab",
@@ -6298,8 +6440,121 @@ fn tab_context_menu_panel(state: &BrowserState, theme: &Theme, size: [f32; 2]) -
                 duplicate_disabled,
                 TabContextAction::Duplicate,
                 theme,
+                state.settings.reduce_transparency,
             )),
     )
+}
+
+fn status_bar_menu_panel(state: &BrowserState, theme: &Theme) -> Option<El> {
+    if !state.status_bar_menu_open {
+        return None;
+    }
+    let flags = state.settings.status_bar_items;
+    let items = [
+        (
+            StatusBarItem::Items,
+            "Item Count",
+            "status-bar-menu-items",
+            flags.items,
+        ),
+        (
+            StatusBarItem::Selected,
+            "Selection Info",
+            "status-bar-menu-selected",
+            flags.selected,
+        ),
+        (
+            StatusBarItem::Hidden,
+            "Hidden Files",
+            "status-bar-menu-hidden",
+            flags.hidden,
+        ),
+        (
+            StatusBarItem::Search,
+            "Search Status",
+            "status-bar-menu-search",
+            flags.search,
+        ),
+        (
+            StatusBarItem::Pane,
+            "Active Pane",
+            "status-bar-menu-pane",
+            flags.pane,
+        ),
+        (
+            StatusBarItem::ViewMode,
+            "View Mode & Sort",
+            "status-bar-menu-view-mode",
+            flags.view_mode,
+        ),
+        (
+            StatusBarItem::GitBranch,
+            "Git Branch",
+            "status-bar-menu-git-branch",
+            flags.git_branch,
+        ),
+        (
+            StatusBarItem::Clipboard,
+            "Clipboard",
+            "status-bar-menu-clipboard",
+            flags.clipboard,
+        ),
+    ];
+    let mut menu = col()
+        .key("status-bar-menu")
+        .role("menu")
+        .label("Status bar items")
+        .focus_group()
+        .anchored("status-bar", Side::Top, Align::End, 8.0)
+        .w(232.0)
+        .px(6.0)
+        .py(6.0)
+        .gap(2.0)
+        .glass(state, theme.card, Glass::Menu)
+        .border(1.0, theme.card_border)
+        .radius(tok::radius::MD)
+        .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
+            state.dismiss_status_bar_menu(tx)
+        });
+    for (item, label, key, checked) in items {
+        menu = menu.child(status_bar_menu_item(item, label, key, checked, theme));
+    }
+    Some(menu)
+}
+
+fn status_bar_menu_item(
+    item: StatusBarItem,
+    label: &'static str,
+    key: &'static str,
+    checked: bool,
+    theme: &Theme,
+) -> El {
+    el().key(key)
+        .role("menuitemcheckbox")
+        .label(label)
+        .focusable(true)
+        .checked(checked)
+        .focus_fill(theme.control_off)
+        .h(32.0)
+        .w_full()
+        .px(10.0)
+        .center_y()
+        .radius(tok::radius::SM)
+        .on_press_tx(move |state: &mut BrowserState, tx: &mut Tx| {
+            state.toggle_status_bar_item(item, tx)
+        })
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(if checked { "✓" } else { "" })
+                        .w(12.0)
+                        .font(type_::LABEL)
+                        .color(theme.text),
+                )
+                .child(text(label).font(type_::LABEL).color(theme.text)),
+        )
 }
 
 fn tab_context_menu_item(
@@ -6308,6 +6563,7 @@ fn tab_context_menu_item(
     disabled: bool,
     action: TabContextAction,
     theme: &Theme,
+    reduce_transparency: bool,
 ) -> El {
     el().key(key)
         .role("menuitem")
@@ -6324,7 +6580,7 @@ fn tab_context_menu_item(
             state.run_tab_context_action(action, tx)
         })
         .child(text(label).font(type_::LABEL).color(if disabled {
-            theme.text_secondary.alpha(0.55)
+            wash(theme.text_secondary, 0.55, theme.card, reduce_transparency)
         } else {
             theme.text
         }))
@@ -6367,6 +6623,7 @@ fn context_menu_item_with_availability(
     unavailable_reason: Option<&'static str>,
     action: impl Fn(&mut BrowserState) + 'static,
     theme: &Theme,
+    reduce_transparency: bool,
 ) -> El {
     let disabled = unavailable_reason.is_some();
     let accessible_label =
@@ -6386,7 +6643,7 @@ fn context_menu_item_with_availability(
         .radius(tok::radius::MD)
         .center()
         .fill(if disabled {
-            theme.text_secondary.alpha(0.12)
+            wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
         } else {
             theme.control_off
         })
@@ -6447,6 +6704,7 @@ fn recovery_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                         record_id,
                         busy || busy_record,
                         theme,
+                        state.settings.reduce_transparency,
                     )),
             );
         }
@@ -6481,6 +6739,7 @@ fn recovery_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     false,
                     |state| state.refresh_recovery(),
                     theme,
+                    state.settings.reduce_transparency,
                     dark,
                 )),
         )
@@ -6540,7 +6799,12 @@ fn recovery_record_summary(record: &iyeris_core::recovery::RecoveryRecord) -> St
     )
 }
 
-fn recovery_review_button(record_id: String, disabled: bool, theme: &Theme) -> El {
+fn recovery_review_button(
+    record_id: String,
+    disabled: bool,
+    theme: &Theme,
+    reduce_transparency: bool,
+) -> El {
     let key = format!("recovery-complete-{record_id}");
     el().key(key)
         .role("button")
@@ -6552,7 +6816,7 @@ fn recovery_review_button(record_id: String, disabled: bool, theme: &Theme) -> E
         .radius(tok::radius::MD)
         .center()
         .fill(if disabled {
-            theme.text_secondary.alpha(0.12)
+            wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
         } else {
             theme.control_off
         })
@@ -6568,6 +6832,7 @@ fn recovery_review_button(record_id: String, disabled: bool, theme: &Theme) -> E
         )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn button(
     label: &'static str,
     key: &'static str,
@@ -6575,6 +6840,7 @@ fn button(
     checked: bool,
     action: impl Fn(&mut BrowserState) + 'static,
     theme: &Theme,
+    reduce_transparency: bool,
     _dark: bool,
 ) -> El {
     button_with_action(
@@ -6585,9 +6851,11 @@ fn button(
         checked,
         move |state, _| action(state),
         theme,
+        reduce_transparency,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn button_with_text(
     label: &'static str,
     visible_text: &'static str,
@@ -6596,6 +6864,7 @@ fn button_with_text(
     checked: bool,
     action: impl Fn(&mut BrowserState) + 'static,
     theme: &Theme,
+    reduce_transparency: bool,
 ) -> El {
     button_with_action(
         label,
@@ -6605,9 +6874,11 @@ fn button_with_text(
         checked,
         move |state, _| action(state),
         theme,
+        reduce_transparency,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn button_with_action(
     label: &'static str,
     visible_text: &'static str,
@@ -6616,9 +6887,10 @@ fn button_with_action(
     checked: bool,
     action: impl Fn(&mut BrowserState, &mut Tx) + 'static,
     theme: &Theme,
+    reduce_transparency: bool,
 ) -> El {
     let fill = if disabled {
-        theme.text_secondary.alpha(0.12)
+        wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
     } else if checked {
         theme.indicator
     } else {
@@ -6927,6 +7199,7 @@ fn bookmark_section(state: &BrowserState, theme: &Theme) -> El {
                     is_bookmarked,
                     |state| state.toggle_current_bookmark(),
                     theme,
+                    state.settings.reduce_transparency,
                 )),
         );
     if collapsed {
@@ -6977,7 +7250,12 @@ fn bookmark_section(state: &BrowserState, theme: &Theme) -> El {
                         .px(6.0)
                         .center_y()
                         .fill(if !navigable {
-                            theme.text_secondary.alpha(0.12)
+                            wash(
+                                theme.text_secondary,
+                                0.12,
+                                theme.card,
+                                state.settings.reduce_transparency,
+                            )
                         } else if current {
                             theme.control_track
                         } else {
@@ -7076,7 +7354,12 @@ fn recent_files_section(state: &BrowserState, theme: &Theme) -> El {
                 .fill(if navigable {
                     theme.card
                 } else {
-                    theme.text_secondary.alpha(0.12)
+                    wash(
+                        theme.text_secondary,
+                        0.12,
+                        theme.card,
+                        state.settings.reduce_transparency,
+                    )
                 })
                 .on_press(move |state: &mut BrowserState| {
                     state.navigate_recent_file(recent_path.clone());
@@ -7146,7 +7429,7 @@ fn sidebar_tree_node(node_key: &str, state: &BrowserState, theme: &Theme) -> El 
     };
     let tree_icon = rune::icon(
         shell_folder_icon_picker::folder_icon(
-            &state.settings.folder_icons,
+            &state.settings,
             &node.path,
             !synthetic_home && !node.is_broken_symlink && !node.is_app_bundle,
         ),
@@ -7156,7 +7439,7 @@ fn sidebar_tree_node(node_key: &str, state: &BrowserState, theme: &Theme) -> El 
     .color(if current {
         theme.knob
     } else {
-        theme.text_secondary
+        shell_folder_icon_picker::folder_tint(&state.settings, theme, theme.text_secondary)
     })
     .a11y_hidden();
     let navigation = el()
@@ -7192,7 +7475,8 @@ fn sidebar_tree_node(node_key: &str, state: &BrowserState, theme: &Theme) -> El 
                     .truncate(),
             ),
         );
-    let indentation = node.depth as f32 * 12.0 + 2.0;
+    let legacy_spacing = state.settings.use_legacy_tree_spacing;
+    let indentation = tree_row_indentation(node.depth, legacy_spacing);
     let mut branch = col()
         .key(format!("sidebar-branch-{}", node.key))
         .w_full()
@@ -7240,9 +7524,30 @@ fn sidebar_tree_node(node_key: &str, state: &BrowserState, theme: &Theme) -> El 
         for child_key in &node.children {
             children = children.child(sidebar_tree_node(child_key, state, theme));
         }
-        branch = branch.child(children);
+        if legacy_spacing {
+            // v3's `.tree-children` under legacy spacing: a 10 px margin, a 1 px left rule, and
+            // 6 px of padding. The margin is padding on the outer column so the group stays
+            // full width.
+            children = children
+                .border_sides([0.0, 0.0, 0.0, LEGACY_TREE_RULE_WIDTH], theme.separator)
+                .border_layout()
+                .pl(LEGACY_TREE_CHILD_PADDING);
+            branch = branch.child(col().w_full().pl(LEGACY_TREE_CHILD_MARGIN).child(children));
+        } else {
+            branch = branch.child(children);
+        }
     }
     branch
+}
+
+/// Left indent of a sidebar tree row. The default keeps the v4 spacing. Legacy spacing matches
+/// v3's `--tree-item-depth` rule: `5px + min(depth * 11px, 110px)`.
+fn tree_row_indentation(depth: usize, legacy_spacing: bool) -> f32 {
+    if legacy_spacing {
+        5.0 + (depth as f32 * 11.0).min(110.0)
+    } else {
+        depth as f32 * 12.0 + 2.0
+    }
 }
 
 fn dual_pane_layout(state: &BrowserState, left_body: El, theme: &Theme, dark: bool) -> El {
@@ -7513,7 +7818,12 @@ fn dual_pane_right(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .fill(if background_hovered {
-            theme.indicator.alpha(0.08)
+            wash(
+                theme.indicator,
+                0.08,
+                theme.bg,
+                state.settings.reduce_transparency,
+            )
         } else {
             theme.bg
         })
@@ -7638,7 +7948,12 @@ fn dual_pane_right_row(state: &BrowserState, index: usize, dark: bool) -> El {
         .gap(8.0)
         .center_y()
         .fill(if drop_hovered {
-            theme.indicator.alpha(0.42)
+            wash(
+                theme.indicator,
+                0.42,
+                theme.card,
+                state.settings.reduce_transparency,
+            )
         } else if selected {
             theme.indicator
         } else {
@@ -7843,7 +8158,12 @@ fn list(
         .min_w(0.0)
         .min_h(0.0)
         .fill(if background_hovered {
-            theme.indicator.alpha(0.08)
+            wash(
+                theme.indicator,
+                0.08,
+                theme.bg,
+                state.settings.reduce_transparency,
+            )
         } else {
             theme.bg
         })
@@ -7892,7 +8212,12 @@ fn list(
         .min_w(0.0)
         .min_h(0.0)
         .fill(if background_hovered {
-            theme.indicator.alpha(0.08)
+            wash(
+                theme.indicator,
+                0.08,
+                theme.bg,
+                state.settings.reduce_transparency,
+            )
         } else {
             theme.bg
         })
@@ -8243,6 +8568,10 @@ fn list_row(
     let row = row()
         .key(entry_key)
         .role("row")
+        .transition(shell_chrome::timed_transition(
+            state,
+            state.settings.nav_transition_duration,
+        ))
         .label(label)
         .focusable(true)
         .focus_selected(selected)
@@ -8250,7 +8579,12 @@ fn list_row(
         .h(row_height)
         .center_y()
         .fill(if drop_hovered {
-            theme.indicator.alpha(0.42)
+            wash(
+                theme.indicator,
+                0.42,
+                theme.card,
+                state.settings.reduce_transparency,
+            )
         } else if selected {
             theme.indicator
         } else {
@@ -8310,8 +8644,8 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
     let background_hovered =
         file_drop::target_hovered(state, ActivePane::Left, &pane_path_snapshot);
     let content_width = (width - GRID_HORIZONTAL_INSET * 2.0).max(0.0);
-    let (tile_width, tile_height, gap) = shell_chrome::grid_metrics(state);
-    let columns = columns_for(content_width, tile_width, gap);
+    let layout = grid_layout(state, content_width);
+    let columns = layout.columns;
     state.grid_columns.set(columns);
     let rows = if columns == 0 {
         0
@@ -8328,7 +8662,12 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
         .min_w(0.0)
         .min_h(0.0)
         .fill(if background_hovered {
-            theme.indicator.alpha(0.08)
+            wash(
+                theme.indicator,
+                0.08,
+                theme.bg,
+                state.settings.reduce_transparency,
+            )
         } else {
             theme.bg
         })
@@ -8347,12 +8686,17 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
                 .key("browser-grid-rows")
                 .w_full()
                 .growth(GrowthSpec::default())
-                .virtual_rows_version((state.list_version, columns, state.git_status_version()))
+                .virtual_rows_version((
+                    state.list_version,
+                    columns,
+                    layout.tile_width.to_bits(),
+                    state.git_status_version(),
+                ))
                 .virtual_rows(
                     rows,
-                    tile_height,
+                    layout.tile_height,
                     move |_: &BrowserState, index| Cow::Owned(shell::grid_row_key(columns, index)),
-                    move |state: &BrowserState, index| grid_row(state, index, columns, dark),
+                    move |state: &BrowserState, index| grid_row(state, index, layout, dark),
                 ),
         );
     let viewport = file_drop::background_target(
@@ -8368,7 +8712,12 @@ fn grid(state: &BrowserState, cx: &mut Cx<BrowserState>, theme: &Theme, dark: bo
         .min_w(0.0)
         .min_h(0.0)
         .fill(if background_hovered {
-            theme.indicator.alpha(0.08)
+            wash(
+                theme.indicator,
+                0.08,
+                theme.bg,
+                state.settings.reduce_transparency,
+            )
         } else {
             theme.bg
         })
@@ -8390,25 +8739,86 @@ fn columns_for(width: f32, tile_width: f32, gap: f32) -> usize {
     ((width + gap) / (tile_width + gap)).floor().max(1.0) as usize
 }
 
-fn grid_row(state: &BrowserState, row_index: usize, columns: usize, dark: bool) -> El {
-    let (_, tile_height, gap) = shell_chrome::grid_metrics(state);
-    let mut line = row().w_full().h(tile_height).gap(gap);
-    for column in 0..columns {
-        let index = row_index * columns + column;
+/// Geometry for one frame of the file grid. Auto fits as many tiles as the width allows; a fixed
+/// count shows exactly that many tiles and divides the row width between them, like v3's
+/// `repeat(n, 1fr)`.
+#[derive(Clone, Copy)]
+struct GridLayout {
+    columns: usize,
+    tile_width: f32,
+    tile_height: f32,
+    gap: f32,
+    glyph_size: f32,
+}
+
+fn fixed_grid_columns(setting: GridColumns) -> Option<usize> {
+    match setting {
+        GridColumns::Auto => None,
+        GridColumns::Two => Some(2),
+        GridColumns::Three => Some(3),
+        GridColumns::Four => Some(4),
+        GridColumns::Five => Some(5),
+        GridColumns::Six => Some(6),
+    }
+}
+
+/// The tile glyph is 40 px at the default icon size of 64 and scales with it, as v3's
+/// `--icon-size-grid` does. Tile width and height grow or shrink by the same amount.
+fn grid_glyph_size(state: &BrowserState) -> f32 {
+    let icon_size = state.settings.icon_size.clamp(32, 128) as f32;
+    icon_size * GRID_DEFAULT_GLYPH_SIZE / GRID_DEFAULT_ICON_SIZE
+}
+
+fn grid_layout(state: &BrowserState, content_width: f32) -> GridLayout {
+    let (base_tile_width, base_tile_height, gap) = shell_chrome::grid_metrics(state);
+    let glyph_size = grid_glyph_size(state);
+    let growth = glyph_size - GRID_DEFAULT_GLYPH_SIZE;
+    let tile_height = base_tile_height + growth;
+    let (columns, tile_width) = match fixed_grid_columns(state.settings.grid_columns) {
+        Some(count) if content_width > 0.0 => {
+            let spacing = gap * (count - 1) as f32;
+            let width = ((content_width - spacing) / count as f32).max(0.0);
+            (count, width)
+        }
+        Some(_) => (0, base_tile_width + growth),
+        None => {
+            let width = base_tile_width + growth;
+            (columns_for(content_width, width, gap), width)
+        }
+    };
+    GridLayout {
+        columns,
+        tile_width,
+        tile_height,
+        gap,
+        glyph_size,
+    }
+}
+
+fn grid_row(state: &BrowserState, row_index: usize, layout: GridLayout, dark: bool) -> El {
+    let mut line = row().w_full().h(layout.tile_height).gap(layout.gap);
+    for column in 0..layout.columns {
+        let index = row_index * layout.columns + column;
         if index >= state.items.len() {
             break;
         }
-        line = line.child(tile(state, index, dark));
+        line = line.child(tile(state, index, layout, dark));
     }
     line
 }
 
-fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
+fn tile(state: &BrowserState, index: usize, layout: GridLayout, dark: bool) -> El {
     let Some(item) = state.items.get(index) else {
         return el();
     };
     let theme = app_theme(state, dark);
-    let (tile_width, tile_height, gap) = shell_chrome::grid_metrics(state);
+    let GridLayout {
+        tile_width,
+        tile_height,
+        gap,
+        glyph_size,
+        ..
+    } = layout;
     let body_style = shell_chrome::body_style(state);
     let small_style = shell_chrome::small_style(state);
     let selected = state.selected_paths.iter().any(|path| path == &item.path);
@@ -8451,23 +8861,32 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
         selected,
         &theme,
     );
-    let mut details = row().w_full().gap(6.0).center_y().child(
-        text(kind)
-            .font(small_style)
-            .color(if selected {
-                theme.knob
-            } else {
-                theme.text_secondary
-            })
-            .grow(1.0)
-            .min_w(0.0)
-            .truncate(),
-    );
+    // Compact file info: one name line and no kind line, leaving only status badges.
+    let compact = state.settings.compact_file_info;
+    let mut details = row().w_full().gap(6.0).center_y();
+    if !compact {
+        details = details.child(
+            text(kind)
+                .font(small_style)
+                .color(if selected {
+                    theme.knob
+                } else {
+                    theme.text_secondary
+                })
+                .grow(1.0)
+                .min_w(0.0)
+                .truncate(),
+        );
+    }
     if let Some(badge) = status_badge {
         details = details.child(badge);
     }
     let tile = col()
         .key(shell::item_key(item))
+        .transition(shell_chrome::timed_transition(
+            state,
+            state.settings.nav_transition_duration,
+        ))
         // Rune accepts the ARIA spelling `gridcell` (as used by the benchmark grid in view.rs).
         // Its accessibility tree serializes this role as `grid-cell`.
         .role("gridcell")
@@ -8482,7 +8901,12 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
         .center()
         .radius(tok::radius::MD)
         .fill(if drop_hovered {
-            theme.indicator.alpha(0.42)
+            wash(
+                theme.indicator,
+                0.42,
+                theme.card,
+                state.settings.reduce_transparency,
+            )
         } else if selected {
             theme.indicator
         } else {
@@ -8513,7 +8937,7 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
             state,
             item,
             selected,
-            40.0,
+            glyph_size,
             &shell::item_key(item),
             &theme,
         ))
@@ -8525,7 +8949,7 @@ fn tile(state: &BrowserState, index: usize, dark: bool) -> El {
                 .color(if selected { theme.knob } else { theme.text })
                 .w_full()
                 .wrap()
-                .max_lines(2),
+                .max_lines(if compact { 1 } else { 2 }),
         )
         .child(details)
         .border(if drop_hovered { 1.0 } else { 0.0 }, theme.indicator);
@@ -8572,11 +8996,108 @@ fn empty_or_error(state: &BrowserState, theme: &Theme) -> El {
     el().key("listing-message-empty").size(0.0, 0.0)
 }
 
+fn status_segment(key: &'static str, label: String, state: &BrowserState, theme: &Theme) -> El {
+    text(label.clone())
+        .key(key)
+        .role("status")
+        .label(label)
+        .font(shell_chrome::small_style(state))
+        .color(theme.text_secondary)
+        .single_line()
+        .truncate()
+}
+
+/// The items and selection the status bar describes: the right pane while it is the active pane
+/// in dual-pane mode, otherwise the left pane.
+fn status_pane_items(state: &BrowserState) -> (&[iyeris_core::directory::FileItem], &[String]) {
+    if state.settings.dual_pane_enabled && state.settings.active_pane == ActivePane::Right {
+        (&state.dual_pane.items, &state.dual_pane.selected_paths)
+    } else {
+        (&state.items, &state.selected_paths)
+    }
+}
+
+fn item_count_label(state: &BrowserState) -> String {
+    match status_pane_items(state).0.len() {
+        1 => "1 item".to_owned(),
+        count => format!("{count} items"),
+    }
+}
+
+fn selection_status_label(state: &BrowserState) -> Option<String> {
+    let (items, selected) = status_pane_items(state);
+    if selected.is_empty() {
+        return None;
+    }
+    let selected_paths: std::collections::HashSet<&str> =
+        selected.iter().map(String::as_str).collect();
+    let bytes: u64 = items
+        .iter()
+        .filter(|item| selected_paths.contains(item.path.as_str()))
+        .map(|item| item.size)
+        .sum();
+    Some(format!(
+        "{} selected ({})",
+        selected.len(),
+        crate::model::human_size(bytes)
+    ))
+}
+
+fn search_status_label(state: &BrowserState) -> Option<String> {
+    if !state.search.open {
+        return None;
+    }
+    if state.search.loading {
+        return Some("Searching…".to_owned());
+    }
+    state.search.submitted_query.as_ref()?;
+    Some(match state.search.results.len() {
+        1 => "1 match".to_owned(),
+        count => format!("{count} matches"),
+    })
+}
+
+fn clipboard_status_label(state: &BrowserState) -> Option<String> {
+    let clipboard = state.clipboard.as_ref()?;
+    if clipboard.paths.is_empty() {
+        return None;
+    }
+    let verb = match clipboard.mode {
+        ClipboardMode::Copy => "copied",
+        ClipboardMode::Cut => "cut",
+    };
+    Some(format!("{} {verb}", clipboard.paths.len()))
+}
+
+/// The v3 view and sort label, such as `Grid · name ASC`.
+fn view_mode_status_label(state: &BrowserState) -> String {
+    let view = match state.settings.view_mode {
+        ViewMode::Grid => "Grid",
+        ViewMode::List => "List",
+        ViewMode::Column => "Columns",
+    };
+    let sort = match state.settings.sort_by {
+        SortBy::Name => "name",
+        SortBy::Date => "date",
+        SortBy::Size => "size",
+        SortBy::Type => "type",
+    };
+    let order = match state.settings.sort_order {
+        SortOrder::Asc => "ASC",
+        SortOrder::Desc => "DESC",
+    };
+    format!("{view} · {sort} {order}")
+}
+
 fn status_bar(state: &BrowserState, theme: &Theme) -> El {
     let mut bar = row()
         .key("status-bar")
         .role("status")
         .label(state.visible_status())
+        .focusable(true)
+        .on_secondary_press(|state: &mut BrowserState, _point, tx: &mut Tx| {
+            state.show_status_bar_menu(tx)
+        })
         .w_full()
         .h(if state.settings.large_text {
             38.0
@@ -8597,6 +9118,52 @@ fn status_bar(state: &BrowserState, theme: &Theme) -> El {
                 .grow(1.0)
                 .truncate(),
         );
+    if state.settings.status_bar_items.items {
+        bar = bar.child(status_segment(
+            "status-items",
+            item_count_label(state),
+            state,
+            theme,
+        ));
+    }
+    // v3: "(+N hidden)" while hidden files are off; pressing it shows them.
+    let left_pane_status =
+        !(state.settings.dual_pane_enabled && state.settings.active_pane == ActivePane::Right);
+    if state.settings.status_bar_items.hidden
+        && !state.settings.show_hidden_files
+        && left_pane_status
+        && state.hidden_count > 0
+    {
+        let label = format!("(+{} hidden)", state.hidden_count);
+        bar = bar.child(
+            el().key("status-hidden")
+                .role("button")
+                .label(format!("{label}. Show hidden files"))
+                .focusable(true)
+                .on_press(|state: &mut BrowserState| state.set_hidden(true))
+                .child(
+                    text(label)
+                        .font(shell_chrome::small_style(state))
+                        .color(theme.text_secondary)
+                        .single_line(),
+                ),
+        );
+    }
+    if state.settings.status_bar_items.selected
+        && let Some(label) = selection_status_label(state)
+    {
+        bar = bar.child(status_segment("status-selected", label, state, theme));
+    }
+    if state.settings.status_bar_items.search
+        && let Some(label) = search_status_label(state)
+    {
+        bar = bar.child(status_segment("status-search", label, state, theme));
+    }
+    if state.settings.status_bar_items.clipboard
+        && let Some(label) = clipboard_status_label(state)
+    {
+        bar = bar.child(status_segment("status-clipboard", label, state, theme));
+    }
     if let Some(summary) = shell_chrome::accessibility_summary(state) {
         bar = bar.child(
             text(summary.clone())
@@ -8643,6 +9210,27 @@ fn status_bar(state: &BrowserState, theme: &Theme) -> El {
                         .truncate(),
                 ),
         );
+    }
+    if state.settings.status_bar_items.pane && state.settings.dual_pane_enabled {
+        let pane = if state.settings.active_pane == ActivePane::Right {
+            "Right"
+        } else {
+            "Left"
+        };
+        bar = bar.child(status_segment(
+            "status-pane",
+            format!("Pane: {pane}"),
+            state,
+            theme,
+        ));
+    }
+    if state.settings.status_bar_items.view_mode {
+        bar = bar.child(status_segment(
+            "status-view-mode",
+            view_mode_status_label(state),
+            state,
+            theme,
+        ));
     }
     if state.settings.enable_git_status
         && state.settings.status_bar_items.git_branch

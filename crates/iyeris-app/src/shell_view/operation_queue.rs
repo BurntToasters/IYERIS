@@ -179,6 +179,10 @@ fn operation_row(
 
     let mut card = col()
         .key(format!("operation-queue-item-{}", operation.id))
+        .transition(crate::shell_chrome::timed_transition(
+            state,
+            state.settings.operation_animation_duration,
+        ))
         .role("listitem")
         .label(summary)
         .position_in_set(position, set_size)

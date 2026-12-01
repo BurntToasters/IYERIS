@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.7, "type": "tap", "key": "entry-Documents" },
+    { "t": 1.2, "type": "mark", "name": "done" }
+  ]
+}

@@ -157,6 +157,10 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
       and `home-settings.v4.json` with `schemaVersion` 1; v3 sanitize rules mirrored except edge
       cases (hex/binary/octal numeric strings, UTF-16 surrogate splits at truncation limits, map
       order past 2000 shortcut/folder-icon keys, out-of-f64-range numerals).
+- [~] Max thumbnail and max preview size fields serialize under the v3 keys `maxThumbnailSizeMB`
+  and `maxPreviewSizeMB`. Earlier builds wrote `maxThumbnailSizeMb` and `maxPreviewSizeMb`, so
+  the values were lost on reload. The macOS headless case
+  `browser-settings-controls-max-sizes-persist` covers the reload.
 - [x] Importer for 3.x `settings.json` and `home-settings.json`
       `settings_v4::import_v3`; never modifies v3 files; skips when the v4 file exists; I/O errors
       retry next launch; malformed v3 content imports defaults.
@@ -200,6 +204,10 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
 - [x] Restore Closed Tab brings back the most recently closed tab with its path, history, and
       selection.
 - [x] Status bar for directory, selection, and operation status
+- [~] Status bar item toggles and the footer context menu. Seven of the eight v3 flags add a footer
+  segment, and the context menu toggles them by pointer and by the ContextMenu key. The hidden-files
+  flag toggles without a visible effect because the app state holds no hidden-entry count. Disk
+  space, the version link and the Support link remain open.
 - [x] Single and multiple selection in list and grid, type-to-select, keyboard ranges, and
       per-tab selection persistence. Fixtures verify multi-file copy and cut.
 - [x] Pointer and keyboard context menus for connected file actions. Fixtures verify menu roles,
@@ -264,8 +272,19 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
   Delete is wired to Trash. Toggle Sidebar is available from the palette and its remappable shortcut.
 - [~] The opt-in Utility Dashboard shows Quick Info for the active pane, five recent operations, storage and favorites. Widget order, visibility and collapse persist. Live desktop and cross-platform verification remain open.
 - [~] Settings panel persists sort field and order, hidden entries, recent-file visibility, and
-  list/grid mode. Fixtures verify unrelated settings and v3 files stay intact. Other preference
-  sections remain open.
+  list/grid mode. Fixtures verify unrelated settings and v3 files stay intact. The panel now has
+  controls for most v3 preferences: theme choice, quick toggles, view options, grid columns, icon
+  size, status bar items, size limits, animation durations, the startup folder, Clear Bookmarks and
+  Reset Settings. Clear Bookmarks and Reset Settings ask for confirmation. Many of these
+  preferences have no effect yet, and several v3 controls need backends that do not exist (see
+  Audit 2026-11-30). The headless groups `browser-settings-controls-*`,
+  `browser-view-preferences-*` and `browser-tree-spacing-*` pass on macOS.
+- [~] Grid columns (Auto or a fixed count from 2 to 6), icon size (32 to 128), legacy tree spacing
+  and reduce transparency change the browser. The default grid layout still differs from v3, so
+  the `browser-v3-reference-grid-*` cases remain on the known-red list. Compact file info, folder
+  icon style, liquid glass (Rune `backdrop_blur` on menus, dialogs, scrims and Settings), system
+  font size, animation durations and the hidden-files status segment now take effect; the
+  `browser-display-*` headless group covers them on macOS.
 - [~] Browser file preferences cover locally formatted Modified dates, extension visibility in List/Grid/Columns/right pane, original-name rename behavior and checkbox selection persistence. The integrated macOS build passed all 23 scenarios plus the initial listing with zero skips. The run used binary SHA-256 `9fd15019935e61473109eccae9879efe3708f30cbe3f7893812683984938dd26`. The artifact at `target/e2e/app-browser-file-preferences--artifact.json` has SHA-256 `2f99e8a97f1c84cf24ae067034899fd19c51a08c2a94044333f97b4d4a717755`. Windows and Linux verification remains open.
 - [~] The shortcuts editor saves bindings, handles conflicts, and restores defaults.
 - [~] The native folder-icon picker supports keyboard selection, reset, restart persistence,
@@ -309,8 +328,13 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
       Publish the workflow on the default branch before dispatch. Native execution is pending.
 - [ ] Installers: NSIS, MSI, MSIX, universal dmg, zip, app.tar.gz, AppImage, deb, rpm, Flatpak
 - [ ] Code signing on every channel
-- [ ] In-app updater
-- [ ] Shell integration and autostart registration
+- [~] In-app updater. Settings checks the v3 Tauri manifests (`latest-{os}[-beta]-{arch}.json`) on
+  the chosen channel, honors store installs, and opens the release page. Download, minisign
+  verification with the v3 key and per-platform install exist in `iyeris_core::updater` but are
+  not yet exercised against a signed release.
+- [~] Shell integration and autostart registration. Settings installs and removes the "Open in
+  IYERIS" entries and writes the login item (LaunchAgent, XDG autostart or the HKCU Run value).
+  Only the macOS LaunchAgent path is verified headlessly.
 - [x] The live v4 app holds an OS-backed profile lock from before startup writes through runtime
       shutdown. A subprocess fixture verifies contention, independent profiles, and reacquisition.
       Interactive native checks remain.
@@ -323,6 +347,117 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
 - [ ] 3.x to 4.x update rehearsed on each OS and channel
 - [ ] Alpha, then beta, then stable
 - [ ] Remove `src/`, `src-tauri/` and the npm toolchain
+
+## Audit 2026-11-30
+
+An independent audit compared v4 on `next-4.0.0` with the locally tagged v3.1.0 source (`d3c37d0`).
+The workflow evidence and the known-red headless list are in [docs/V3-PARITY.md](docs/V3-PARITY.md).
+This section records the baseline, the milestone order and the open gaps.
+
+Baseline and results (macOS, 2026-11-30):
+
+- Baseline at commit `c9c2067`: the full headless suite (`node scripts/check-app-headless.mjs`) ran
+  924 browser cases with 98 failures. Workspace clippy with `-D warnings` failed on an unused field.
+  The core E2E harness passed 46 of 46.
+- After this run's uncommitted changes: 990 cases with 73 failures. No failure is new compared with
+  the baseline, and 25 baseline failures pass now. Some cases are flaky on rerun, so the 73 are a
+  known-red list, not a passing result.
+- `cargo fmt --all --check`, workspace clippy with `-D warnings`, `cargo test --workspace` (213
+  passed) and the core E2E harness (46 steps) pass. `npm run check:docs-policy` passes.
+- `node scripts/check-v3-parity.mjs` reports 0 of 19 workflows complete, 1 of 106 evidence records
+  valid and 4 inventory gates open.
+- Failure inventories for the new headless groups are in
+  `crates/iyeris-app/scripts/settings-controls-failure-modes.md`,
+  `crates/iyeris-app/scripts/view-preferences-failure-modes.md` and
+  `crates/iyeris-app/scripts/tree-spacing-failure-modes.md`.
+
+### Milestone order
+
+| Milestone               | Status after this run                                                                                                                                         | Remaining scope                                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| M0 Baseline             | Done on macOS: build, headless suite, core E2E and Rust checks recorded. Dead `.orig` files and the three catalog entries without controls are removed.       | Burn down the 73 known-red cases. The first Windows and Linux compile has not started.                                               |
+| M1 Settings parity      | Mostly done. Controls exist for the stored fields, with consumers for grid columns, icon size, status bar items, legacy tree spacing and reduce transparency. | Consumers and backends listed under Open gaps.                                                                                       |
+| M2 File view visuals    | Not started, except grid columns and icon size.                                                                                                               | Per-type icons, grid and list thumbnails with a cache, compact file info, marquee selection, tooltips, toasts.                       |
+| M3 File operations      | Not started.                                                                                                                                                  | Context-menu entries, elevated transfer retry, folder size, cross-window clipboard, `.lnk` resolution, Properties OK, ZIP LZMA.      |
+| M4 Preview              | Not started.                                                                                                                                                  | Extra image codecs, camera RAW route, `.ts` routing, Markdown HTML, PDF text copy.                                                   |
+| M5 Desktop integration  | Partly done: Settings system actions, autostart, update check, shell integration, diagnostics, logs, licenses and About links.                                | Single instance and open path, tray and menu on Windows and Linux, field test of update download and install, hardware acceleration. |
+| M6 Platform and release | Not started.                                                                                                                                                  | First Windows and Linux compile, Rune gates G1 to G10, installers, signing, accessibility, i18n, upgrade rehearsal.                  |
+
+### Open gaps
+
+Evidence and hygiene:
+
+- No full-suite pass is recorded for a commit that contains this work. The earlier
+  `target/e2e/app-artifact.json` (November 29) came from a failure-fixture run.
+- v4 has not been compiled or run on Windows or Linux. CI runs only on `main` and `beta`.
+- Rune gates G2 to G10 are open. G1 is partial.
+- `crates/iyeris-app/Cargo.toml` still describes the crate as a spike.
+- `shell.rs` (11,536 lines) and `shell_view.rs` (9,237 lines) hold most behavior. This limits
+  parallel work, because each change needs exclusive ownership of a large file.
+
+Settings:
+
+- Startup folder: decided. IYERIS reopens the last folder; Settings shows it read-only.
+- Thumbnail quality has no effect until thumbnails exist (M2).
+- Disable hardware acceleration is stored but has no effect: Rune always draws with a GPU and has no
+  in-process adapter switch, and the app crate forbids the `unsafe` needed to set
+  `WGPU_POWER_PREF` before startup. It needs a Rune option or a policy decision.
+- Minimize to tray applies to windows opened after the change, because Rune fixes `keep_running`
+  when a window opens. The tray itself is still macOS-only.
+- Native macOS window glass (`system_material` in a transparent window) is not used; liquid glass
+  is in-window blur, as in v3.
+- The system-actions controls (settings folder, export and import, thumbnail cache, start on login,
+  minimize to tray, updates, shell integration, logs, diagnostics, dangerous options and restart as
+  administrator, About links and licenses) are covered by the `browser-system-actions-*` headless
+  group on macOS. Windows and Linux paths compile only on those hosts and are unverified.
+
+File view:
+
+- Every file uses one generic icon (`FILE_MARK` in `shell_view.rs`). v3 has per-type icons.
+- The grid and list show no thumbnails. Core thumbnail functions in `thumbnails.rs` are not wired.
+- Rubber-band selection, toasts, general tooltips and the loading skeleton are missing.
+- The default grid layout differs from v3, so the reference grid cases remain red.
+- Create flow: v4 opens a dialog, while v3 creates the item at once and opens inline rename. The
+  create-default cases are on the known-red list.
+- The system accent color is not applied.
+
+File operations:
+
+- The context menu lacks Compress (ZIP, 7z and tar.gz quick formats), Compress Advanced, Extract,
+  Add to Bookmarks, Refresh and Paste Into. Archive creation is reachable only from the toolbar
+  overflow.
+- Core functions the app does not call: the `elevated_copy`, `elevated_move` and `elevated_rename`
+  functions, `calculate_folder_size`, `cancel_folder_size_calculation`, `resolve_shortcut`,
+  `acknowledge_transfer_recovery`, and the app-level `set_clipboard` and `get_clipboard`.
+- The v4 file clipboard is kept per window. v3 shares it across windows.
+- Properties has no OK button. v3 has Apply, OK and Close.
+- Open items from the roadmap: ZIP LZMA creation, full JavaScript regex compatibility in batch
+  rename, Duplicate Finder elevated retry and queue integration, and More and application menu
+  actions that use the left pane when the right pane has focus.
+
+Preview:
+
+- Image formats beyond png, jpeg, gif, webp, bmp and ico are not decoded: TIFF, AVIF, HEIC and
+  HEIF, JXL, JPEG 2000, TGA, DDS, PSD, ICNS and SVG.
+- The camera RAW route is missing. In Quick Look, `.ts` files should try MPEG-TS video first.
+- Markdown raw HTML, PDF text copy to the clipboard and general thumbnail providers remain open.
+
+Desktop integration and platform:
+
+- Single instance: v3 focuses the existing window and forwards the opened path. v4 takes a profile
+  lock and exits. Open-path dispatch and `--hidden` are not wired.
+- The tray and native menu bar are macOS only. Rune returns `MenuError::Unsupported` on Windows and
+  Linux, so those hosts need an in-window menu bar.
+- Missing: autostart, the updater, store gating (`is_mas`, `is_flatpak`, `is_snap`, `is_ms_store`
+  and `is_msi` are unused), shell-integration install and removal, the Full Disk Access prompt,
+  diagnostics, logs and licenses UI, the support popup, restart as admin, window-state restore and
+  Windows 11 snap layouts.
+
+Decisions for the user:
+
+- Whether a user-chosen startup folder should persist, and how `persist_settings` should treat it.
+- When to spend CI minutes on the first Windows and Linux compile. Starting it early reduces schedule
+  risk. The options are `v4-native-verification.yml` or one run on `beta`.
 
 ## Upgrade contract (3.2.x to 4.x, no 3.x changes)
 

@@ -24,6 +24,7 @@ use rune::{Align, El, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, row, text, t
 
 use crate::shell::BrowserState;
 use crate::shell_chrome;
+use crate::shell_chrome::{Glass, GlassExt};
 
 const QUERY_INPUT_KEY: &str = "file-search-field";
 
@@ -83,7 +84,12 @@ pub(super) fn save_button(state: &BrowserState, theme: &Theme) -> El {
         .fill(if enabled {
             theme.control_off
         } else {
-            theme.text_secondary.alpha(0.12)
+            super::wash(
+                theme.text_secondary,
+                0.12,
+                theme.card,
+                state.settings.reduce_transparency,
+            )
         })
         .border(1.0, theme.card_border)
         .on_press_tx(|state: &mut BrowserState, tx: &mut Tx| {
@@ -209,7 +215,7 @@ pub(super) fn history_panel(state: &BrowserState, theme: &Theme, body_width: f32
             .max_h(330.0)
             .px(8.0)
             .py(6.0)
-            .fill(theme.card)
+            .glass(state, theme.card, Glass::Menu)
             .border(1.0, theme.card_border)
             .radius(tok::radius::MD)
             .child(content.max_h(318.0).scroll(ScrollSpec {
@@ -700,7 +706,11 @@ pub(super) fn save_prompt(state: &BrowserState, theme: &Theme) -> Option<El> {
             .key("saved-search-name-overlay")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
-            .fill(theme.bg.alpha(0.72))
+            .glass(
+                state,
+                super::wash(theme.bg, 0.72, theme.bg, state.settings.reduce_transparency),
+                Glass::Scrim,
+            )
             .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
                 state.cancel_save_search();
                 tx.focus(QUERY_INPUT_KEY, true);
@@ -715,7 +725,7 @@ pub(super) fn save_prompt(state: &BrowserState, theme: &Theme) -> Option<El> {
                     .px(16.0)
                     .py(14.0)
                     .gap(12.0)
-                    .fill(theme.card)
+                    .glass(state, theme.card, Glass::Modal)
                     .border(1.0, theme.card_border)
                     .radius(tok::radius::MD)
                     .child(
@@ -740,6 +750,7 @@ pub(super) fn save_prompt(state: &BrowserState, theme: &Theme) -> Option<El> {
                                 false,
                                 false,
                                 theme,
+                                state.settings.reduce_transparency,
                                 |state, tx| {
                                     state.cancel_save_search();
                                     tx.focus(QUERY_INPUT_KEY, true);
@@ -752,6 +763,7 @@ pub(super) fn save_prompt(state: &BrowserState, theme: &Theme) -> Option<El> {
                                 false,
                                 state.search.save_name.text.trim().is_empty(),
                                 theme,
+                                state.settings.reduce_transparency,
                                 |state, tx| {
                                     state.save_search();
                                     let target = if state.search.save_prompt_open {
@@ -781,7 +793,11 @@ pub(super) fn clear_confirmation(state: &BrowserState, theme: &Theme) -> Option<
             .key("search-history-clear-overlay")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
-            .fill(theme.bg.alpha(0.72))
+            .glass(
+                state,
+                super::wash(theme.bg, 0.72, theme.bg, state.settings.reduce_transparency),
+                Glass::Scrim,
+            )
             .modal_tx(true, move |state: &mut BrowserState, tx: &mut Tx| {
                 state.cancel_clear_search_history();
                 tx.focus(focus_target, true);
@@ -796,7 +812,7 @@ pub(super) fn clear_confirmation(state: &BrowserState, theme: &Theme) -> Option<
                     .px(16.0)
                     .py(14.0)
                     .gap(12.0)
-                    .fill(theme.card)
+                    .glass(state, theme.card, Glass::Modal)
                     .border(1.0, theme.card_border)
                     .radius(tok::radius::MD)
                     .child(
@@ -828,6 +844,7 @@ pub(super) fn clear_confirmation(state: &BrowserState, theme: &Theme) -> Option<
                                 false,
                                 false,
                                 theme,
+                                state.settings.reduce_transparency,
                                 move |state, tx| {
                                     state.cancel_clear_search_history();
                                     tx.focus(focus_target, true);
@@ -840,6 +857,7 @@ pub(super) fn clear_confirmation(state: &BrowserState, theme: &Theme) -> Option<
                                 true,
                                 false,
                                 theme,
+                                state.settings.reduce_transparency,
                                 move |state, tx| {
                                     state.clear_search_history();
                                     tx.focus_when_shown(focus_target, true);
@@ -850,6 +868,7 @@ pub(super) fn clear_confirmation(state: &BrowserState, theme: &Theme) -> Option<
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dialog_button(
     label: &'static str,
     key: &'static str,
@@ -857,6 +876,7 @@ fn dialog_button(
     destructive: bool,
     disabled: bool,
     theme: &Theme,
+    reduce_transparency: bool,
     action: impl Fn(&mut BrowserState, &mut Tx) + 'static,
 ) -> El {
     let mut button = el()
@@ -871,7 +891,7 @@ fn dialog_button(
         .center()
         .radius(tok::radius::MD)
         .fill(if disabled {
-            theme.text_secondary.alpha(0.12)
+            super::wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
         } else if destructive {
             theme.control_off
         } else {

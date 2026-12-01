@@ -4,6 +4,7 @@ use rune::tok::{self, Theme, type_};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
 use crate::shell::{BrowserState, CommandPaletteState};
+use crate::shell_chrome::{Glass, GlassExt};
 use crate::shell_shortcuts::{self, PaletteCommand};
 
 pub(crate) fn open(state: &mut BrowserState, tx: &mut Tx) {
@@ -336,7 +337,7 @@ pub(crate) fn panel(state: &BrowserState, theme: &Theme) -> Option<El> {
             .px(12.0)
             .py(8.0)
             .gap(6.0)
-            .fill(theme.card)
+            .glass(state, theme.card, Glass::Modal)
             .modal_tx(false, |state: &mut BrowserState, tx| close(state, tx))
             .on_key(|state: &mut BrowserState, event: &KeyEvent, tx| {
                 if event.key == Key::Tab

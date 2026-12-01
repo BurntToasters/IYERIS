@@ -11,6 +11,7 @@ use rune::tok::{self, Theme, type_};
 use rune::{Align, El, Key, KeyEvent, Side, Tx, col, el, row, text};
 
 use crate::shell::BrowserState;
+use crate::shell_chrome::{Glass, GlassExt};
 use crate::{shell_command_palette, shell_home};
 
 const PROMPT_DELAY_SECONDS: f64 = 1.5;
@@ -187,7 +188,7 @@ pub(crate) fn prompt(state: &BrowserState, theme: &Theme) -> Option<El> {
         .px(20.0)
         .py(18.0)
         .gap(12.0)
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Modal)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {

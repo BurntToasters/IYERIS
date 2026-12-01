@@ -1,0 +1,7 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "secondary-click", "key": "status-bar" },
+    { "t": 1.4, "type": "mark", "name": "done" }
+  ]
+}

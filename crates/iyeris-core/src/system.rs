@@ -39,13 +39,11 @@ const MAX_SETTINGS_SUMMARY_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_DIAGNOSTICS_BYTES: u64 = 1024 * 1024;
 const MAX_SHARED_ITEMS: usize = 10_000;
 const MAX_SHARED_PATH_BYTES: usize = 8 * 1024 * 1024;
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
 const MIN_SYSTEM_TEXT_SCALE: f64 = 0.5;
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
 const MAX_SYSTEM_TEXT_SCALE: f64 = 3.0;
 
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
-fn sanitize_system_text_scale(value: f64) -> f64 {
+/// Clamps an OS text scale to 0.5..=3.0; non-finite values become 1.0.
+pub fn sanitize_system_text_scale(value: f64) -> f64 {
     if value.is_finite() {
         value.clamp(MIN_SYSTEM_TEXT_SCALE, MAX_SYSTEM_TEXT_SCALE)
     } else {
@@ -555,7 +553,9 @@ pub async fn get_system_text_scale() -> f64 {
         .unwrap_or(1.0)
 }
 
-fn get_system_text_scale_sync() -> f64 {
+/// Reads the operating system text scale on the calling thread (Windows Accessibility
+/// TextScaleFactor, GNOME text-scaling-factor or Qt/GDK scale). macOS has no global text scale.
+pub fn get_system_text_scale_sync() -> f64 {
     #[cfg(target_os = "windows")]
     {
         crate::native_windows::read_user_dword(

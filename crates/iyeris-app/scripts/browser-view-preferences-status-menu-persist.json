@@ -1,0 +1,10 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.8, "type": "secondary-click", "key": "status-bar" },
+    { "t": 1.2, "type": "tap", "key": "status-bar-menu-items" },
+    { "t": 1.8, "type": "secondary-click", "key": "status-bar" },
+    { "t": 2.2, "type": "tap", "key": "status-bar-menu-view-mode" },
+    { "t": 2.9, "type": "mark", "name": "done" }
+  ]
+}

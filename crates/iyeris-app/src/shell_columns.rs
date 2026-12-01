@@ -607,7 +607,7 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
     let mark = if is_directory {
         rune::icon(
             crate::shell_folder_icon_picker::folder_icon(
-                &state.settings.folder_icons,
+                &state.settings,
                 &entry.path,
                 !entry.is_broken_symlink && !entry.is_app_bundle,
             ),
@@ -617,7 +617,11 @@ fn entry_row(state: &BrowserState, pane_index: usize, entry_index: usize, theme:
         .color(if selected || expanded {
             theme.knob
         } else {
-            theme.text_secondary
+            crate::shell_folder_icon_picker::folder_tint(
+                &state.settings,
+                theme,
+                theme.text_secondary,
+            )
         })
         .a11y_hidden()
     } else {

@@ -801,6 +801,16 @@ thread_local! {
     static TRAY_ICON: std::cell::RefCell<Option<rune::Tray>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Whether this process shows its tray icon, so a closed window can live on behind it.
+pub(crate) fn tray_installed() -> bool {
+    TRAY_ICON.with(|tray| tray.borrow().is_some())
+}
+
+/// How many windows are registered with the desktop host.
+pub(crate) fn window_count() -> usize {
+    host().map_or(0, |host| host.entries().len())
+}
+
 pub(crate) fn install_tray() -> Result<(), String> {
     let host = host()
         .cloned()

@@ -19,6 +19,7 @@ use rune::tok::{self, Theme, type_};
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text, text_input};
 
 use crate::shell::BrowserState;
+use crate::shell_chrome::{Glass, GlassExt};
 
 const FIELDS: [(&str, &str); 8] = [
     ("accent", "Accent"),
@@ -562,7 +563,7 @@ pub(crate) fn overlay(state: &BrowserState, theme: &Theme) -> Option<El> {
         .px(14.0)
         .py(12.0)
         .gap(10.0)
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Modal)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {

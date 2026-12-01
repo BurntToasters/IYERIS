@@ -1,0 +1,14 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 0.7, "type": "tap", "key": "settings-open" },
+    { "t": 1.1, "type": "tap", "key": "settings-category-view" },
+    { "t": 1.5, "type": "tap", "key": "settings-max-thumbnail-size-decrease" },
+    { "t": 1.9, "type": "tap", "key": "settings-max-thumbnail-size-decrease" },
+    { "t": 2.3, "type": "tap", "key": "settings-max-thumbnail-size-decrease" },
+    { "t": 2.7, "type": "tap", "key": "settings-max-preview-size-decrease" },
+    { "t": 3.1, "type": "tap", "key": "settings-max-preview-size-decrease" },
+    { "t": 3.5, "type": "tap", "key": "settings-max-preview-size-decrease" },
+    { "t": 4.0, "type": "mark", "name": "done" }
+  ]
+}

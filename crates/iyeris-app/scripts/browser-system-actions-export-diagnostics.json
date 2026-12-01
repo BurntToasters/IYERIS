@@ -1,0 +1,33 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-advanced"
+    },
+    {
+      "t": 1.6,
+      "type": "tap",
+      "key": "settings-export-diagnostics"
+    },
+    {
+      "t": 2.2,
+      "type": "file-dialog",
+      "path": "<fixture-root>/isolated-home/iyeris-diagnostics.json"
+    },
+    {
+      "t": 4.9,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

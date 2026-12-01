@@ -24,6 +24,8 @@
 //!   activation after search. Verify focus, viewport bounds, persisted values, and rendered layout.
 
 mod indexing;
+mod preferences;
+mod system;
 
 use std::rc::Rc;
 
@@ -34,6 +36,7 @@ use rune::tok::{self, Theme, type_};
 use rune::{El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
 use crate::shell::BrowserState;
+use crate::shell_chrome::{Glass, GlassExt};
 use crate::shell_shortcuts::editor;
 use crate::shell_theme_editor;
 use crate::shell_tour;
@@ -133,11 +136,20 @@ impl SettingsCategory {
     }
 }
 
+/// A destructive Settings action waiting for its confirming press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SettingsConfirm {
+    ClearBookmarks,
+    ResetSettings,
+    RestartAsAdmin,
+}
+
 #[derive(Default)]
 pub(crate) struct SettingsUiState {
     pub(crate) category: SettingsCategory,
     pub(crate) query: TextEdit,
     pub(crate) search_category: Option<SettingsCategory>,
+    pub(crate) pending_confirm: Option<SettingsConfirm>,
 }
 
 #[derive(Clone, Copy)]
@@ -162,6 +174,86 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
         category: SettingsCategory::Appearance,
         target: "settings-auto-play-videos-toggle",
         terms: "automatically autoplay play videos preview",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-use-system-theme-toggle",
+        terms: "match system theme follow operating system light dark appearance",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-dark",
+        terms: "color theme cobalt dark",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-default",
+        terms: "color theme charcoal default",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-light",
+        terms: "color theme light",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-nord",
+        terms: "color theme nord",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-catppuccin",
+        terms: "color theme catppuccin",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-dracula",
+        terms: "color theme dracula",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-solarized",
+        terms: "color theme solarized",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-github",
+        terms: "color theme github dark",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-theme-custom",
+        terms: "color theme custom",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-liquid-glass-toggle",
+        terms: "liquid glass mode translucent blur style",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-folder-icon-style-outline",
+        terms: "folder icon style outline",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-folder-icon-style-filled",
+        terms: "folder icon style filled",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-folder-icon-style-colored",
+        terms: "folder icon style colored",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-folder-icon-style-monochrome",
+        terms: "folder icon style monochrome",
+    },
+    SearchEntry {
+        category: SettingsCategory::Appearance,
+        target: "settings-themed-icons-toggle",
+        terms: "themed icons follow theme colors",
     },
     SearchEntry {
         category: SettingsCategory::View,
@@ -254,6 +346,131 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
         terms: "preview bottom side panel",
     },
     SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-view-column",
+        terms: "column view mode layout miller",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-grid-columns-auto",
+        terms: "grid columns layout count auto",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-grid-columns-2",
+        terms: "grid columns layout count two",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-grid-columns-3",
+        terms: "grid columns layout count three",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-grid-columns-4",
+        terms: "grid columns layout count four",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-grid-columns-5",
+        terms: "grid columns layout count five",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-grid-columns-6",
+        terms: "grid columns layout count six",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-max-thumbnail-size-decrease",
+        terms: "max thumbnail size limit mb smaller generate thumbnails",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-max-thumbnail-size-increase",
+        terms: "max thumbnail size limit mb larger generate thumbnails",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-max-preview-size-decrease",
+        terms: "max preview file size limit mb smaller preview",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-max-preview-size-increase",
+        terms: "max preview file size limit mb larger preview",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-icon-size-decrease",
+        terms: "icon size smaller thumbnails glyphs",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-icon-size-increase",
+        terms: "icon size larger thumbnails glyphs",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-compact-file-info-toggle",
+        terms: "compact file info details list density",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-use-legacy-tree-spacing-toggle",
+        terms: "legacy tree spacing folder tree indentation",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-thumbnail-quality-low",
+        terms: "thumbnail quality compression jpeg faster smaller",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-thumbnail-quality-medium",
+        terms: "thumbnail quality compression jpeg balanced",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-thumbnail-quality-high",
+        terms: "thumbnail quality compression jpeg slower larger",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-nav-transition-duration-decrease",
+        terms: "navigation transition speed duration animation",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-nav-transition-duration-increase",
+        terms: "navigation transition speed duration animation",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-operation-animation-duration-decrease",
+        terms: "file operation animation speed duration motion",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-operation-animation-duration-increase",
+        terms: "file operation animation speed duration motion",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-operation-panel-collapsed-toggle",
+        terms: "operation queue panel collapsed file operations progress",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-max-directory-history-decrease",
+        terms: "maximum directory history items back forward",
+    },
+    SearchEntry {
+        category: SettingsCategory::View,
+        target: "settings-max-directory-history-increase",
+        terms: "maximum directory history items back forward",
+    },
+    SearchEntry {
         category: SettingsCategory::Accessibility,
         target: "settings-large-text-toggle",
         terms: "large text bigger font size reading",
@@ -284,24 +501,34 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
         terms: "reduce transparency glass blur solid background",
     },
     SearchEntry {
+        category: SettingsCategory::Accessibility,
+        target: "settings-ui-density-compact",
+        terms: "ui density compact spacing layout",
+    },
+    SearchEntry {
+        category: SettingsCategory::Accessibility,
+        target: "settings-ui-density-default",
+        terms: "ui density default spacing layout",
+    },
+    SearchEntry {
+        category: SettingsCategory::Accessibility,
+        target: "settings-ui-density-larger",
+        terms: "ui density larger spacing layout",
+    },
+    SearchEntry {
+        category: SettingsCategory::Accessibility,
+        target: "settings-use-system-font-size-toggle",
+        terms: "system font size text scale accessibility",
+    },
+    SearchEntry {
         category: SettingsCategory::Startup,
         target: "settings-enable-tabs-toggle",
         terms: "enable tabs startup open folders tabbed browsing disable",
     },
     SearchEntry {
         category: SettingsCategory::Startup,
-        target: "settings-auto-updates-toggle",
-        terms: "automatic updates update startup version",
-    },
-    SearchEntry {
-        category: SettingsCategory::Startup,
-        target: "settings-start-on-login-toggle",
-        terms: "start on login launch at startup boot autostart",
-    },
-    SearchEntry {
-        category: SettingsCategory::Startup,
-        target: "settings-minimize-to-tray-toggle",
-        terms: "minimize tray close window system icon",
+        target: "settings-startup-path-value",
+        terms: "startup folder path home open last folder reopen restore",
     },
     SearchEntry {
         category: SettingsCategory::Data,
@@ -337,6 +564,11 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
         category: SettingsCategory::Data,
         target: "settings-search-history-clear",
         terms: "clear search history recent queries",
+    },
+    SearchEntry {
+        category: SettingsCategory::Data,
+        target: "settings-clear-bookmarks",
+        terms: "clear bookmarks remove all saved folders",
     },
     SearchEntry {
         category: SettingsCategory::Indexing,
@@ -409,9 +641,104 @@ const SEARCH_ENTRIES: &[SearchEntry] = &[
         terms: "keyboard shortcuts key bindings",
     },
     SearchEntry {
+        category: SettingsCategory::Startup,
+        target: "settings-start-on-login-toggle",
+        terms: "start on login launch at login autostart startup boot system",
+    },
+    SearchEntry {
+        category: SettingsCategory::Startup,
+        target: "settings-minimize-to-tray-toggle",
+        terms: "minimize to tray menu bar close keep running background",
+    },
+    SearchEntry {
+        category: SettingsCategory::Data,
+        target: "settings-open-settings-folder",
+        terms: "open settings folder data location config",
+    },
+    SearchEntry {
+        category: SettingsCategory::Data,
+        target: "settings-export-settings",
+        terms: "export settings backup save json",
+    },
+    SearchEntry {
+        category: SettingsCategory::Data,
+        target: "settings-import-settings",
+        terms: "import settings restore load json",
+    },
+    SearchEntry {
+        category: SettingsCategory::Data,
+        target: "settings-clear-thumbnail-cache",
+        terms: "clear thumbnail cache size storage",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-auto-check-updates-toggle",
+        terms: "automatic updates auto check update",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-update-channel-auto",
+        terms: "update channel beta stable auto release",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-check-updates",
+        terms: "check for updates update now version",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-native-integration-install",
+        terms: "system integration open in iyeris finder service explorer context menu shell",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-disable-hardware-acceleration-toggle",
+        terms: "disable hardware acceleration gpu graphics rendering performance",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-open-logs",
+        terms: "open logs folder troubleshooting debug",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-export-diagnostics",
+        terms: "export diagnostics troubleshooting report support",
+    },
+    SearchEntry {
+        category: SettingsCategory::Advanced,
+        target: "settings-dangerous-options-toggle",
+        terms: "dangerous options restart as administrator admin elevated",
+    },
+    SearchEntry {
+        category: SettingsCategory::About,
+        target: "settings-about-github",
+        terms: "github source code repository",
+    },
+    SearchEntry {
+        category: SettingsCategory::About,
+        target: "settings-about-help",
+        terms: "help faq documentation",
+    },
+    SearchEntry {
+        category: SettingsCategory::About,
+        target: "settings-about-support",
+        terms: "support donate contact",
+    },
+    SearchEntry {
+        category: SettingsCategory::About,
+        target: "settings-about-licenses",
+        terms: "licenses open source third party credits",
+    },
+    SearchEntry {
         category: SettingsCategory::About,
         target: "settings-about-replay",
         terms: "about version application release guided tour replay help onboarding walkthrough tutorial",
+    },
+    SearchEntry {
+        category: SettingsCategory::About,
+        target: "settings-reset-settings",
+        terms: "reset settings defaults restore factory",
     },
 ];
 
@@ -594,6 +921,14 @@ pub(crate) fn panel(
             dark,
         ))
         .child(control(
+            "Column",
+            "settings-view-column",
+            state.view_mode() == ViewMode::Column,
+            |state| state.set_view_mode(ViewMode::Column),
+            theme,
+            dark,
+        ))
+        .child(control(
             "Dual pane",
             "dual-pane-toggle",
             state.settings.dual_pane_enabled,
@@ -608,7 +943,13 @@ pub(crate) fn panel(
             |state| state.set_utility_dashboard_enabled(!state.settings.show_utility_dashboard),
             theme,
             dark,
-        ))
+        ));
+    // Preview pane is the last View group so the preview buttons stay reachable at the bottom of
+    // the scroll region; any control added below them would push them out of reach.
+    let preview_pane = col()
+        .key("settings-preview-pane-controls")
+        .w_full()
+        .gap(5.0)
         .child(
             text("Preview pane")
                 .key("settings-view-preview-heading")
@@ -1054,7 +1395,7 @@ pub(crate) fn panel(
         .center_y()
         .gap(8.0)
         .child(text("Settings").font(type_::LABEL).color(theme.text))
-        .child(el().grow(1.0))
+        .child(preferences::quick_toggles(state, theme, dark))
         .child(close);
 
     let all_matches = matching_settings(&state.settings_ui.query.text);
@@ -1157,7 +1498,8 @@ pub(crate) fn panel(
         SettingsCategory::Appearance => col()
             .gap(6.0)
             .child(category_heading(SettingsCategory::Appearance, theme))
-            .child(appearance),
+            .child(appearance)
+            .child(preferences::appearance_controls(state, theme, dark)),
         SettingsCategory::View => col()
             .gap(6.0)
             .child(category_heading(SettingsCategory::View, theme))
@@ -1165,6 +1507,8 @@ pub(crate) fn panel(
             .child(sort_by)
             .child(sort_order)
             .child(view_controls)
+            .child(preferences::view_controls(state, theme, dark))
+            .child(preview_pane)
             .child(
                 text("Folders are always listed before files.")
                     .key("settings-folders-first")
@@ -1176,11 +1520,15 @@ pub(crate) fn panel(
         SettingsCategory::Accessibility => col()
             .gap(6.0)
             .child(category_heading(SettingsCategory::Accessibility, theme))
-            .child(accessibility),
+            .child(accessibility)
+            .child(preferences::accessibility_controls(state, theme, dark)),
         SettingsCategory::Startup => col()
+            .w_full()
             .gap(6.0)
             .child(category_heading(SettingsCategory::Startup, theme))
-            .child(tabs_controls),
+            .child(tabs_controls)
+            .child(preferences::startup_controls(state, theme))
+            .child(system::startup_controls(state, theme, dark)),
         SettingsCategory::Data => col()
             .gap(6.0)
             .child(category_heading(SettingsCategory::Data, theme))
@@ -1201,7 +1549,9 @@ pub(crate) fn panel(
                     .color(theme.text_secondary),
             )
             .child(clipboard)
-            .child(search_history),
+            .child(search_history)
+            .child(preferences::clear_bookmarks_controls(state, theme))
+            .child(system::data_controls(state, theme)),
         SettingsCategory::Indexing => col()
             .gap(6.0)
             .child(category_heading(SettingsCategory::Indexing, theme))
@@ -1238,11 +1588,14 @@ pub(crate) fn panel(
                     .font(type_::LABEL)
                     .color(theme.text_secondary),
             )
-            .child(shortcut_control(theme)),
+            .child(shortcut_control(theme))
+            .child(system::advanced_controls(state, theme, dark)),
         SettingsCategory::About => col()
             .gap(6.0)
             .child(category_heading(SettingsCategory::About, theme))
-            .child(about),
+            .child(about)
+            .child(system::about_controls(state, theme))
+            .child(preferences::reset_controls(state, theme)),
     };
     let body_content = if state.settings_ui.query.text.trim().is_empty() {
         el().key(format!(
@@ -1287,7 +1640,7 @@ pub(crate) fn panel(
             .px(12.0)
             .py(8.0)
             .gap(6.0)
-            .fill(theme.card)
+            .glass(state, theme.card, Glass::Modal)
             .child(title)
             .child(search_row)
             .child(category_tabs)
@@ -1567,9 +1920,6 @@ fn setting_label(target: &str) -> &'static str {
         "settings-reduce-motion-toggle" => "Reduce motion",
         "settings-reduce-transparency-toggle" => "Reduce transparency",
         "settings-enable-tabs-toggle" => "Enable tabs",
-        "settings-auto-updates-toggle" => "Automatic updates",
-        "settings-start-on-login-toggle" => "Start on login",
-        "settings-minimize-to-tray-toggle" => "Minimize to tray",
         "settings-confirm-file-operations" => "Confirm file operations",
         "settings-file-conflict-behavior-ask" => "File conflict behavior",
         "settings-global-clipboard-toggle" => "Enable global clipboard",
@@ -1592,6 +1942,76 @@ fn setting_label(target: &str) -> &'static str {
         "settings-checksum-algo-crc32" => "CRC32 checksum",
         "settings-shortcuts-open" => "Keyboard shortcuts",
         "settings-about-replay" => "Replay Guided Tour",
+        "settings-start-on-login-toggle" => "Start on Login",
+        "settings-minimize-to-tray-toggle" => "Minimize to Tray",
+        "settings-open-settings-folder" => "Open Settings Folder",
+        "settings-export-settings" => "Export Settings",
+        "settings-import-settings" => "Import Settings",
+        "settings-clear-thumbnail-cache" => "Clear Thumbnail Cache",
+        "settings-auto-check-updates-toggle" => "Automatic Update Checks",
+        "settings-update-channel-auto" => "Update channel",
+        "settings-check-updates" => "Check for Updates",
+        "settings-native-integration-install" => "System integration",
+        "settings-disable-hardware-acceleration-toggle" => "Disable Hardware Acceleration",
+        "settings-open-logs" => "Open Logs Folder",
+        "settings-export-diagnostics" => "Export Diagnostics",
+        "settings-dangerous-options-toggle" => "Show Dangerous Options",
+        "settings-about-github" => "GitHub",
+        "settings-about-help" => "Help",
+        "settings-about-support" => "Support",
+        "settings-about-licenses" => "Licenses",
+        "settings-use-system-theme-toggle" => "Match System Theme",
+        "settings-theme-dark" => "Theme: Cobalt",
+        "settings-theme-default" => "Theme: Charcoal",
+        "settings-theme-light" => "Theme: Light",
+        "settings-theme-nord" => "Theme: Nord",
+        "settings-theme-catppuccin" => "Theme: Catppuccin",
+        "settings-theme-dracula" => "Theme: Dracula",
+        "settings-theme-solarized" => "Theme: Solarized",
+        "settings-theme-github" => "Theme: GitHub Dark",
+        "settings-theme-custom" => "Theme: Custom",
+        "settings-liquid-glass-toggle" => "Liquid Glass Mode",
+        "settings-folder-icon-style-outline" => "Folder icon style: Outline",
+        "settings-folder-icon-style-filled" => "Folder icon style: Filled",
+        "settings-folder-icon-style-colored" => "Folder icon style: Colored",
+        "settings-folder-icon-style-monochrome" => "Folder icon style: Monochrome",
+        "settings-themed-icons-toggle" => "Icons follow theme",
+        "settings-view-column" => "Column view",
+        "settings-grid-columns-auto" => "Grid columns: Auto",
+        "settings-grid-columns-2" => "Grid columns: 2 columns",
+        "settings-grid-columns-3" => "Grid columns: 3 columns",
+        "settings-grid-columns-4" => "Grid columns: 4 columns",
+        "settings-grid-columns-5" => "Grid columns: 5 columns",
+        "settings-grid-columns-6" => "Grid columns: 6 columns",
+        "settings-max-thumbnail-size-decrease" => "Decrease max thumbnail size",
+        "settings-max-thumbnail-size-increase" => "Increase max thumbnail size",
+        "settings-max-preview-size-decrease" => "Decrease max preview file size",
+        "settings-max-preview-size-increase" => "Increase max preview file size",
+        "settings-icon-size-decrease" => "Decrease icon size",
+        "settings-icon-size-increase" => "Increase icon size",
+        "settings-compact-file-info-toggle" => "Compact File Info",
+        "settings-use-legacy-tree-spacing-toggle" => "Legacy Tree Spacing",
+        "settings-thumbnail-quality-low" => "Thumbnail quality: Low",
+        "settings-thumbnail-quality-medium" => "Thumbnail quality: Medium",
+        "settings-thumbnail-quality-high" => "Thumbnail quality: High",
+        "settings-nav-transition-duration-decrease" => "Decrease navigation transition speed",
+        "settings-nav-transition-duration-increase" => "Increase navigation transition speed",
+        "settings-operation-animation-duration-decrease" => {
+            "Decrease file operation animation speed"
+        }
+        "settings-operation-animation-duration-increase" => {
+            "Increase file operation animation speed"
+        }
+        "settings-operation-panel-collapsed-toggle" => "Collapse Operation Queue",
+        "settings-max-directory-history-decrease" => "Decrease maximum directory history",
+        "settings-max-directory-history-increase" => "Increase maximum directory history",
+        "settings-ui-density-compact" => "UI density: Compact",
+        "settings-ui-density-default" => "UI density: Default",
+        "settings-ui-density-larger" => "UI density: Larger",
+        "settings-use-system-font-size-toggle" => "Use System Font Size",
+        "settings-startup-path-value" => "Startup folder",
+        "settings-clear-bookmarks" => "Clear Bookmarks",
+        "settings-reset-settings" => "Reset Settings",
         _ => "Setting",
     }
 }

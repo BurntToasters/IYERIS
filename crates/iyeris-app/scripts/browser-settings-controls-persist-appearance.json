@@ -1,0 +1,43 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-appearance"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "settings-theme-nord"
+    },
+    {
+      "t": 1.9,
+      "type": "tap",
+      "key": "settings-liquid-glass-toggle"
+    },
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "settings-folder-icon-style-filled"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "settings-themed-icons-toggle"
+    },
+    {
+      "t": 3.2,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

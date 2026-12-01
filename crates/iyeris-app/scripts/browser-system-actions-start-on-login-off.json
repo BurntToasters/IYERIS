@@ -1,0 +1,33 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-startup"
+    },
+    {
+      "t": 1.6,
+      "type": "tap",
+      "key": "settings-start-on-login-toggle"
+    },
+    {
+      "t": 2.8,
+      "type": "tap",
+      "key": "settings-start-on-login-toggle"
+    },
+    {
+      "t": 4.9,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

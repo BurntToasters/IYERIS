@@ -6,11 +6,12 @@
 
 use std::collections::BTreeMap;
 
-use iyeris_core::settings_v4::ActivePane;
+use iyeris_core::settings_v4::{ActivePane, FolderIconStyle};
 use rune::tok::{self, Theme, type_};
 use rune::{El, Key, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 
 use crate::shell::BrowserState;
+use crate::shell_chrome::{Glass, GlassExt};
 use crate::{shell_chrome, shell_folder_icon_icons};
 
 const DIALOG_KEY: &str = "folder-icon-picker-dialog";
@@ -42,17 +43,40 @@ pub(crate) fn icon_name(
         .and_then(|value| normalize_icon_name(value))
 }
 
+/// The glyph for a folder: its custom icon, else the default folder drawn in the
+/// `folder_icon_style` variant (v3 `body.folder-style-*` in `src/css/twemoji.css`).
 pub(crate) fn folder_icon(
-    folder_icons: &BTreeMap<String, String>,
+    settings: &iyeris_core::settings_v4::Settings,
     path: &str,
     eligible: bool,
 ) -> &'static rune::Icon {
     if eligible
-        && let Some(icon) = icon_name(folder_icons, path).and_then(shell_folder_icon_icons::icon)
+        && let Some(icon) =
+            icon_name(&settings.folder_icons, path).and_then(shell_folder_icon_icons::icon)
     {
         return icon;
     }
-    &shell_folder_icon_icons::DEFAULT_FOLDER
+    match settings.folder_icon_style {
+        FolderIconStyle::Outline => &shell_folder_icon_icons::DEFAULT_FOLDER,
+        FolderIconStyle::Filled | FolderIconStyle::Colored => {
+            &shell_folder_icon_icons::DEFAULT_FOLDER_FILLED
+        }
+        FolderIconStyle::Monochrome => &shell_folder_icon_icons::DEFAULT_FOLDER_STROKE,
+    }
+}
+
+/// The tint for an unselected folder glyph: the accent for Colored, the secondary text color for
+/// Monochrome, otherwise `normal`.
+pub(crate) fn folder_tint(
+    settings: &iyeris_core::settings_v4::Settings,
+    theme: &Theme,
+    normal: rune::Color,
+) -> rune::Color {
+    match settings.folder_icon_style {
+        FolderIconStyle::Colored => theme.indicator,
+        FolderIconStyle::Monochrome => theme.text_secondary,
+        FolderIconStyle::Outline | FolderIconStyle::Filled => normal,
+    }
 }
 
 fn normalize_icon_name(value: &str) -> Option<&'static str> {
@@ -483,7 +507,7 @@ pub(crate) fn overlay(state: &BrowserState, theme: &Theme) -> Option<El> {
         .px(14.0)
         .py(12.0)
         .gap(8.0)
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Modal)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {

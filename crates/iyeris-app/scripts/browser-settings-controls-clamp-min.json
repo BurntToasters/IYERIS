@@ -1,0 +1,128 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-view"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "settings-icon-size-decrease"
+    },
+    {
+      "t": 1.9,
+      "type": "tap",
+      "key": "settings-icon-size-decrease"
+    },
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "settings-icon-size-decrease"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "settings-icon-size-decrease"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "settings-icon-size-decrease"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-decrease"
+    },
+    {
+      "t": 3.9,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-decrease"
+    },
+    {
+      "t": 4.3,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-decrease"
+    },
+    {
+      "t": 4.7,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-decrease"
+    },
+    {
+      "t": 5.1,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-decrease"
+    },
+    {
+      "t": 5.5,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-decrease"
+    },
+    {
+      "t": 5.9,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-decrease"
+    },
+    {
+      "t": 6.3,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-decrease"
+    },
+    {
+      "t": 6.7,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-decrease"
+    },
+    {
+      "t": 7.1,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-decrease"
+    },
+    {
+      "t": 7.5,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-decrease"
+    },
+    {
+      "t": 7.9,
+      "type": "tap",
+      "key": "settings-max-directory-history-decrease"
+    },
+    {
+      "t": 8.3,
+      "type": "tap",
+      "key": "settings-max-directory-history-decrease"
+    },
+    {
+      "t": 8.7,
+      "type": "tap",
+      "key": "settings-max-directory-history-decrease"
+    },
+    {
+      "t": 9.1,
+      "type": "tap",
+      "key": "settings-max-directory-history-decrease"
+    },
+    {
+      "t": 9.5,
+      "type": "tap",
+      "key": "settings-max-directory-history-decrease"
+    },
+    {
+      "t": 10,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

@@ -316,10 +316,12 @@ pub struct Settings {
     pub use_system_font_size: bool,
     pub confirm_file_operations: bool,
     pub file_conflict_behavior: FileConflictBehavior,
+    #[serde(rename = "maxThumbnailSizeMB")]
     pub max_thumbnail_size_mb: f64,
     pub thumbnail_quality: ThumbnailQuality,
     pub auto_play_videos: bool,
     pub preview_panel_position: PreviewPanelPosition,
+    #[serde(rename = "maxPreviewSizeMB")]
     pub max_preview_size_mb: f64,
     pub grid_columns: GridColumns,
     pub icon_size: i64,

@@ -1,0 +1,73 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-view"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "settings-view-column"
+    },
+    {
+      "t": 1.9,
+      "type": "tap",
+      "key": "settings-grid-columns-4"
+    },
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "settings-thumbnail-quality-high"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "settings-compact-file-info-toggle"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "settings-use-legacy-tree-spacing-toggle"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "settings-operation-panel-collapsed-toggle"
+    },
+    {
+      "t": 3.9,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 4.3,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-decrease"
+    },
+    {
+      "t": 4.7,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 5.1,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 5.6,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

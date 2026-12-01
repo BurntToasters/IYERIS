@@ -1,0 +1,8 @@
+{
+  "events": [
+    { "t": 0.3, "focus": true },
+    { "t": 1.0, "type": "tap", "key": "sidebar-expand-location-userhome" },
+    { "t": 1.6, "type": "tap", "key": "sidebar-expand-location-userhome/9:Documents" },
+    { "t": 2.4, "type": "mark", "name": "done" }
+  ]
+}

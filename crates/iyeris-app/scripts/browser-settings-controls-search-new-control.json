@@ -1,0 +1,29 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-search-field"
+    },
+    {
+      "t": 2,
+      "type": "type",
+      "text": "thumbnail quality high",
+      "every": 0.03
+    },
+    {
+      "t": 2.5,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

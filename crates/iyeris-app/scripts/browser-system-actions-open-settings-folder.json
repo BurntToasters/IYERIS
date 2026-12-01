@@ -1,0 +1,28 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-data"
+    },
+    {
+      "t": 1.6,
+      "type": "tap",
+      "key": "settings-open-settings-folder"
+    },
+    {
+      "t": 3.7,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

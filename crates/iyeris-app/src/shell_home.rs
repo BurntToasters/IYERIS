@@ -18,6 +18,7 @@ use rune::{El, ScrollSpec, col, el, row, text};
 
 use crate::shell::{BrowserState, SidebarLocation};
 use crate::shell_chrome;
+use crate::shell_chrome::{Glass, GlassExt};
 
 pub(crate) const HOME_URI: &str = "iyeris://home";
 static HOME_DESTINATION_MARK: rune::Icon = rune::Icon {
@@ -685,7 +686,7 @@ pub(crate) fn discard_confirmation(state: &BrowserState, theme: &Theme) -> Optio
         .px(18.0)
         .py(16.0)
         .gap(12.0)
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Modal)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .modal_tx(true, |state: &mut BrowserState, tx: &mut rune::Tx| {

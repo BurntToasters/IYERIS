@@ -110,6 +110,12 @@ pub(crate) fn label_style(state: &BrowserState, base: TextStyle) -> TextStyle {
     } else {
         1.0
     };
+    // v3 multiplies the root font size by the OS text scale (`--system-font-scale`).
+    let scale = if state.settings.use_system_font_size {
+        scale * state.system_text_scale
+    } else {
+        scale
+    };
     TextStyle::new(
         base.size * scale,
         if state.settings.bold_text {
@@ -123,6 +129,54 @@ pub(crate) fn label_style(state: &BrowserState, base: TextStyle) -> TextStyle {
 
 pub(crate) fn body_style(state: &BrowserState) -> TextStyle {
     label_style(state, type_::BODY)
+}
+
+/// Which v3 liquid-glass surface an overlay is (`src/css/liquid-glass.css`).
+#[derive(Clone, Copy)]
+pub(crate) enum Glass {
+    /// Context menus, dropdowns and popovers: 90 % fill, 12 pt blur.
+    Menu,
+    /// Dialogs and large panels: 94 % fill, 12 pt blur.
+    Modal,
+    /// The dimming layer under a dialog: keeps its fill, blurs what it covers by 12 pt.
+    Scrim,
+}
+
+/// Liquid Glass applies only when no accessibility setting asks for solid surfaces.
+pub(crate) fn liquid_glass_active(state: &BrowserState) -> bool {
+    state.settings.liquid_glass_mode
+        && !state.settings.reduce_transparency
+        && !state.settings.high_contrast
+}
+
+pub(crate) trait GlassExt {
+    /// Fills an overlay surface. With Liquid Glass on, the fill turns translucent and Rune blurs
+    /// the window content behind it, like v3's `backdrop-filter`; otherwise it is a plain fill.
+    fn glass(self, state: &BrowserState, fill: rune::Color, kind: Glass) -> Self;
+}
+
+impl GlassExt for El {
+    fn glass(self, state: &BrowserState, fill: rune::Color, kind: Glass) -> Self {
+        if !liquid_glass_active(state) {
+            return self.fill(fill);
+        }
+        let (alpha, sigma) = match kind {
+            Glass::Menu => (0.90, 12.0),
+            Glass::Modal => (0.94, 12.0),
+            Glass::Scrim => (1.0, 12.0),
+        };
+        self.fill(fill.alpha(fill.a * alpha)).backdrop_blur(sigma)
+    }
+}
+
+/// Enter and exit motion lasting `ms` milliseconds (v3 `navTransitionDuration` and
+/// `operationAnimationDuration`). Zero, or Reduce Motion, mounts and removes at once.
+pub(crate) fn timed_transition(state: &BrowserState, ms: i64) -> rune::Transition {
+    if ms <= 0 || state.settings.reduce_motion {
+        return rune::Transition::none();
+    }
+    let enter = rune::Spring::new(ms as f32 / 1000.0, 0.0);
+    rune::Transition::opacity().springs(rune::SpringPair::with_exit_ratio(enter, 0.8))
 }
 
 pub(crate) fn small_style(state: &BrowserState) -> TextStyle {
@@ -611,7 +665,7 @@ pub(crate) fn breadcrumb_menu_overlay(state: &BrowserState, theme: &Theme) -> Op
         .px(6.0)
         .py(6.0)
         .gap(2.0)
-        .fill(theme.card)
+        .glass(state, theme.card, Glass::Menu)
         .border(1.0, theme.card_border)
         .radius(tok::radius::MD)
         .modal_tx(true, |state: &mut BrowserState, tx: &mut Tx| {
@@ -646,7 +700,7 @@ pub(crate) fn breadcrumb_menu_overlay(state: &BrowserState, theme: &Theme) -> Op
                     &name,
                     &path,
                     crate::shell_folder_icon_picker::folder_icon(
-                        &state.settings.folder_icons,
+                        &state.settings,
                         &path,
                         !path_is_bundle(&path),
                     ),
@@ -682,7 +736,7 @@ pub(crate) fn breadcrumb_menu_overlay(state: &BrowserState, theme: &Theme) -> Op
                     &item.name,
                     &item.path,
                     crate::shell_folder_icon_picker::folder_icon(
-                        &state.settings.folder_icons,
+                        &state.settings,
                         &item.path,
                         !item.is_broken_symlink && !item.is_app_bundle,
                     ),

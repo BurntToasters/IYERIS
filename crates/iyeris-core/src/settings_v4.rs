@@ -83,6 +83,69 @@ pub fn load_settings(paths: &dyn PathProvider) -> Result<Settings, CoreError> {
     Ok(sanitize_settings(&parse_v4(&path, &text)?))
 }
 
+/// Settings keys that are left out of a saved file while unset.
+const OPTIONAL_SETTING_KEYS: &[&str] = &[
+    "customTheme",
+    "tabState",
+    "listColumnWidths",
+    "sidebarWidth",
+    "previewPanelWidth",
+    "inspectorWidth",
+    "dualPanePath",
+];
+
+/// Largest settings export that [`import_settings_text`] accepts (v3's limit).
+pub const MAX_SETTINGS_IMPORT_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Merges an exported settings file (v3 or v4 `Export Settings` JSON) over `current`, as v3's
+/// import did: only keys `current` also has are taken, then the result is sanitized like a
+/// loaded file. Returns the merged settings and how many keys were taken.
+///
+/// Fails when the text is not a JSON object or names no known setting.
+pub fn import_settings_text(
+    current: &Settings,
+    text: &str,
+) -> Result<(Settings, usize), CoreError> {
+    if text.len() as u64 > MAX_SETTINGS_IMPORT_BYTES {
+        return Err(CoreError::Message(
+            "Settings file exceeds 8 MiB limit".to_string(),
+        ));
+    }
+    let imported: Value = serde_json::from_str(text)
+        .map_err(|_| CoreError::Message("Invalid settings file format".to_string()))?;
+    let Value::Object(imported) = imported else {
+        return Err(CoreError::Message(
+            "Invalid settings file format".to_string(),
+        ));
+    };
+    let Value::Object(mut merged) =
+        serde_json::to_value(current).map_err(|error| CoreError::Message(error.to_string()))?
+    else {
+        return Err(CoreError::Message(
+            "Current settings are not an object".to_string(),
+        ));
+    };
+    let mut taken = 0;
+    for (key, value) in imported {
+        if key.starts_with('_') || key == "schemaVersion" {
+            continue;
+        }
+        if let Some(slot) = merged.get_mut(&key) {
+            *slot = value;
+            taken += 1;
+        } else if OPTIONAL_SETTING_KEYS.contains(&key.as_str()) {
+            merged.insert(key, value);
+            taken += 1;
+        }
+    }
+    if taken == 0 {
+        return Err(CoreError::Message(
+            "No valid settings found in file".to_string(),
+        ));
+    }
+    Ok((sanitize_settings(&Value::Object(merged)), taken))
+}
+
 /// Atomically writes `settings.v4.json` with the current schema version.
 ///
 /// Refuses to overwrite a v4 file that this build cannot safely upgrade.

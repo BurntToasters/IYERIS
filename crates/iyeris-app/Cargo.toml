@@ -29,7 +29,7 @@ jiff = {
 }
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
-rune = { git = "https://github.com/anomalyco/rune", rev = "935d040ab509e16fa4d4396385ead51eb2d33d3d" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "935d040ab509e16fa4d4396385ead51eb2d33d3d", features = ["native-file-dialog"] }
 rune-kit = {
   git = "https://github.com/anomalyco/rune",
   rev = "935d040ab509e16fa4d4396385ead51eb2d33d3d",
@@ -50,5 +50,7 @@ gstreamer-app = "=0.25.2"
 tray-icon = { version = "=0.25.1", default-features = false }
 
 [features]
+# Mac App Store build: updates are left to the store.
+mas = []
 # Rune's agent tooling (`--script`, `--tree`, `--trace`, `--snap`) in release builds. Off by default.
 tooling = ["rune/tooling"]

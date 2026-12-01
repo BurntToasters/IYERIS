@@ -1,0 +1,203 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-view"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 1.9,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 2.3,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 3.1,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 3.5,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 3.9,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 4.3,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 4.7,
+      "type": "tap",
+      "key": "settings-icon-size-increase"
+    },
+    {
+      "t": 5.1,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-increase"
+    },
+    {
+      "t": 5.5,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-increase"
+    },
+    {
+      "t": 5.9,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-increase"
+    },
+    {
+      "t": 6.3,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-increase"
+    },
+    {
+      "t": 6.7,
+      "type": "tap",
+      "key": "settings-nav-transition-duration-increase"
+    },
+    {
+      "t": 7.1,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 7.5,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 7.9,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 8.3,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 8.7,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 9.1,
+      "type": "tap",
+      "key": "settings-operation-animation-duration-increase"
+    },
+    {
+      "t": 9.5,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 9.9,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 10.3,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 10.7,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 11.1,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 11.5,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 11.9,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 12.3,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 12.7,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 13.1,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 13.5,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 13.9,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 14.3,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 14.7,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 15.1,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 15.5,
+      "type": "tap",
+      "key": "settings-max-directory-history-increase"
+    },
+    {
+      "t": 16,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

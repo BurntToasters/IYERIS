@@ -1,0 +1,11 @@
+{
+  "version": "4.1.0-beta.2",
+  "notes": "Fixture manifest for headless update checks.",
+  "pub_date": "2026-11-30T00:00:00Z",
+  "platforms": {
+    "windows-beta-aarch64": {
+      "url": "https://example.invalid/iyeris/4.1.0-beta.2/IYERIS-windows-aarch64.pkg",
+      "signature": "Zml4dHVyZSBzaWduYXR1cmUsIG5ldmVyIGRvd25sb2FkZWQ="
+    }
+  }
+}

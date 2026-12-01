@@ -125,6 +125,7 @@ pub(crate) fn view(
             "‹",
             !has_page || pdf.page_index == 0,
             theme,
+            state.settings.reduce_transparency,
             |state, tx, surface| {
                 let Some(index) = preview(state, surface)
                     .pdf_preview
@@ -155,6 +156,7 @@ pub(crate) fn view(
             "›",
             !has_page || pdf.page_index.saturating_add(1) >= pdf.page_count,
             theme,
+            state.settings.reduce_transparency,
             |state, tx, surface| {
                 let current = preview(state, surface).pdf_preview.page_index;
                 let count = preview(state, surface).pdf_preview.page_count;
@@ -179,6 +181,7 @@ pub(crate) fn view(
             "−",
             !can_render_page || current_zoom <= 50,
             theme,
+            state.settings.reduce_transparency,
             move |state, tx, surface| {
                 let pdf = &preview(state, surface).pdf_preview;
                 let current = effective_zoom(pdf.zoom_percent, pdf.fit_to_view, fit_percent);
@@ -206,6 +209,7 @@ pub(crate) fn view(
             "Fit",
             !can_render_page || fit_percent.is_none(),
             theme,
+            state.settings.reduce_transparency,
             move |state, tx, surface| {
                 let Some(zoom) = fit_percent else {
                     return;
@@ -222,6 +226,7 @@ pub(crate) fn view(
             "+",
             !can_render_page || current_zoom >= 300,
             theme,
+            state.settings.reduce_transparency,
             move |state, tx, surface| {
                 let pdf = &preview(state, surface).pdf_preview;
                 let current = effective_zoom(pdf.zoom_percent, pdf.fit_to_view, fit_percent);
@@ -378,7 +383,12 @@ pub(crate) fn view(
                 .label(span.text.clone())
                 .font(font)
                 .color(Color::TRANSPARENT)
-                .selection_color(theme.indicator.alpha(0.28))
+                .selection_color(super::wash(
+                    theme.indicator,
+                    0.28,
+                    theme.card,
+                    state.settings.reduce_transparency,
+                ))
                 .selectable(true)
                 .single_line()
                 .w(span_width)
@@ -485,6 +495,7 @@ fn nonempty_status(preview: &PreviewState, fallback: &str) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn control_button(
     surface: Surface,
     action: &'static str,
@@ -492,11 +503,12 @@ fn control_button(
     visible: &'static str,
     disabled: bool,
     theme: &Theme,
+    reduce_transparency: bool,
     handler: impl Fn(&mut BrowserState, &mut Tx, Surface) + 'static,
 ) -> El {
     let key = format!("{}-pdf-{action}", prefix(surface));
     let fill = if disabled {
-        theme.text_secondary.alpha(0.12)
+        super::wash(theme.text_secondary, 0.12, theme.card, reduce_transparency)
     } else {
         theme.control_off
     };

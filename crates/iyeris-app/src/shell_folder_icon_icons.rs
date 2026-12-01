@@ -57,6 +57,20 @@ pub(crate) static DEFAULT_FOLDER: Icon = Icon {
     body: r#"<path d="M3 6h6.2l2 2H21v11H3V6Z" fill="currentColor" fill-opacity=".13" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9H20.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
 };
 
+/// Folder icon style "Filled" and "Colored": a stronger tint inside the outline.
+pub(crate) static DEFAULT_FOLDER_FILLED: Icon = Icon {
+    name: "iyeris-folder-icon-folder-filled",
+    view: 24.0,
+    body: r#"<path d="M3 6h6.2l2 2H21v11H3V6Z" fill="currentColor" fill-opacity=".3" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9H20.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+};
+
+/// Folder icon style "Monochrome": stroke only, no fill.
+pub(crate) static DEFAULT_FOLDER_STROKE: Icon = Icon {
+    name: "iyeris-folder-icon-folder-stroke",
+    view: 24.0,
+    body: r#"<path d="M3 6h6.2l2 2H21v11H3V6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M3.5 9H20.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>"#,
+};
+
 pub(crate) static FOLDER_OPEN: Icon = Icon {
     name: "iyeris-folder-icon-folder-open",
     view: 24.0,

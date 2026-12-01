@@ -1,0 +1,33 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-quick-hidden-toggle"
+    },
+    {
+      "t": 1.5,
+      "type": "tap",
+      "key": "settings-quick-system-theme-toggle"
+    },
+    {
+      "t": 1.9,
+      "type": "tap",
+      "key": "settings-category-view"
+    },
+    {
+      "t": 2.4,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

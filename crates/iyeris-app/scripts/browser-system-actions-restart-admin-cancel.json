@@ -1,0 +1,38 @@
+{
+  "events": [
+    {
+      "t": 0.3,
+      "focus": true
+    },
+    {
+      "t": 0.7,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.1,
+      "type": "tap",
+      "key": "settings-category-advanced"
+    },
+    {
+      "t": 1.6,
+      "type": "tap",
+      "key": "settings-dangerous-options-toggle"
+    },
+    {
+      "t": 2.2,
+      "type": "tap",
+      "key": "settings-restart-admin"
+    },
+    {
+      "t": 2.8,
+      "type": "tap",
+      "key": "settings-restart-admin-cancel"
+    },
+    {
+      "t": 4.9,
+      "type": "mark",
+      "name": "done"
+    }
+  ]
+}

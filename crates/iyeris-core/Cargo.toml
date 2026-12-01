@@ -41,6 +41,10 @@ jiff = { version = "1", default-features = false, features = ["std"] }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 fs2 = "0.4"
 hayro = "=0.9.0"
+ureq = "3"
+minisign-verify = "0.2"
+base64 = "0.22"
+semver = "1"
 
 [target.'cfg(not(any(target_os = "windows", target_os = "macos")))'.dependencies]
 open = "5"

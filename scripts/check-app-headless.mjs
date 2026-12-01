@@ -63,6 +63,11 @@ import filePreferencesCases, {
   filePreferencesFailureModes,
 } from '../crates/iyeris-app/scripts/browser-file-preferences-cases.mjs';
 import { checkFilePreferencesPixels } from '../crates/iyeris-app/scripts/check-file-preferences-pixels.mjs';
+import settingsControlsCases from '../crates/iyeris-app/scripts/browser-settings-controls-cases.mjs';
+import systemActionsCases from '../crates/iyeris-app/scripts/browser-system-actions-cases.mjs';
+import displayPreferencesCases from '../crates/iyeris-app/scripts/browser-display-preferences-cases.mjs';
+import viewPreferencesCases from '../crates/iyeris-app/scripts/browser-view-preferences-cases.mjs';
+import treeSpacingCases from '../crates/iyeris-app/scripts/browser-tree-spacing-cases.mjs';
 import fileDropCases from '../crates/iyeris-app/scripts/browser-file-drop-cases.mjs';
 import searchFilterCases, {
   searchFilterFailureModes,
@@ -100,6 +105,27 @@ import {
 import { checkSyntaxColorEvidence } from './syntax-color-evidence.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Scripts may name files inside the case's fixture root (file dialog answers, for example) as
+// `<fixture-root>/...`. Such a script is copied into the fixture root with the placeholder
+// expanded; other scripts are used in place.
+function expandScriptFixtureRoot(scriptPath, fixtureRoot) {
+  let text;
+  try {
+    text = fs.readFileSync(scriptPath, 'utf8');
+  } catch {
+    return scriptPath;
+  }
+  if (!text.includes('<fixture-root>')) return scriptPath;
+  const expandedDir = path.join(fixtureRoot, 'expanded-scripts');
+  fs.mkdirSync(expandedDir, { recursive: true });
+  const expandedPath = path.join(expandedDir, path.basename(scriptPath));
+  fs.writeFileSync(
+    expandedPath,
+    text.replaceAll('<fixture-root>', JSON.stringify(fixtureRoot).slice(1, -1))
+  );
+  return expandedPath;
+}
 const booleanOptions = new Set([
   '--only-home',
   '--only-shell-regressions',
@@ -4171,6 +4197,11 @@ function runBrowserFixture(
     ...themeEditorCases,
     ...folderIconCases,
     ...filePreferencesCases,
+    ...settingsControlsCases,
+    ...systemActionsCases,
+    ...displayPreferencesCases,
+    ...viewPreferencesCases,
+    ...treeSpacingCases,
     ...fileDropCases,
     ...fileMenuCases,
     ...fileConflictBehaviorCases,
@@ -7004,7 +7035,8 @@ function runBrowserFixture(
     if (scenario.permissionEditRunner) continue;
     if (
       (scenario.platform === 'windows' && process.platform !== 'win32') ||
-      (scenario.platform === 'posix' && process.platform === 'win32')
+      (scenario.platform === 'posix' && process.platform === 'win32') ||
+      (scenario.platform === 'darwin' && process.platform !== 'darwin')
     ) {
       report.cases.push({
         name: scenario.name,
@@ -7232,6 +7264,28 @@ function runBrowserFixture(
         IYERIS_FIXTURE_FORCE_DATE_FORMAT_FALLBACK: '1',
       };
     }
+    if (scenario.fixtureEnv) {
+      // Only IYERIS_FIXTURE_* switches; `<fixture-root>` expands to this case's fixture root and
+      // `<repo-root>` to the repository, for checked-in fixture data.
+      const entries = Object.entries(scenario.fixtureEnv);
+      const invalid = entries.find(
+        ([key, value]) => !/^IYERIS_FIXTURE_[A-Z0-9_]+$/.test(key) || typeof value !== 'string'
+      );
+      if (invalid) {
+        failures.push(`browser ${scenario.name}: fixtureEnv entry ${invalid[0]} is not allowed`);
+        report.cases.push({ name: scenario.name, ok: false });
+        continue;
+      }
+      scenarioEnv = {
+        ...scenarioEnv,
+        ...Object.fromEntries(
+          entries.map(([key, value]) => [
+            key,
+            value.replaceAll('<fixture-root>', fixtureRoot).replaceAll('<repo-root>', root),
+          ])
+        ),
+      };
+    }
     if (scenario.legacySettingsBeforeRun) {
       if (scenario.settingsBeforeRun) {
         failures.push(`browser ${scenario.name}: legacy and v4 settings seeds cannot be combined`);
@@ -7386,9 +7440,12 @@ function runBrowserFixture(
         continue;
       }
     }
-    const scriptPath = scenario.script.startsWith('fixture:')
-      ? path.join(fixtureRoot, 'scripts', scenario.script.slice('fixture:'.length))
-      : path.join(interactionScriptDir, scenario.script);
+    const scriptPath = expandScriptFixtureRoot(
+      scenario.script.startsWith('fixture:')
+        ? path.join(fixtureRoot, 'scripts', scenario.script.slice('fixture:'.length))
+        : path.join(interactionScriptDir, scenario.script),
+      fixtureRoot
+    );
     const fixtureOptions = [];
     if (scenario.name.startsWith('browser-tour-')) {
       fixtureOptions.push('--iyeris-fixture-tour');
@@ -9254,6 +9311,25 @@ function runBrowserFixture(
       }
       if (directoryEvidence) duplicateFilesystemEvidence.directories.push(directoryEvidence);
     }
+    // Files whose exact bytes vary by machine (absolute paths, timestamps): the file must be a
+    // regular file containing every listed substring.
+    for (const expected of scenario.filesystemFilesInclude ?? []) {
+      try {
+        const filePath = path.join(fixtureRoot, expected.path);
+        if (!fs.lstatSync(filePath).isFile()) {
+          caseFailures.push(`${expected.path} is not a regular file`);
+        } else {
+          const contents = fs.readFileSync(filePath, 'utf8');
+          for (const needle of expected.includes ?? []) {
+            if (!contents.includes(needle)) {
+              caseFailures.push(`${expected.path} does not contain ${JSON.stringify(needle)}`);
+            }
+          }
+        }
+      } catch (error) {
+        caseFailures.push(`expected file ${expected.path}: ${error.message}`);
+      }
+    }
     for (const relativePath of scenario.filesystemPresent ?? []) {
       try {
         if (!fs.statSync(path.join(fixtureRoot, relativePath)).isDirectory()) {
@@ -9541,9 +9617,12 @@ function runBrowserFixture(
       }
       const restartTreePath = path.join(outDir, `browser-${scenario.name}-restart.json`);
       const restartPngPath = path.join(outDir, `browser-${scenario.name}-restart.png`);
-      const restartScriptPath = scenario.restartScript.startsWith('fixture:')
-        ? path.join(fixtureRoot, 'scripts', scenario.restartScript.slice('fixture:'.length))
-        : path.join(interactionScriptDir, scenario.restartScript);
+      const restartScriptPath = expandScriptFixtureRoot(
+        scenario.restartScript.startsWith('fixture:')
+          ? path.join(fixtureRoot, 'scripts', scenario.restartScript.slice('fixture:'.length))
+          : path.join(interactionScriptDir, scenario.restartScript),
+        fixtureRoot
+      );
       const restartArgs = [
         '--scene',
         'browser-fixture',
