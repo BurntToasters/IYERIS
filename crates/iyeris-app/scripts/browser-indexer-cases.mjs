@@ -343,7 +343,7 @@ export const indexerCases = [
     script: 'indexer-compact-keyboard.json',
     fixtureIsolatedUserRoots: true,
     settingsBeforeRun: { ...globalSettings, enableIndexer: false },
-    captureAtSize: '520x650',
+    captureAtSize: '520x530',
     boundsWithinViewport: [
       'settings-panel',
       'settings-close',

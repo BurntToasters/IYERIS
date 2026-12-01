@@ -10,6 +10,10 @@
 //    It can also publish a partial output.
 // 9. Fixture setup or an archive action can escape the private root or touch user data.
 // 10. 7z level zero can fail to select Copy mode or change file bytes during its round trip.
+// 11. The password field can scroll below the extraction controls viewport or sit under the
+//     entries list, so a pointer tap on it lands on the entries instead of the field.
+// 12. The entries list can run past the fixed archive panel height or overlap the footer, so
+//     footer buttons or entries are hit-tested in the wrong region.
 
 import path from 'node:path';
 

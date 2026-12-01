@@ -342,7 +342,6 @@ if (fixtureName.startsWith('desktop-menu-active-pane-')) {
       key('k', 1.6, primary),
       { t: 1.9, type: 'type', text: 'New File', every: 0.04 },
       tap('command-result-new-file', 2.7),
-      tap('file-action-name', 3.5),
       { t: 3.7, type: 'type', text: 'Palette Created', every: 0.02 },
       key('Enter', 4.5),
       { t: 6.0, type: 'mark', name: 'done' },
@@ -622,15 +621,16 @@ if (fixtureName.startsWith('home-global-search-')) {
   } else if (fixtureName === 'home-global-search-remap') {
     events = [
       { t: 0.7, type: 'tap', key: 'settings-open' },
-      { t: 1.1, type: 'tap', key: 'settings-shortcuts-open' },
-      { t: 1.5, type: 'tap', key: 'shortcuts-change-global-search' },
-      { t: 1.8, type: 'key', name: 'j', ctrl: true },
-      { t: 2.4, type: 'tap', key: 'shortcuts-editor-close' },
-      { t: 2.9, type: 'tap', key: 'settings-close' },
-      { t: 3.6, type: 'key', name: 'j', ctrl: true },
-      typeQuery(3.9),
-      { t: 4.6, type: 'key', name: 'Enter' },
-      { t: 7.0, type: 'mark', name: 'done' },
+      { t: 1.28, type: 'tap', key: 'settings-category-advanced' },
+      { t: 1.65, type: 'tap', key: 'settings-shortcuts-open' },
+      { t: 2.25, type: 'tap', key: 'shortcuts-change-global-search' },
+      { t: 2.55, type: 'key', name: 'j', ctrl: true },
+      { t: 3.1, type: 'tap', key: 'shortcuts-editor-close' },
+      { t: 3.6, type: 'tap', key: 'settings-close' },
+      { t: 4.3, type: 'key', name: 'j', ctrl: true },
+      typeQuery(4.6),
+      { t: 5.3, type: 'key', name: 'Enter' },
+      { t: 7.5, type: 'mark', name: 'done' },
     ];
     scriptName = 'global-search-home-remap.json';
   } else if (fixtureName === 'home-global-search-toolbar') {

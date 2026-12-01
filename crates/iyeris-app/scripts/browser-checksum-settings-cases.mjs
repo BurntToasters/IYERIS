@@ -8,6 +8,11 @@
 // 5. Saving the checksum default drops unrelated settings, including the independent automatic
 //    checksum preference.
 // 6. Opening Settings or editing the default triggers automatic hashing in the utility drawer.
+// 7. An Advanced control or help line keeps its unwrapped intrinsic width at 640x550, so the
+//    category column is wider than settings-panel-scroll and controls are clipped or pushed
+//    past the right edge of the window.
+// 8. Narrow-width fixes shrink or truncate Advanced controls at 1120x760, or hide the help text
+//    that explains the checksum default and auto-checksum behavior.
 
 const checksumSettingsCases = [
   {

@@ -6,24 +6,9 @@
       "key": "search-open"
     },
     {
-      "t": 1.2,
-      "type": "key",
-      "name": "Down"
-    },
-    {
-      "t": 1.35,
-      "type": "key",
-      "name": "Down"
-    },
-    {
-      "t": 1.5,
-      "type": "key",
-      "name": "Down"
-    },
-    {
       "t": 1.6,
-      "type": "key",
-      "name": "Enter"
+      "type": "tap",
+      "key": "search-history-clear"
     },
     {
       "t": 2.0,

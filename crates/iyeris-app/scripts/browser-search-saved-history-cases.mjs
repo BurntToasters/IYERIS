@@ -22,6 +22,8 @@ export const savedSearchHistoryFailureModes = [
   'Clear history mutates before confirmation, Cancel clears, or accepted clear leaves stale rows.',
   'Profile merge/write loses saved data or overwrites unrelated concurrent settings.',
   'Closing or disabling search leaves stale menu, confirmation, or asynchronous query state.',
+  'The history popover is painted under the search results panel, so a pointer tap on a saved, recent, or Clear row reaches the results instead of the option.',
+  'The Clear History confirmation or its Cancel/Clear buttons sit under the results panel, so a pointer tap on them never reaches the dialog.',
 ];
 
 const projectPath = '<fixture-root>/isolated-home/Documents/Project';

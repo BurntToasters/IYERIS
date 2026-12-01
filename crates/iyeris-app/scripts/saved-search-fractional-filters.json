@@ -6,14 +6,9 @@
       "key": "search-open"
     },
     {
-      "t": 1.2,
-      "type": "key",
-      "name": "Down"
-    },
-    {
       "t": 1.5,
-      "type": "key",
-      "name": "Enter"
+      "type": "tap",
+      "key": "saved-search-6672616374696f6e616c20657874656e73696f6e20736561726368"
     },
     {
       "t": 4.5,

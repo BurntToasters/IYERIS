@@ -2,7 +2,8 @@
   "events": [
     { "t": 1.0, "type": "tap", "key": "sidebar-expand-location-userhome" },
     { "t": 1.6, "type": "tap", "key": "sidebar-expand-location-userhome/9:Documents" },
-    { "t": 2.4, "type": "tap", "key": "sidebar-tree-location-userhome/9:Documents/7:Project" },
-    { "t": 3.5, "type": "mark", "name": "done" }
+    { "t": 2.2, "type": "scroll", "key": "sidebar-content", "dy": -150, "dur": 0.3 },
+    { "t": 2.9, "type": "tap", "key": "sidebar-tree-location-userhome/9:Documents/7:Project" },
+    { "t": 4.5, "type": "mark", "name": "done" }
   ]
 }

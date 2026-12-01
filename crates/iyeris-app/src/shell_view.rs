@@ -745,6 +745,7 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
     if let Some(panel) = shell_command_palette::panel(state, &theme) {
         root = root.child(panel);
     }
+    let search_history = saved_searches::history_panel(state, &theme, body_width);
     if state.search.open {
         root = root.child(search_bar(state, &theme, dark, body_width));
         if state.search.filters.expanded {
@@ -752,9 +753,6 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
             if let Some(hint) = saved_searches::custom_extension_hint(state, &theme) {
                 root = root.child(hint);
             }
-        }
-        if let Some(panel) = saved_searches::history_panel(state, &theme, body_width) {
-            root = root.child(panel);
         }
     }
     if let Some(menu) = file_context_menu_panel(state, &theme) {
@@ -781,6 +779,11 @@ pub fn view(state: &BrowserState, cx: &mut Cx<BrowserState>) -> El {
         root = root.child(panel);
     }
     root = root.child(main);
+    // Painted after the body so pointer hits on the history popover reach its rows rather than
+    // the search results panel underneath it.
+    if let Some(panel) = search_history {
+        root = root.child(panel);
+    }
     if let Some(panel) = shell_view_utility::view(state, &theme, utility_dashboard_height) {
         root = root.child(panel);
     }
@@ -2257,7 +2260,7 @@ fn search_result_row(state: &BrowserState, index: usize, dark: bool, compact: bo
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Unknown location".into())
     } else {
-        search_result_parent(&state.current_path, &result.path)
+        search_result_parent(state.active_pane_path(), &result.path)
     };
     let mut label = format!("{}, {}, in {}", result.name, kind, parent);
     if let Some(context) = &result.match_context {
@@ -4635,6 +4638,13 @@ fn property_value_row(
         )
 }
 
+/// Create mode's panel height. Browse mode is taller so its controls viewport (about 132 pt, three
+/// quarters of the space between the heading and footer) shows the extraction folder field's
+/// centre without scrolling, and the entries list keeps about 44 pt beside the controls instead of
+/// inside their scroll area.
+const ARCHIVE_PANEL_HEIGHT: f32 = 198.0;
+const ARCHIVE_BROWSE_PANEL_HEIGHT: f32 = 258.0;
+
 fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
     let archive = &state.archive;
     let title = match archive.mode {
@@ -4650,7 +4660,10 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
         .role("region")
         .label(title)
         .w_full()
-        .h(198.0)
+        .h(match archive.mode {
+            crate::shell_archive::ArchiveMode::Create => ARCHIVE_PANEL_HEIGHT,
+            crate::shell_archive::ArchiveMode::Browse => ARCHIVE_BROWSE_PANEL_HEIGHT,
+        })
         .px(12.0)
         .py(6.0)
         .gap(6.0)
@@ -4684,7 +4697,10 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
             },
         )
         .w_full()
-        .grow(1.0)
+        .grow(match archive.mode {
+            crate::shell_archive::ArchiveMode::Create => 1.0,
+            crate::shell_archive::ArchiveMode::Browse => 3.0,
+        })
         .min_h(0.0)
         .gap(8.0)
         .scroll(ScrollSpec {
@@ -5246,7 +5262,8 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                 .role("list")
                 .label(format!("{archive_kind} archive entries"))
                 .w_full()
-                .h(62.0)
+                .grow(1.0)
+                .min_h(0.0)
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 });
@@ -5273,8 +5290,9 @@ fn archive_panel(state: &BrowserState, theme: &Theme, dark: bool) -> El {
                     .color(theme.text_secondary),
                 );
             }
-            content = content.child(entries);
-            panel = panel.child(content);
+            // The entries list is a sibling of the controls scroll area, not a child of it, so it
+            // takes the remaining panel height and never overlaps the footer.
+            panel = panel.child(content).child(entries);
         }
     }
 

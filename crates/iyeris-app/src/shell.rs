@@ -10615,8 +10615,9 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
         state.settings_baseline.enable_indexer = state.indexer.status.enabled;
         changed = true;
     }
+    let search_owner_path = state.active_pane_path().to_owned();
     changed |= state.search.poll(
-        &state.current_path,
+        &search_owner_path,
         &state.active_tab_id,
         state.settings.show_hidden_files,
     );
@@ -10793,6 +10794,14 @@ fn poll(state: &mut BrowserState, now: f64, tx: &mut Tx) -> bool {
             }
         }
         state.dual_pane.list_version = state.dual_pane.list_version.wrapping_add(1);
+        if state.settings.active_pane == ActivePane::Right
+            && state
+                .search
+                .pending_scope_matches(&completion.path, &state.active_tab_id)
+        {
+            let _ = state.search.take_pending_scope();
+            state.submit_search();
+        }
         changed = true;
     }
     while let Ok(completion) = state.column_receiver.try_recv() {

@@ -255,17 +255,20 @@ const keyboardControlsCase = (surface) => {
     ? {
         ...rotatedPagePixels,
         displayedSize: [225, 300],
-        quadrants: rotatedPagePixels.quadrants.slice(0, 2),
+        quadrants: [
+          { name: 'rotated page top-left blue', position: [0.25, 0.12], expected: pageColors.blue },
+          { name: 'rotated page top-right red', position: [0.75, 0.12], expected: pageColors.red },
+        ],
         clippedBy: { key: 'preview-pdf-viewport', edge: 'bottom', minimum: 100 },
         clippedPixels: [
           {
             name: 'zoomed page bottom-left is clipped by the viewport',
-            position: [0.25, 0.4],
+            position: [0.25, 0.46],
             expected: [24, 24, 24, 255],
           },
           {
             name: 'zoomed page bottom-right is clipped by the viewport',
-            position: [0.75, 0.4],
+            position: [0.75, 0.46],
             expected: [24, 24, 24, 255],
           },
         ],

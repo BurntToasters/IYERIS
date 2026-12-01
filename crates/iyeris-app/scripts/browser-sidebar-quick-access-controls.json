@@ -32,7 +32,19 @@
       "key": "home-customize-save"
     },
     {
-      "t": 6.0,
+      "t": 4.6,
+      "type": "tap",
+      "key": "home-customize-open"
+    },
+    {
+      "t": 5.5,
+      "type": "scroll",
+      "key": "home-customize-sections",
+      "dy": -300,
+      "dur": 0.3
+    },
+    {
+      "t": 6.9,
       "type": "mark",
       "name": "done"
     }

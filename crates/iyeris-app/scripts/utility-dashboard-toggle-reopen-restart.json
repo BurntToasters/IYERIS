@@ -1,12 +1,51 @@
 {
   "events": [
-    { "t": 0.8, "type": "tap", "key": "settings-open" },
-    { "t": 1.68, "type": "tap", "key": "settings-category-view" },
-    { "t": 1.8, "type": "tap", "key": "settings-utility-dashboard-toggle" },
-    { "t": 2.8, "type": "tap", "key": "settings-close" },
-    { "t": 3.8, "type": "tap", "key": "utility-dashboard-toggle" },
-    { "t": 4.9, "type": "tap", "key": "utility-dashboard-toggle" },
-    { "t": 6.0, "type": "tap", "key": "utility-dashboard-toggle" },
-    { "t": 7.5, "type": "mark", "name": "done" }
+    {
+      "t": 0.8,
+      "type": "tap",
+      "key": "settings-open"
+    },
+    {
+      "t": 1.68,
+      "type": "tap",
+      "key": "settings-category-view"
+    },
+    {
+      "t": 2.1,
+      "type": "scroll",
+      "key": "settings-panel-scroll",
+      "dy": -300,
+      "dur": 0.3
+    },
+    {
+      "t": 2.7,
+      "type": "tap",
+      "key": "settings-utility-dashboard-toggle"
+    },
+    {
+      "t": 3.2,
+      "type": "tap",
+      "key": "settings-close"
+    },
+    {
+      "t": 3.8,
+      "type": "tap",
+      "key": "utility-dashboard-toggle"
+    },
+    {
+      "t": 4.9,
+      "type": "tap",
+      "key": "utility-dashboard-toggle"
+    },
+    {
+      "t": 6.0,
+      "type": "tap",
+      "key": "utility-dashboard-toggle"
+    },
+    {
+      "t": 7.5,
+      "type": "mark",
+      "name": "done"
+    }
   ]
 }

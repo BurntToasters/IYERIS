@@ -280,8 +280,8 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
   Audit 2026-11-30). The headless groups `browser-settings-controls-*`,
   `browser-view-preferences-*` and `browser-tree-spacing-*` pass on macOS.
 - [~] Grid columns (Auto or a fixed count from 2 to 6), icon size (32 to 128), legacy tree spacing
-  and reduce transparency change the browser. The default grid layout still differs from v3, so
-  the `browser-v3-reference-grid-*` cases remain on the known-red list. Compact file info, folder
+  and reduce transparency change the browser. The default grid uses the v3 layout formula, and
+  the `browser-v3-reference-grid-*` cases pass. Compact file info, folder
   icon style, liquid glass (Rune `backdrop_blur` on menus, dialogs, scrims and Settings), system
   font size, animation durations and the hidden-files status segment now take effect; the
   `browser-display-*` headless group covers them on macOS.
@@ -351,7 +351,7 @@ Gates (each must pass on Windows, macOS and Linux and leave an artifact):
 ## Audit 2026-11-30
 
 An independent audit compared v4 on `next-4.0.0` with the locally tagged v3.1.0 source (`d3c37d0`).
-The workflow evidence and the known-red headless list are in [docs/V3-PARITY.md](docs/V3-PARITY.md).
+The workflow evidence and the headless suite status are in [docs/V3-PARITY.md](docs/V3-PARITY.md).
 This section records the baseline, the milestone order and the open gaps.
 
 Baseline and results (macOS, 2026-11-30):
@@ -362,6 +362,12 @@ Baseline and results (macOS, 2026-11-30):
 - After this run's uncommitted changes: 990 cases with 73 failures. No failure is new compared with
   the baseline, and 25 baseline failures pass now. Some cases are flaky on rerun, so the 73 are a
   known-red list, not a passing result.
+- Stabilization run (2026-12-01, on top of commit `ad4afac`): the known-red list is empty. Two
+  consecutive full headless runs passed all 1,033 browser cases with no `ETIMEDOUT`. Format,
+  workspace clippy with `-D warnings`, `cargo test --workspace`, the core E2E harness, the docs
+  policy and both parity scripts pass. `cargo check` passes for `x86_64-pc-windows-msvc` (with
+  `cargo-xwin`) and for `x86_64-unknown-linux-gnu` (with `zig` and stubbed GLib and GStreamer
+  libraries, so the Linux check does not link).
 - `cargo fmt --all --check`, workspace clippy with `-D warnings`, `cargo test --workspace` (213
   passed) and the core E2E harness (46 steps) pass. `npm run check:docs-policy` passes.
 - `node scripts/check-v3-parity.mjs` reports 0 of 19 workflows complete, 1 of 106 evidence records
@@ -375,7 +381,7 @@ Baseline and results (macOS, 2026-11-30):
 
 | Milestone               | Status after this run                                                                                                                                         | Remaining scope                                                                                                                 |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| M0 Baseline             | Done on macOS: build, headless suite, core E2E and Rust checks recorded. Dead `.orig` files and the three catalog entries without controls are removed.       | Burn down the 73 known-red cases. The first Windows and Linux compile has not started.                                          |
+| M0 Baseline             | Done on macOS: build, headless suite, core E2E and Rust checks recorded. Dead `.orig` files and the three catalog entries without controls are removed.       | Run v4 on Windows and Linux. Link the Linux build against real system libraries.                                                |
 | M1 Settings parity      | Mostly done. Controls exist for the stored fields, with consumers for grid columns, icon size, status bar items, legacy tree spacing and reduce transparency. | Consumers and backends listed under Open gaps.                                                                                  |
 | M2 File view visuals    | Not started, except grid columns and icon size.                                                                                                               | Per-type icons, grid and list thumbnails with a cache, compact file info, marquee selection, tooltips, toasts.                  |
 | M3 File operations      | Not started.                                                                                                                                                  | Context-menu entries, elevated transfer retry, folder size, cross-window clipboard, `.lnk` resolution, Properties OK, ZIP LZMA. |
@@ -387,9 +393,9 @@ Baseline and results (macOS, 2026-11-30):
 
 Evidence and hygiene:
 
-- No full-suite pass is recorded for a commit that contains this work. The earlier
-  `target/e2e/app-artifact.json` (November 29) came from a failure-fixture run.
-- v4 has not been compiled or run on Windows or Linux. CI runs only on `main` and `beta`.
+- The full headless suite passes on macOS (see the stabilization run above).
+- v4 passes `cargo check` for Windows and Linux but has not been built, linked or run on either.
+  CI runs only on `main` and `beta`.
 - Rune gates G2 to G10 are open. G1 is partial.
 - `crates/iyeris-app/Cargo.toml` still describes the crate as a spike.
 - `shell.rs` (11,536 lines) and `shell_view.rs` (9,237 lines) hold most behavior. This limits
@@ -413,9 +419,10 @@ File view:
 - Every file uses one generic icon (`FILE_MARK` in `shell_view.rs`). v3 has per-type icons.
 - The grid and list show no thumbnails. Core thumbnail functions in `thumbnails.rs` are not wired.
 - Rubber-band selection, toasts, general tooltips and the loading skeleton are missing.
-- The default grid layout differs from v3, so the reference grid cases remain red.
-- Create flow: v4 opens a dialog, while v3 creates the item at once and opens inline rename. The
-  create-default cases are on the known-red list.
+- The narrow-window (under 768 pixels), large-text, compact and larger grid layouts have no
+  headless case.
+- Create flow: as in v3, the item is created at once and inline rename opens; Escape closes it.
+  Context-menu New File and New Folder inside a folder do not focus the name field.
 - The system accent color is not applied.
 
 File operations:

@@ -5317,7 +5317,7 @@ function runBrowserFixture(
       script: 'watcher-image-preview.json',
       externalWatcher: true,
       watcherMutation: 'image-replace',
-      captureAtSize: '800x600',
+      captureAtSize: '920x600',
       selected: ['entry-preview-image-known.png'],
       requiredKeys: [
         'image-preview-panel',

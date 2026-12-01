@@ -86,7 +86,7 @@ System actions, covered by the `browser-system-actions-*` headless group on macO
 
 ## Grid and tree preferences
 
-V3’s Grid Columns setting supports Auto and fixed counts from 2 through 6. Its Icon Size control ranges from 32 to 128 in increments of 8, with a default of 64. The native Settings panel exposes both. The shared grid now honors them. A fixed count sets the number of columns. Icon size scales the grid glyph and the tile size, and the default of 64 leaves the layout unchanged. Auto keeps the viewport-based layout. The v3 default grid fits five items per row at 800 pixels and seven at 1200 pixels. The native default layout still differs, and the reference grid cases remain on the known-red list. Verify the actual number of items per row, icon bounds, arrow-key movement to the next row, and persistence after restart. Test fixed counts independently from automatic reflow when resizing the window.
+V3’s Grid Columns setting supports Auto and fixed counts from 2 through 6. Its Icon Size control ranges from 32 to 128 in increments of 8, with a default of 64. The native Settings panel exposes both. The shared grid now honors them. A fixed count sets the number of columns. Icon size scales the grid glyph and the tile size, and the default of 64 leaves the layout unchanged. Auto keeps the viewport-based layout. The v3 default grid fits five items per row at 800 pixels and seven at 1200 pixels. The native Auto layout now uses the v3 formula (`repeat(auto-fill, minmax(92px, 1fr))`, row gap 10, column gap 12, padding 6, with the compact and larger densities from `src/css/variables.css`), and the reference grid cases pass. Verify the actual number of items per row, icon bounds, arrow-key movement to the next row, and persistence after restart. Test fixed counts independently from automatic reflow when resizing the window.
 
 Legacy Tree Spacing is wired to the folder tree. In legacy mode, nested rows use v3’s indent of 5 px plus 11 px per depth level, capped at 110 px, with the child-group rule from `src/css/sidebar.css`. The default spacing is unchanged. Compare nested row indentation in each mode against `src/css/sidebar.css`, and verify that toggling it preserves the expanded path and selection.
 
@@ -234,24 +234,22 @@ The v3 footer context menu in `src/rendererStatusBar.ts` independently toggles i
 
 Verify the visible footer while selecting files, changing sort order, switching panes, searching and copying a fixture file. Toggle individual indicators from the footer, restart, and confirm that unrelated indicators and operation errors remain available. Check the menu with a pointer and keyboard, including focus return on dismissal. At narrow widths, activate the version to open the release page for the displayed version and Support to open the project support page. Verify the URL using the fixture opener. On the second launch, check the separate delayed support prompt with dismissal both enabled and disabled in the profile. Dismissing saves the preference. Choosing Support opens the project support page. See `src/rendererExternalLinks.ts`, `src/rendererSupportUi.ts`, and `loadSettings` in `src/renderer.ts`.
 
-## Known-red headless cases
+## Headless suite status
 
-The full headless run on 2026-11-30 (macOS, the working tree on commit `c9c2067`) executed 990 browser cases, and 73 failed. Each of the 73 also failed at the baseline run, so no failure is new. Of the 98 baseline failures, 25 pass in this run. Some baseline failures pass on rerun, so some cases are flaky. Treat the 73 as a known-red list to burn down, not as passing evidence. Rerun a single case with `node scripts/check-app-headless.mjs --scenario <name>`.
+The known-red list is empty. On 2026-12-01 (macOS, the working tree on top of commit `ad4afac`), two consecutive full headless runs (`node scripts/check-app-headless.mjs`) each passed all 1,033 browser fixture cases, 4 scenes and 3 interactions. Neither run had an `ETIMEDOUT`. The artifact of the last run is `target/e2e/app-artifact.json`.
 
-The failing cases fall into these clusters:
+The 73 cases that were red at the baseline needed these fixes:
 
-- Saved search and global search fixtures: result paths are empty, and index isolation fails with `ENOENT`.
-- Indexer settings scenarios.
-- Shortcut editor, which lacks `shortcuts-change-settings`, and the shortcuts new-file cases.
-- Desktop menu cases for the right-pane owner.
-- Settings panel discoverability at narrow sizes: `settings-panel-controls`, `checksum-settings-narrow-discoverability` and `browser-git-status-settings-controls-narrow`.
-- Sidebar quick access and Home sections.
-- PDF preview keyboard handling.
-- Hover card timing.
-- Watcher cases.
-- `browser-v3-reference-grid-*` geometry. The archived v4 capture fits four and six items per row, while v3 fits five and seven.
-- Create-default Escape cases.
-- ZIP password status.
+- Stale scripts: settings taps that came before the Settings panel finished fading in, saved searches and history that are now behind `search-history-toggle`, and controls below the fold that needed a scroll before the tap.
+- Fixture gaps: a pinned time zone and locale for hover card dates, and `initializeRecovery` for the copy and cut cases in the desktop menu.
+- App fixes: Escape closes the inline name panel, global search results use the active pane, the search history popover is hit-tested above the results, archive panels are taller, and the default grid uses the v3 layout formula.
+
+Two cases that failed in only one full run were caused by the tests, not by the app, and are fixed:
+
+- `browser-tab-scroll-grid` expected entries that the old six-column grid showed. The v3 grid fits more columns, so the case now expects the entries that are visible at the restored offset.
+- `browser-pdf-preview-keyboard-controls` sampled a pixel in the status bar. The status bar shows the fixture's random temporary path, so the sample now sits below the text line.
+
+Rerun a single group with `node scripts/check-app-headless.mjs --scenario <name>`.
 
 ## Visual comparison
 
@@ -264,7 +262,7 @@ The v3 and v4 suites now have a matched default-dark grid workspace with four fo
 
 The v4 column gives the output paths for the next full run. The comparison captures used here are retained under `target/e2e/visual-reference-history/30256afa4d8b8df2791291d80a767cefa6df48fda285ad88c07e036bc9214a0e/` with the same filenames.
 
-The matched check compares all seven names, order, accessible tile roles and labels, containment and fixture integrity. In the v3 captures, the default grid fits five items on the first row at 800 pixels and all seven at 1200. The archived native capture for build `30256afa4d8b8df2791291d80a767cefa6df48fda285ad88c07e036bc9214a0e` fits four and six respectively. Both cases now check rendered row alignment and retain the two-line filename and containment checks. Fresh native screenshots are needed after the grid changes. The v3 capture also distinguishes the spreadsheet from other documents and centers filenames beneath icons.
+The matched check compares all seven names, order, accessible tile roles and labels, containment and fixture integrity. In the v3 captures, the default grid fits five items on the first row at 800 pixels and all seven at 1200. The native grid now fits the same five and seven. The archived native capture for build `30256afa4d8b8df2791291d80a767cefa6df48fda285ad88c07e036bc9214a0e` predates that change and fits four and six. Both cases check rendered row alignment and retain the two-line filename and containment checks. The v3 capture also distinguishes the spreadsheet from other documents and centers filenames beneath icons.
 
 Repeat the comparison on equivalent content in both apps for the default browser, Home, narrow window, large text, dual pane, operations, errors, settings, and previews. For each, retain the capture, accessibility tree, invoked action, and result. Check focus order, readable path endings and access to offscreen actions. Live window chrome, keyboard and assistive technology require host-level verification.
 

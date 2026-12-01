@@ -12,6 +12,12 @@ import path from 'node:path';
 // 9. Open With launches a different app id or exact target than the chosen row.
 // 10. Keyboard navigation skips actions, loses focus on dismiss/action, or leaves controls clipped at 800x500.
 // 11. Native-action feedback omits the attempted target/platform error or a fixture mutates the isolated tree.
+// 12. Local search submitted with the right pane active is dropped before results arrive because
+//     the active search is compared with the left pane's folder, leaving the idle prompt with no result.
+// 13. Right-pane local search omits the searched folder's own results filter, shows the left pane's
+//     folder, or the same flow regresses the left pane's "Current folder" result.
+// 14. A local search submitted while the right pane is still loading is never resumed when that
+//     pane's listing completes, or it resumes against the left pane, leaving the search loading or idle.
 
 const documents = 'isolated-home/Documents';
 const downloads = 'isolated-home/Downloads';
@@ -521,7 +527,7 @@ export default [
     script: 'fixture:desktop-menu-active-pane-keyboard-folder.json',
     requiredKeys: ['dual-pane-right-entry-New Folder'],
     absentKeys: ['entry-New Folder', 'file-action-name'],
-    selected: ['dual-pane-right-entry-New Folder'],
+    selectedKeys: ['dual-pane-right-entry-New Folder'],
     filesystemPresent: ['isolated-home/Downloads/Menu Right Owner/New Folder'],
     filesystemAbsent: ['isolated-home/Documents/Menu Left Owner/New Folder'],
     directoryEntriesEquals: [
@@ -596,7 +602,7 @@ export default [
     fixtureName: 'desktop-menu-active-pane-keyboard-properties',
     script: 'fixture:desktop-menu-active-pane-keyboard-properties.json',
     requiredKeys: ['properties-panel', 'properties-header', 'property-name'],
-    valuesEqual: [{ key: 'property-name', equals: 'right-owner.txt' }],
+    labelsEqual: [{ key: 'property-name', equals: 'right-owner.txt' }],
     labelsInclude: [{ key: 'properties-panel', includes: ['right-owner.txt'] }],
     filesystem: [
       { path: 'isolated-home/Documents/Menu Left Owner/left-owner.txt', contents: leftOwnerBytes },

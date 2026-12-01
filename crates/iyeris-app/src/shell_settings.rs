@@ -1554,6 +1554,7 @@ pub(crate) fn panel(
             .child(search)
             .child(indexing::controls(state, theme, dark)),
         SettingsCategory::Advanced => col()
+            .shrink()
             .gap(6.0)
             .child(category_heading(SettingsCategory::Advanced, theme))
             .child(native_menu)
@@ -1572,7 +1573,9 @@ pub(crate) fn panel(
                     .role("label")
                     .label("Default for new checksum calculations. Change the algorithm in Inspector or Properties.")
                     .font(type_::LABEL)
-                    .color(theme.text_secondary),
+                    .color(theme.text_secondary)
+                    .w_full()
+                    .wrap(),
             )
             .child(auto_checksum)
             .child(
@@ -1581,7 +1584,9 @@ pub(crate) fn panel(
                     .role("label")
                     .label("Auto-checksum runs only when this window is focused and Inspector is open, for selected regular files smaller than 10 MiB.")
                     .font(type_::LABEL)
-                    .color(theme.text_secondary),
+                    .color(theme.text_secondary)
+                    .w_full()
+                    .wrap(),
             )
             .child(shortcut_control(theme))
             .child(system::advanced_controls(state, theme, dark)),

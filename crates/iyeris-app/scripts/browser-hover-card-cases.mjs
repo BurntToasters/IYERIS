@@ -64,7 +64,7 @@ export default [
       { key: 'hover-card-size', equals: '7 B' },
       { key: 'hover-card-type', equals: 'TXT file' },
     ],
-    labelsInclude: [{ key: 'hover-card-date', includes: ['6/7/2021, 8:09:10 AM'] }],
+    labelsInclude: [{ key: 'hover-card-date', includes: ['6/7/2021, 8:09:10 AM'] }],
     snapshotDirectory: 'isolated-home/HoverCards',
   },
   {
@@ -86,7 +86,7 @@ export default [
     labelsEqual: [{ key: 'hover-card-name', equals: 'hover-card-beta.md' }],
     labelsInclude: [
       { key: 'hover-card-size', includes: ['31 B'] },
-      { key: 'hover-card-date', includes: ['2/3/2022, 4:05:06 AM'] },
+      { key: 'hover-card-date', includes: ['2/3/2022, 4:05:06 AM'] },
     ],
     snapshotDirectory: 'isolated-home/HoverCards',
   },
@@ -124,7 +124,7 @@ export default [
       { key: 'hover-card-size', equals: '--' },
       { key: 'hover-card-type', equals: 'Folder' },
     ],
-    labelsInclude: [{ key: 'hover-card-date', includes: ['4/5/2018, 6:07:08 AM'] }],
+    labelsInclude: [{ key: 'hover-card-date', includes: ['4/5/2018, 6:07:08 AM'] }],
     snapshotDirectory: 'isolated-home/HoverCards',
   },
   {
@@ -166,7 +166,7 @@ export default [
       { key: 'hover-card-size', equals: '251 B' },
       { key: 'hover-card-type', equals: 'MD file' },
     ],
-    labelsInclude: [{ key: 'hover-card-date', includes: ['8/9/2023, 10:11:12 AM'] }],
+    labelsInclude: [{ key: 'hover-card-date', includes: ['8/9/2023, 10:11:12 AM'] }],
     snapshotDirectory: 'isolated-home/Downloads',
   },
   {
